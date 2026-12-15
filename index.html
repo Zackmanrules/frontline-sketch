@@ -888,11 +888,13 @@ const endBend=()=>{
     const wrap=b.closed&&(moved[0]||moved[moved.length-1]);
     if(b.closed&&(wrap||i1-i0>moved.length*.8))reshape(b.f.side,W,removeLoops(b.pts).map(q=>toW(toLL(q))),true);
     else{
-      const R=W.map(fromW).map(lp),ra=arcs(R),s0=b.arc[i0],s1=b.arc[i1];
-      let j0=0,j1=R.length-1;
-      for(let j=0;j<R.length;j++){if(ra[j]<s0)j0=j;if(ra[j]>s1){j1=j;break}}
-      const mid=removeLoops(b.pts.filter((q,i)=>b.arc[i]>ra[j0]&&b.arc[i]<ra[j1]));
-      const nw=[W[j0],...L.LineUtil.simplify(mid,.4).map(q=>toW(toLL(q))),W[j1]];
+      // find where the moved stretch starts and ends on the exact line by position, not by distance along it
+      // (the smoothed copy used while dragging is a little shorter, and that error grows along the front)
+      const R=W.map(fromW).map(lp),ra=arcs(R);
+      const A=project(R,ra,b.orig[Math.max(0,i0-1)]),B=project(R,ra,b.orig[Math.min(b.orig.length-1,i1+1)]);
+      const j0=Math.max(0,A.i-1),j1=Math.min(R.length-1,Math.max(B.i,j0+1));
+      const mid=removeLoops(b.pts.slice(i0,i1+1));
+      const nw=[W[j0],...chaikin(mid,false).map(q=>toW(toLL(q))),W[j1]]; // every point kept (simplifying in pixels made long straight chords when zoomed in)
       reshape(b.f.side,W.slice(j0,j1+1),nw,false);
     }
     groundChanged([]);quietUntil=Date.now()+300;renderAll();save();return;
