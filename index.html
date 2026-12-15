@@ -631,6 +631,14 @@ const finish=()=>{
   feats.push({id:newId(),type:tool,side,flip:false,pts:pts.map(toLL)});renderAll();save();
 };
 el.addEventListener('pointerup',finish);
+
+/* ---------- no zooming mid-gesture: shapes being edited are held in screen pixels ---------- */
+const busy=()=>!!(bend||udrag||stroke);
+el.addEventListener('wheel',e=>{if(busy()){e.preventDefault();e.stopImmediatePropagation()}},{capture:true,passive:false});
+el.addEventListener('dblclick',e=>{if(busy())e.stopImmediatePropagation()},true);
+document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation()}},true);
+// if a zoom starts anyway (e.g. Jump to, pinch), finish the gesture first at the current scale
+map.on('zoomstart',()=>{if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
 el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null});
 
 /* ---------- UI ---------- */
