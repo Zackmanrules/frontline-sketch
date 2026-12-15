@@ -270,6 +270,8 @@ const PLACES=[
 const map=L.map('map',{zoomControl:false,boxZoom:false,renderer:L.svg({padding:1.5})}).setView([50.15,5.75],9);
 L.control.zoom({position:'bottomright'}).addTo(map);
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
+// captured ground: shapes are solid, the pane itself is see-through, so overlapping gains don't stack darker
+{const gp=map.createPane('gains');gp.style.zIndex=355;gp.style.opacity=.35;gp.style.pointerEvents='none'}
 const gzRenderer=L.svg({pane:'grayzone',padding:1.5}),gzLayer=L.layerGroup().addTo(map);
 const SCENARIOS=[{"name":"Normandy, 24 July 1944 (eve of Operation Cobra)","start":"1944-07-24T06:00","view":[49.17,-0.9,10],"features":[{"id":"nor-allied","type":"front","side":"blue","flip":false,"pts":[[49.28062,-1.59469],[49.27936,-1.59155],[49.27809,-1.58841],[49.2764,-1.58423],[49.27429,-1.57899],[49.27176,-1.57271],[49.26881,-1.56538],[49.26563,-1.55751],[49.26286,-1.55005],[49.26029,-1.5425],[49.25791,-1.53484],[49.25573,-1.52709],[49.25373,-1.51922],[49.25193,-1.51125],[49.25032,-1.50316],[49.24875,-1.49409],[49.24695,-1.48443],[49.24508,-1.47505],[49.24312,-1.46594],[49.24108,-1.45712],[49.23896,-1.44857],[49.23675,-1.44029],[49.23446,-1.43228],[49.23196,-1.42423],[49.22906,-1.41593],[49.22586,-1.40775],[49.22237,-1.39967],[49.2186,-1.39169],[49.21455,-1.3838],[49.21023,-1.37601],[49.20563,-1.36829],[49.20112,-1.3612],[49.19705,-1.3546],[49.19304,-1.34793],[49.18912,-1.34119],[49.18527,-1.33438],[49.18149,-1.32749],[49.17779,-1.32053],[49.17416,-1.3135],[49.17088,-1.30695],[49.16809,-1.30068],[49.16553,-1.29414],[49.16318,-1.28732],[49.16104,-1.28019],[49.15912,-1.27275],[49.15741,-1.26498],[49.15592,-1.25687],[49.15456,-1.24778],[49.15316,-1.23808],[49.15183,-1.22837],[49.15056,-1.21867],[49.14934,-1.20897],[49.14819,-1.19927],[49.1471,-1.18957],[49.14607,-1.17987],[49.14504,-1.16956],[49.14378,-1.15904],[49.14234,-1.1489],[49.14073,-1.13914],[49.13892,-1.12975],[49.13691,-1.12072],[49.13469,-1.11206],[49.13224,-1.10375],[49.13011,-1.0975],[49.1286,-1.09237],[49.12713,-1.08666],[49.12573,-1.08037],[49.12442,-1.07351],[49.12319,-1.06609],[49.12206,-1.0581],[49.12104,-1.04956],[49.12009,-1.0401],[49.11912,-1.03009],[49.11817,-1.01992],[49.11723,-1.00959],[49.1163,-0.9991],[49.11539,-0.98845],[49.1145,-0.97764],[49.11361,-0.96667],[49.11275,-0.95555],[49.11192,-0.94444],[49.11111,-0.93333],[49.11034,-0.92222],[49.1096,-0.9111],[49.10889,-0.89999],[49.10821,-0.88888],[49.10756,-0.87777],[49.10697,-0.86718],[49.10665,-0.85711],[49.10657,-0.84705],[49.10672,-0.83699],[49.10711,-0.82692],[49.10774,-0.81684],[49.10861,-0.80675],[49.10972,-0.79664],[49.11112,-0.78619],[49.11263,-0.77565],[49.11421,-0.76536],[49.11586,-0.75532],[49.11758,-0.74553],[49.11937,-0.736],[49.12122,-0.72671],[49.12315,-0.71768],[49.1251,-0.70907],[49.12716,-0.7008],[49.12937,-0.69267],[49.13174,-0.6847],[49.13425,-0.67688],[49.13692,-0.6692],[49.13973,-0.66167],[49.14271,-0.65428],[49.14639,-0.64571],[49.15015,-0.63562],[49.15343,-0.62528],[49.15619,-0.61471],[49.15843,-0.60393],[49.16012,-0.59296],[49.16125,-0.58185],[49.16182,-0.57064],[49.16183,-0.56008],[49.16162,-0.55048],[49.16118,-0.54111],[49.16052,-0.53197],[49.15963,-0.52305],[49.1585,-0.51435],[49.15711,-0.50588],[49.15546,-0.49764],[49.15387,-0.491],[49.15273,-0.48572],[49.1517,-0.48046],[49.1508,-0.47524],[49.15002,-0.47004],[49.14936,-0.46486],[49.14882,-0.4597],[49.14839,-0.45456],[49.14805,-0.44872],[49.14762,-0.44226],[49.14716,-0.43587],[49.14667,-0.42954],[49.14614,-0.42329],[49.14558,-0.41711],[49.14499,-0.411],[49.14436,-0.40497],[49.14374,-0.39937],[49.1432,-0.39415],[49.14271,-0.38893],[49.14226,-0.38372],[49.14185,-0.3785],[49.14149,-0.37329],[49.14117,-0.36808],[49.1409,-0.36287],[49.14069,-0.3583],[49.14064,-0.35426],[49.14073,-0.35009],[49.14096,-0.34579],[49.14134,-0.34135],[49.14186,-0.33677],[49.14254,-0.33203],[49.14338,-0.32714],[49.14448,-0.32168],[49.14569,-0.31584],[49.14693,-0.31009],[49.1482,-0.30442],[49.14949,-0.29883],[49.15081,-0.29333],[49.15216,-0.28791],[49.15354,-0.28257],[49.15477,-0.27792],[49.156,-0.27391],[49.1574,-0.2699],[49.15896,-0.2659],[49.16071,-0.26189],[49.16264,-0.25788],[49.16476,-0.25386],[49.16708,-0.24983],[49.16934,-0.24618],[49.17141,-0.24333],[49.1735,-0.24085],[49.17564,-0.23871],[49.17785,-0.23687],[49.18014,-0.23531],[49.18257,-0.23401],[49.18516,-0.23295],[49.18851,-0.23202],[49.19237,-0.23103],[49.19613,-0.2302],[49.19979,-0.22951],[49.20335,-0.22896],[49.20681,-0.22855],[49.21017,-0.22828],[49.21342,-0.22815],[49.21732,-0.22815],[49.22198,-0.22786],[49.22666,-0.22728],[49.23134,-0.22643],[49.23602,-0.22529],[49.24071,-0.22389],[49.2454,-0.22221],[49.25009,-0.22028],[49.25451,-0.21821],[49.25856,-0.21626],[49.26252,-0.21432],[49.2664,-0.21236],[49.27018,-0.2104],[49.27389,-0.20844],[49.2775,-0.20647],[49.28103,-0.20449],[49.28438,-0.20256],[49.28722,-0.20091],[49.28966,-0.19951],[49.29332,-0.1974],[49.29575,-0.19599]]},{"id":"nor-german","type":"front","side":"red","flip":true,"pts":[[49.24338,-1.62931],[49.24211,-1.62616],[49.24085,-1.62302],[49.23916,-1.61884],[49.23705,-1.6136],[49.23452,-1.60732],[49.23157,-1.59999],[49.22799,-1.59111],[49.22445,-1.58157],[49.22115,-1.57188],[49.21809,-1.56203],[49.21527,-1.55204],[49.2127,-1.5419],[49.21038,-1.53162],[49.2083,-1.52121],[49.20662,-1.51154],[49.20505,-1.50307],[49.20342,-1.49495],[49.20176,-1.48718],[49.20004,-1.47976],[49.19829,-1.47268],[49.1965,-1.46596],[49.19467,-1.4596],[49.19291,-1.4539],[49.191,-1.44844],[49.18883,-1.44288],[49.18638,-1.43721],[49.18365,-1.43144],[49.18064,-1.42557],[49.17734,-1.41962],[49.17374,-1.41358],[49.1695,-1.40693],[49.16499,-1.39962],[49.16055,-1.39223],[49.1562,-1.38475],[49.15192,-1.37719],[49.14773,-1.36954],[49.14362,-1.36181],[49.13959,-1.354],[49.13537,-1.34555],[49.13122,-1.33619],[49.12741,-1.32648],[49.12395,-1.31643],[49.12083,-1.30606],[49.11807,-1.29537],[49.11566,-1.28439],[49.11358,-1.27313],[49.11194,-1.26222],[49.11046,-1.25192],[49.10905,-1.24163],[49.10769,-1.23133],[49.10641,-1.22103],[49.10518,-1.21073],[49.10403,-1.20043],[49.10293,-1.19013],[49.10196,-1.18044],[49.10094,-1.1719],[49.09981,-1.16391],[49.09858,-1.15649],[49.09727,-1.14963],[49.09587,-1.14334],[49.0944,-1.13763],[49.09289,-1.1325],[49.09076,-1.12625],[49.08831,-1.11794],[49.08609,-1.10928],[49.08408,-1.10025],[49.08227,-1.09086],[49.08066,-1.0811],[49.07922,-1.07096],[49.07796,-1.06044],[49.07691,-1.0499],[49.07591,-1.0396],[49.07493,-1.02914],[49.07396,-1.01853],[49.07301,-1.00777],[49.07208,-0.99686],[49.07116,-0.98579],[49.07026,-0.97458],[49.06938,-0.9632],[49.06852,-0.95181],[49.0677,-0.94042],[49.06691,-0.92903],[49.06615,-0.91765],[49.06542,-0.90626],[49.06473,-0.89487],[49.06406,-0.88348],[49.0634,-0.87157],[49.06301,-0.85914],[49.0629,-0.8467],[49.06309,-0.83426],[49.06358,-0.82183],[49.06435,-0.80941],[49.06542,-0.797],[49.06678,-0.78461],[49.06838,-0.77256],[49.07003,-0.76107],[49.07176,-0.7498],[49.07358,-0.73874],[49.07548,-0.7279],[49.07748,-0.71728],[49.07956,-0.70688],[49.08173,-0.69669],[49.08403,-0.68655],[49.08656,-0.67639],[49.08928,-0.66639],[49.0922,-0.65655],[49.09531,-0.64687],[49.09862,-0.63736],[49.10211,-0.62802],[49.10579,-0.61885],[49.10911,-0.61117],[49.11147,-0.60485],[49.11345,-0.59862],[49.11506,-0.59248],[49.11632,-0.58639],[49.11726,-0.58032],[49.11787,-0.57424],[49.11818,-0.56811],[49.11817,-0.56117],[49.11801,-0.5539],[49.11769,-0.54701],[49.11723,-0.54053],[49.11662,-0.53445],[49.11588,-0.52877],[49.11501,-0.52349],[49.11404,-0.51861],[49.11263,-0.51275],[49.11106,-0.50553],[49.10964,-0.49829],[49.10839,-0.49101],[49.10729,-0.48371],[49.10636,-0.47639],[49.10559,-0.46905],[49.10498,-0.46169],[49.10458,-0.45503],[49.10419,-0.44915],[49.10378,-0.44335],[49.10333,-0.43764],[49.10286,-0.43202],[49.10236,-0.42648],[49.10182,-0.42103],[49.10127,-0.41566],[49.10064,-0.41],[49.10002,-0.40397],[49.09945,-0.39794],[49.09893,-0.39191],[49.09846,-0.38587],[49.09804,-0.37983],[49.09767,-0.37379],[49.09735,-0.36775],[49.09706,-0.36108],[49.09698,-0.35371],[49.09714,-0.34631],[49.09754,-0.33889],[49.09816,-0.33146],[49.09901,-0.32402],[49.10008,-0.31656],[49.10137,-0.30911],[49.10277,-0.30207],[49.10412,-0.29557],[49.10551,-0.28913],[49.10693,-0.28277],[49.10838,-0.27648],[49.10987,-0.27027],[49.1114,-0.26412],[49.11296,-0.25805],[49.11473,-0.25145],[49.11691,-0.24437],[49.11932,-0.23744],[49.12197,-0.23066],[49.12485,-0.22404],[49.12796,-0.21759],[49.13127,-0.2113],[49.1348,-0.20517],[49.13878,-0.19882],[49.14328,-0.19261],[49.14806,-0.18696],[49.15311,-0.18191],[49.1584,-0.1775],[49.16392,-0.17375],[49.16962,-0.17068],[49.17547,-0.1683],[49.18086,-0.16673],[49.1856,-0.16553],[49.19027,-0.16449],[49.19489,-0.16362],[49.19946,-0.16292],[49.20397,-0.16239],[49.20843,-0.16203],[49.21283,-0.16185],[49.21643,-0.16185],[49.21933,-0.16167],[49.22228,-0.16131],[49.22529,-0.16076],[49.22835,-0.16002],[49.23148,-0.15908],[49.23466,-0.15794],[49.23791,-0.1566],[49.24149,-0.15492],[49.24525,-0.15311],[49.24892,-0.15131],[49.25248,-0.14951],[49.25594,-0.14772],[49.2593,-0.14594],[49.26256,-0.14416],[49.26572,-0.14239],[49.26887,-0.14057],[49.27172,-0.13893],[49.27415,-0.13752],[49.27781,-0.13541],[49.28025,-0.13401]]}],"units":[]}];
 const BASES={
@@ -278,7 +280,7 @@ const BASES={
   topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxNativeZoom:17,maxZoom:19,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
 };
 
-let clockH=0,epoch=null,running=false,rate=.1667;
+let clockH=0,epoch=null,running=false,rate=.1667,gains=[];
 let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true;
 const past=[],future=[];
 const groups=new Map(),ugroups=new Map();
@@ -288,10 +290,10 @@ const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const sideName=s=>s==='blue'?'Blue':'Red';
 
 /* ---------- persistence & history ---------- */
-const snap=()=>JSON.stringify({feats,units,clockH});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,baseV:2,sizeV:2,dark,optJoin,kind,size,clockH,epoch,rate,rateV:2,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const snap=()=>JSON.stringify({feats,units,clockH,gains});
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,baseV:2,sizeV:2,dark,optJoin,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>200)past.shift();future.length=0};
-const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;showClock();if(!getSel())selId=null;renderAll();save()};
+const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=d.gains||[];pushes.clear();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
 
 /* ---------- geometry ---------- */
@@ -484,13 +486,13 @@ function frontNear(p,side,maxD){
 }
 function loadScenario(sc){
   commit();
-  feats=sc.features.map(f=>({...f,pts:f.pts.map(q=>q.slice())}));setRunning(false);clockH=0;epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(sc.units.map(u=>({...u})));selId=null;
+  feats=sc.features.map(f=>({...f,pts:f.pts.map(q=>q.slice())}));setRunning(false);clockH=0;gains=[];epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(sc.units.map(u=>({...u})));selId=null;
   map.setView([sc.view[0],sc.view[1]],sc.view[2]);renderAll();save();
   flash(`Loaded: ${sc.name}. Ctrl+Z to undo.`);
 }
 function renderAll(){
   nameFronts();cleanSectors();showClock();
-  drawGrayZones();
+  drawGrayZones();drawGains();
   for(const g of groups.values())g.remove();groups.clear();
   for(const g of ugroups.values())g.remove();ugroups.clear();
   for(const f of feats)groups.set(f.id,build(f).addTo(map));
@@ -822,6 +824,7 @@ el.addEventListener('pointerdown',e=>{
   if((tool!=='pan'&&tool!=='front')||e.button>0||e.target.closest('.leaflet-control'))return;
   const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14,tool==='front'?'front':null);if(!f)return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
+  if(pushes.has(f.id))bake(pushes.get(f.id));
   const closed=f.type==='zone',raw=f.pts.map(lp);let orig=resample(raw,stepFor(raw,closed),closed),arc=arcs(orig);
   const total=arc[arc.length-1]+(closed?orig[orig.length-1].distanceTo(orig[0]):0);
   const s0=project(closed?orig.concat([orig[0]]):orig,closed?arcs(orig.concat([orig[0]])):arc,p).s;
@@ -1000,7 +1003,7 @@ $('rlist').addEventListener('click',e=>{
 $('rosterTog').onclick=()=>{const c=$('roster').classList.toggle('closed');$('rosterTog').textContent=c?'Show':'Hide';$('rosterTog').setAttribute('aria-expanded',!c)};
 $('undo').onclick=()=>{if(past.length){future.push(snap());restore(past.pop())}};
 $('redo').onclick=()=>{if(future.length){past.push(snap());restore(future.pop())}};
-$('clear').onclick=()=>{if(!feats.length&&!units.length)return;commit();feats=[];units=[];selId=null;renderAll();save()};
+$('clear').onclick=()=>{if(!feats.length&&!units.length&&!gains.length)return;commit();feats=[];units=[];gains=[];pushes.clear();selId=null;renderAll();save()};
 $('flip').onclick=()=>edit(f=>f.flip=!f.flip);
 const swapSel=()=>edit(o=>{o.side=o.side==='blue'?'red':'blue';
   if(!o.type){o.parent=null;for(const c of units)if(c.parent===o.id)c.parent=null;
@@ -1030,7 +1033,7 @@ $('unitPanel').addEventListener('click',e=>{if(secClick(e))return;
 $('scenario').innerHTML='<option value="">Load a scenario…</option>'+SCENARIOS.map((sc,i)=>`<option value="${i}">${esc(sc.name)}</option>`).join('');
 $('scenario').onchange=e=>{const sc=SCENARIOS[e.target.value];if(sc)loadScenario(sc);e.target.value=''};
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
-$('io').onclick=()=>{$('json').value=JSON.stringify({version:3,features:feats,units},null,1);$('dlg').showModal()};
+$('io').onclick=()=>{$('json').value=JSON.stringify({version:3,features:feats,units,gains},null,1);$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('copy').textContent='Copied'}catch(e){$('json').select();$('copy').textContent='Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy',1500)};
 const pair=p=>[+p[0],+p[1]];
@@ -1043,6 +1046,7 @@ $('load').onclick=()=>{
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
       exec:!!u.exec,pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
       sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null})));
+    gains=(Array.isArray(d.gains)?d.gains:[]).filter(g=>g&&Array.isArray(g.pts)&&g.pts.length>2).map(g=>({side:g.side==='red'?'red':'blue',pts:g.pts.map(pair)}));pushes.clear();
     selId=null;renderAll();save();$('dlg').close();
     const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];
     if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
@@ -1080,7 +1084,7 @@ function showClock(){
 }
 const kmLeft=u=>u.order?pathKm([u.pos,...u.order.slice(1)]):0;
 function eta(u){const h=kmLeft(u)/SPEED[u.kind];return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
-function setRunning(on){running=on;last=0;showClock();if(on)requestAnimationFrame(tick)}
+function setRunning(on){if(!on)for(const ps of [...pushes.values()])bake(ps);running=on;last=0;showClock();if(on)requestAnimationFrame(tick)}
 /* walk a unit d metres along its order; returns true when it arrives */
 function advance(u,d){
   const P=[u.pos,...u.order.slice(1)];
@@ -1100,9 +1104,14 @@ function tick(now){
   const done=[];
   for(const u of units){
     if(!u.exec||!u.order||(udrag&&udrag.u===u))continue;
+    const prev=u.pos;
     if(advance(u,SPEED[u.kind]*1000*dh))done.push(u);
+    push(u,prev);
     drawUnit(u);
   }
+  // a push ends once nobody on the attacking side is still moving
+  for(const ps of [...pushes.values()])if(!units.some(u=>u.exec&&u.side!==ps.f.side))bake(ps);
+  if(pushes.size||done.length){drawGrayZones();drawGains()}
   if(done.length){renderAll();flash(`${done.map(uName).join(', ')} reached ${done.length>1?'their objectives':'its objective'}.`)}
   if(now-lastUi>500){lastUi=now;showClock();if(units.some(u=>u.exec)){roster();tally();const s=getSel();if(s&&s.kind)panel()}}
   if(now-lastSave>2000){lastSave=now;save()}
@@ -1119,10 +1128,61 @@ $('exec').onclick=()=>{
   renderAll();save();if(!running)setRunning(true);else showClock();
 };
 
+/* ---------- attacks push the enemy front ---------- */
+// No combat yet: an advancing unit simply shoves any enemy front ahead of it. The bulge has a flat tip
+// BREACH_KM wide, kept LEAD_KM ahead of the unit, with steep flanks either side (a tight, sharp drag).
+// Everything between where the enemy line was and where it is now is shaded as captured ground.
+const BREACH_KM=5,LEAD_KM=1.5,FLANK=1.3,STEP_M=300;
+const pushes=new Map(); // front id -> {f,o,base,cur}: the front resampled at STEP_M, in local metres
+const cosd=d=>Math.cos(d*Math.PI/180);
+const toM=(o,g)=>L.point((g[1]-o[1])*cosd(o[0])*111320,(g[0]-o[0])*110540);
+const fromM=(o,q)=>[+(o[0]+q.y/110540).toFixed(6),+(o[1]+q.x/(cosd(o[0])*111320)).toFixed(6)];
+const softplus=(x,k)=>x>8*k?x:k*Math.log1p(Math.exp(x/k));
+function push(u,prev){
+  if(!u.pos||!prev)return;
+  for(const f of feats){
+    if(f.type!=='front'||f.side===u.side||f.pts.length<2)continue;
+    let ps=pushes.get(f.id);const o=ps?ps.o:f.pts[0];
+    const U=toM(o,u.pos),mv=U.subtract(toM(o,prev)),ml=Math.hypot(mv.x,mv.y);if(ml<1e-6)continue;
+    const v=mv.divideBy(ml),half=BREACH_KM*500,lead=LEAD_KM*1000;
+    const P=ps?ps.cur:f.pts.map(g=>toM(o,g));
+    const need=q=>{const d=q.subtract(U),a=d.x*v.x+d.y*v.y;if(a<-2*half)return 0;
+      const l=Math.abs(d.x*v.y-d.y*v.x),req=lead-FLANK*softplus(l-half,400);return a<req?req-a:0};
+    if(!P.some(q=>need(q)>0))continue;
+    if(!ps){const base=resample(P,STEP_M,false);ps={f,o,base,cur:base.map(q=>q.clone())};pushes.set(f.id,ps)}
+    for(let i=0;i<ps.cur.length;i++){const n=need(ps.cur[i]);if(n>0)ps.cur[i]=ps.cur[i].add(v.multiplyBy(n))}
+    f.pts=ps.cur.map(q=>fromM(o,q));
+    groups.get(f.id)?.remove();groups.set(f.id,build(f).addTo(map));
+  }
+}
+/* captured ground of a push in progress: each stretch of the line that moved, closed off along where it used to be */
+function pushGains(ps){
+  const out=[],moved=ps.cur.map((q,i)=>q.distanceTo(ps.base[i])>25),side=ps.f.side==='blue'?'red':'blue';
+  for(let i=0;i<moved.length;i++){
+    if(!moved[i])continue;let j=i;while(j+1<moved.length&&moved[j+1])j++;
+    const a=Math.max(0,i-1),b=Math.min(moved.length-1,j+1);
+    const ring=[...ps.cur.slice(a,b+1),...ps.base.slice(a,b+1).reverse()];
+    out.push({side,pts:ring.map(q=>fromM(ps.o,q))});i=j;
+  }
+  return out;
+}
+function bake(ps){
+  pushes.delete(ps.f.id);if(!feats.includes(ps.f))return;
+  gains.push(...pushGains(ps).map(g=>({side:g.side,pts:L.LineUtil.simplify(g.pts.map(x=>toM(ps.o,x)),15).map(q=>fromM(ps.o,q))})));
+  ps.f.pts=L.LineUtil.simplify(ps.cur,15).map(q=>fromM(ps.o,q));
+  renderAll();save();
+}
+const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',padding:1.5});
+function drawGains(){
+  gainLayer.clearLayers();
+  for(const g of [...gains,...[...pushes.values()].flatMap(pushGains)])
+    L.polygon(g.pts,{renderer:gainRenderer,stroke:false,fillColor:COL[g.side],fillOpacity:1,interactive:false}).addTo(gainLayer);
+}
+
 /* ---------- boot ---------- */
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s){feats=s.feats||[];units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
+    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=Array.isArray(s.gains)?s.gains:[];epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){}
 $('optJoin').checked=optJoin;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setTool('pan');renderAll();
 }
