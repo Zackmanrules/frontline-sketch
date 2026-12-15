@@ -301,13 +301,20 @@ function build(f){
       walk(pts,14,7,(p,[dx,dy])=>{const n=L.point(-dy*dir*8,dx*dir*8);ticks.push([ll(p),ll(p.add(n))])});
       L.polyline(ticks,{color:c,weight:3,interactive:false,lineCap:'butt'}).addTo(g);
       L.polyline(latlngs,{color:c,weight:4.5,interactive:false}).addTo(g);
-      for(const[e0,e1]of[[0,1],[pts.length-1,pts.length-2]]){
-        const E=pts[e0];
-        const joined=feats.some(o=>o!==f&&o.type==='front'&&[o.pts[0],o.pts[o.pts.length-1]].some(q=>lp(q).distanceTo(E)<1.5));
-        if(!joined||pts.length<2)continue;
-        const v=E.subtract(pts[e1]),len=Math.hypot(v.x,v.y)||1,n=L.point(-v.y/len*13,v.x/len*13);
-        L.polyline([ll(E.add(n)),ll(E.subtract(n))],{color:'#fff',weight:8,opacity:.8,interactive:false,lineCap:'butt'}).addTo(g);
-        L.polyline([ll(E.add(n)),ll(E.subtract(n))],{color:'#111',weight:4,interactive:false,lineCap:'butt'}).addTo(g);
+      for(const end of[0,1]){
+        const E=end?pts[pts.length-1]:pts[0];
+        // the other front that meets this one end-to-end here; only one of the two draws the bar
+        let o=null,oEnd=0;
+        for(const x of feats){if(x===f||x.type!=='front')continue;
+          if(lp(x.pts[0]).distanceTo(E)<1.5){o=x;oEnd=0;break}
+          if(lp(x.pts[x.pts.length-1]).distanceTo(E)<1.5){o=x;oEnd=1;break}}
+        if(!o||o.id<f.id)continue;
+        const away=(P,fromEnd)=>{const Q=fromEnd?P.slice().reverse():P;let d=0;for(let i=1;i<Q.length;i++){d+=Q[i].distanceTo(Q[i-1]);if(d>=20)return Q[i]}return Q[Q.length-1]};
+        const a=away(pts,end),b=away(o.pts.map(lp),oEnd);
+        const v=E.subtract(a).add(b.subtract(E)),len=Math.hypot(v.x,v.y)||1,n=L.point(-v.y/len*30,v.x/len*30);
+        const bar=[ll(E.add(n)),ll(E.subtract(n))];
+        L.polyline(bar,{color:'#fff',weight:13,opacity:.95,interactive:false,lineCap:'round'}).addTo(g);
+        L.polyline(bar,{color:'#111',weight:6.5,interactive:false,lineCap:'round'}).addTo(g);
       }
     }else arrowOn(g,latlngs,c,6);
     if(sel)L.polyline(latlngs,{color:'#111',weight:1.5,dashArray:'4 6',interactive:false}).addTo(g);
@@ -460,7 +467,7 @@ el.addEventListener('pointerdown',e=>{
   const u=unitAt(e);if(!u)return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
   let o=null;
-  if(u.order){const orig=resample([lp(u.pos),...u.order.slice(1).map(lp)],5,false),arc=arcs(orig);o={orig,arc,total:arc[arc.length-1]}}
+  if(u.order){const raw=[lp(u.pos),...u.order.slice(1).map(lp)],orig=resample(raw,stepFor(raw,false),false),arc=arcs(orig);o={orig,arc,total:arc[arc.length-1]}}
   udrag={u,p0:map.mouseEventToLayerPoint(e),start:lp(u.pos),o,moved:false};
 },true);
 el.addEventListener('pointermove',e=>{
@@ -524,13 +531,26 @@ function segX(a,b,c,d){
   return t>0&&t<1&&u>0&&u<1?L.point(a.x+r.x*t,a.y+r.y*t):null;
 }
 /* cut out any loop where a line crosses itself (keeps the outer path) */
+const stepFor=(P,closed)=>{const a=arcs(closed?P.concat([P[0]]):P);return Math.max(5,a[a.length-1]/400)};
 function removeLoops(P){
+  // spatial grid so each segment is only tested against nearby segments
   let out=P.slice();
-  outer:for(let i=1;i<out.length;i++){
-    for(let j=out.length-1;j>i+1;j--){
-      const x=segX(out[i-1],out[i],out[j-1],out[j]);
-      if(x){out=out.slice(0,i).concat([x],out.slice(j));continue outer}
+  for(let pass=0;pass<50;pass++){
+    const C=40,grid=new Map(),key=(x,y)=>x+','+y,cells=(a,b)=>{const r=[];
+      for(let x=Math.floor(Math.min(a.x,b.x)/C);x<=Math.floor(Math.max(a.x,b.x)/C);x++)
+        for(let y=Math.floor(Math.min(a.y,b.y)/C);y<=Math.floor(Math.max(a.y,b.y)/C);y++)r.push(key(x,y));return r};
+    for(let j=1;j<out.length;j++)for(const k of cells(out[j-1],out[j])){let c=grid.get(k);if(!c)grid.set(k,c=[]);c.push(j)}
+    let hit=null;
+    for(let i=1;i<out.length&&!hit;i++){
+      let best=-1,bx=null;
+      for(const k of cells(out[i-1],out[i]))for(const j of grid.get(k)){
+        if(j<=i+1||j<=best)continue;
+        const x=segX(out[i-1],out[i],out[j-1],out[j]);if(x){best=j;bx=x}
+      }
+      if(bx)hit=[i,best,bx];
     }
+    if(!hit)break;
+    const[i,j,x]=hit;out=out.slice(0,i).concat([x],out.slice(j));
   }
   return out;
 }
@@ -550,7 +570,7 @@ el.addEventListener('pointerdown',e=>{
   if((tool!=='pan'&&tool!=='front')||e.button>0||e.target.closest('.leaflet-control'))return;
   const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14,tool==='front'?'front':null);if(!f)return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
-  const closed=f.type==='zone';let orig=resample(f.pts.map(lp),5,closed),arc=arcs(orig);
+  const closed=f.type==='zone',raw=f.pts.map(lp);let orig=resample(raw,stepFor(raw,closed),closed),arc=arcs(orig);
   const total=arc[arc.length-1]+(closed?orig[orig.length-1].distanceTo(orig[0]):0);
   const s0=project(closed?orig.concat([orig[0]]):orig,closed?arcs(orig.concat([orig[0]])):arc,p).s;
   // grabbed near an end of an open line: extend / redraw the tail instead of bending
