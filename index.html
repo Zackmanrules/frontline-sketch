@@ -460,7 +460,19 @@ el.addEventListener('pointermove',e=>{
   const d=map.mouseEventToLayerPoint(e).subtract(udrag.p0),dist=Math.hypot(d.x,d.y),{u,o}=udrag;
   if(!udrag.moved){if(dist<4)return;udrag.moved=true;commit();selId=u.id;el.classList.add('bending')}
   u.pos=toLL(udrag.start.add(d));
-  if(o){const R=Math.min(70+dist*1.2,o.total);o.cur=o.orig.map((q,i)=>{const w=falloff(o.arc[i],R);return w?q.add(d.multiplyBy(w)):q});u.order=o.cur.map(toLL)}
+  if(o){
+    // join the old route at the point nearest the unit's new spot, drop what's behind it,
+    // and ease the rest of the route over so it starts at the unit; the objective stays put
+    const S=udrag.start.add(d);let best=Infinity,bi=1,bq=o.orig[0],bs=0;
+    for(let i=1;i<o.orig.length;i++){
+      const a=o.orig[i-1],b=o.orig[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
+      const t=Math.max(0,Math.min(1,((S.x-a.x)*dx+(S.y-a.y)*dy)/l2)),q=L.point(a.x+dx*t,a.y+dy*t),dd=q.distanceTo(S);
+      if(dd<best){best=dd;bi=i;bq=q;bs=o.arc[i-1]+Math.sqrt(l2)*t}
+    }
+    const rest=[bq,...o.orig.slice(bi)],ra=[bs,...o.arc.slice(bi)],Lr=o.total-bs,e=S.subtract(bq);
+    o.cur=Lr<15?[S,o.orig[o.orig.length-1]]:rest.map((q,k)=>q.add(e.multiplyBy(1-(ra[k]-bs)/Lr)));
+    o.cur[0]=S;u.order=o.cur.map(toLL);
+  }
   drawUnit(u);
 });
 const endUdrag=()=>{
