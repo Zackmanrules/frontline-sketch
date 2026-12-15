@@ -1163,7 +1163,7 @@ function heldGround(f,o){
 }
 /* round off corners that turn more than 35 degrees with a short curve (up to 800 m each side), except within
    keep metres of U, the spearhead. Once rounded, a corner's steps are gentle enough not to be rounded again. */
-function soften(P,closed,U,keep){
+function soften(P,closed,U,keep,pieces){
   const n=P.length,out=[],R=800,lim=Math.cos(35*Math.PI/180);
   for(let i=0;i<n;i++){
     const b=P[i];
@@ -1171,7 +1171,8 @@ function soften(P,closed,U,keep){
     const a=P[(i-1+n)%n],c=P[(i+1)%n],d1=sub(b,a),d2=sub(c,b),l1=len(d1),l2=len(d2);
     if(!l1||!l2||(d1[0]*d2[0]+d1[1]*d2[1])/(l1*l2)>lim){out.push(b);continue}
     const r=Math.min(R,l1*.45,l2*.45),p1=add(b,d1,-r/l1),p2=add(b,d2,r/l2);
-    for(let k=0;k<=4;k++){const t=k/4,w0=(1-t)*(1-t),w1=2*t*(1-t),w2=t*t;out.push([w0*p1[0]+w1*b[0]+w2*p2[0],w0*p1[1]+w1*b[1]+w2*p2[1]])}
+    const arc=[];for(let k=0;k<=4;k++){const t=k/4,w0=(1-t)*(1-t),w1=2*t*(1-t),w2=t*t;arc.push([w0*p1[0]+w1*b[0]+w2*p2[0],w0*p1[1]+w1*b[1]+w2*p2[1]])}
+    out.push(...arc);if(pieces)pieces.push({inside:[(b[0]+arc[2][0])/2,(b[1]+arc[2][1])/2],ring:[...arc,b,arc[0]].map(rnd)});
   }
   return dedupe(out.map(rnd));
 }
@@ -1183,6 +1184,7 @@ function hull(pts){
   for(const p of P.reverse()){while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
   return lo.slice(0,-1).concat(up.slice(0,-1));
 }
+const inRing=(p,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
 const ringArea=r=>{let a=0;for(let i=1;i<r.length;i++)a+=r[i-1][0]*r[i][1]-r[i][0]*r[i-1][1];return Math.abs(a/2)};
 const near=(a,b)=>Math.abs(a[0]-b[0])<1&&Math.abs(a[1]-b[1])<1;
 /* read the new open front back out of an outer ring that still contains the far corners */
@@ -1207,7 +1209,7 @@ function push(u,prev){
   // half circle (radius h), so turns leave rounded corners; its front is a half ellipse reaching lead ahead.
   const egg=c=>{const out=[];for(let i=0;i<32;i++){const t=i/32*2*Math.PI,ca=Math.cos(t),sa=Math.sin(t);out.push(add(add(c,v,ca*(ca>0?lead:h)),n,sa*h))}return out};
   const C=hull([...egg(P0),...egg(U)]).map(rnd);C.push(C[0]);
-  let took=[],held=[],changed=false,reshaped=false;
+  let took=[],given=[],changed=false,reshaped=false;
   for(const f of feats.slice()){
     if(f.type!=='front'||f.side===u.side||f.pts.length<2)continue;
     const G=heldGround(f,o);
@@ -1217,33 +1219,33 @@ function push(u,prev){
     try{X=PC.intersection([G.ring],[C]);if(!X.length)continue;D=PC.difference([G.ring],[C])}
     catch(e){continue} // a degenerate step: skip it, the next one will catch up
     // sharp corners away from the spearhead get rounded off; the spearhead itself stays crisp
-    const keep=h+lead+1000,softRing=r=>{const q=soften(simplifyM(r.slice(0,-1),2),true,U,keep);return[...q,q[0]]};
-    let newHeld;
+    const keep=h+lead+1000,pieces=[],softRing=r=>{const q=soften(simplifyM(r.slice(0,-1),2),true,U,keep,pieces);return[...q,q[0]]};
     if(G.far){
       const main=D.find(poly=>poly[0].some(q=>near(q,G.far[0])));if(!main)continue;
       let line=frontFromRing(main[0],G.far);if(!line||line.length<2)continue;
-      line=soften(simplifyM(line,2),false,U,keep);
-      const pockets=D.filter(poly=>poly!==main&&ringArea(poly[0])>5e5).map(poly=>softRing(poly[0])); // encircled; slivers are just taken
+      line=soften(simplifyM(line,2),false,U,keep,pieces);
+      const pockets=D.filter(poly=>poly!==main&&ringArea(poly[0])>2e6).map(poly=>softRing(poly[0])); // encircled; slivers are just taken
       f.pts=line.map(q=>fromM(o,q));
       for(const r of pockets){feats.push(ringFront(r,f.side,o));reshaped=true}
-      newHeld=[[[...line,...G.far,line[0]]],...pockets.map(r=>[r])];
     }else{
       // a pocket being reduced: keep the biggest piece, split off any others, drop it once nothing is left
-      const parts=D.map(p=>p[0]).filter(r=>ringArea(r)>5e5).sort((a,b)=>ringArea(b)-ringArea(a)).map(softRing);
+      const parts=D.map(p=>p[0]).filter(r=>ringArea(r)>2e6).sort((a,b)=>ringArea(b)-ringArea(a)).map(softRing);
       if(!parts.length){feats=feats.filter(x=>x!==f);reshaped=true}
       else{const nf=ringFront(parts[0],f.side,o);f.pts=nf.pts;f.flip=false;for(const r of parts.slice(1)){feats.push(ringFront(r,f.side,o));reshaped=true}}
-      newHeld=parts.map(r=>[r]);
     }
-    // what was taken is exactly the old ground minus the new (softened) ground, so shading and line always agree
-    try{X=newHeld.length?PC.difference([G.ring],...newHeld):[G.ring]}catch(e){}
-    took.push(X);held.push(...newHeld);changed=true;
+    // what was taken: the corridor's bite, plus each rounded-off corner that was the enemy's (a rounded corner
+    // on the other side hands that sliver back). Only small shapes go through the clipper: comparing the whole
+    // old and new ground, which share nearly every edge, can stall it for seconds.
+    took.push(X);
+    for(const pc of pieces)(inRing(pc.inside,G.ring)?took:given).push([pc.ring]);
+    changed=true;
     if(feats.includes(f)){groups.get(f.id)?.remove();groups.set(f.id,build(f).addTo(map))}
   }
   if(!changed)return false;
   // captured ground: add what was taken to the attacker, take the corridor off whatever the defender had gained
   const mine=mpTo(gains[u.side],g=>toM(o,g)),theirs=mpTo(gains[u.side==='blue'?'red':'blue'],g=>toM(o,g));
   let grown,shrunk;
-  try{grown=PC.union(mine,...took);if(held.length)grown=PC.difference(grown,...held);shrunk=theirs.length?PC.difference(theirs,[C]):[]}catch(e){grown=mine;shrunk=theirs}
+  try{grown=PC.union(mine,...took);if(given.length)grown=PC.difference(grown,given);shrunk=theirs.length?PC.difference(theirs,[C]):[]}catch(e){grown=mine;shrunk=theirs}
   // tidy: drop specks and hairline holes left where successive cuts meet
   const back2=mp=>mp.filter(poly=>ringArea(poly[0])>2e4).map(poly=>poly.filter((r,k)=>!k||ringArea(r)>5e4).map(r=>{const q=simplifyM(r,3);return(near(q[0],q[q.length-1])?q:[...q,q[0]]).map(x=>fromM(o,x))}));
   gains[u.side]=back2(grown);gains[u.side==='blue'?'red':'blue']=back2(shrunk);
