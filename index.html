@@ -163,8 +163,11 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <details id="debug">
     <summary>Testing options</summary>
     <label class="chk"><input type="checkbox" id="optJoin" checked> Split fronts stay joined</label>
-    <label class="num">Own front catches up after <input type="number" id="optCatch" min="0" max="48" step="0.5"> h</label>
+    <label class="chk"><input type="checkbox" id="optCatchOn"> Own front catches up to the advance</label>
+    <div id="catchOpts">
+    <label class="num">Catches up after <input type="number" id="optCatch" min="0" max="48" step="0.5"> h</label>
     <label class="num">and stops short of the enemy by <input type="number" id="optStand" min="0" max="20" step="0.5"> km</label>
+    </div>
   </details>
 </div>
 
@@ -298,7 +301,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,catchup:CATCHUP_H,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;marks=d.marks;claims=d.claims;resetGround();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -1285,6 +1288,36 @@ function assignTags(side,runs){
     const P=r.pts,mid=P[Math.floor(P.length/2)];r.tag={id:newId(),side,w:mid.slice(),name:'Front '+(++n)};marks.tags.push(r.tag)}
 }
 /* rebuild the front features from the ground, and keep unit sectors attached to them */
+/* stretches of a front that leave a point and come back within NECK of it after a long way round */
+function slivers(P,closed){
+  const n=P.length,out=[];if(n<4)return out;
+  const s=[0];for(let i=1;i<n;i++)s.push(s[i-1]+len(sub(P[i],P[i-1])));
+  const C=400,grid=new Map();
+  for(let i=0;i<n;i++){const k=Math.floor(P[i][0]/C)+','+Math.floor(P[i][1]/C);(grid.get(k)||grid.set(k,[]).get(k)).push(i)}
+  for(let i=0;i<n;i++){
+    const k=kAt(P[i]),neck=200*k;let best=-1;
+    const x=Math.floor(P[i][0]/C),y=Math.floor(P[i][1]/C);
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const j of grid.get((x+a)+','+(y+b))||[]){
+      if(j<=i)continue;const arc=s[j]-s[i];
+      if(arc>12000*k||(closed&&s[n-1]-arc<4*arc))continue; // a closed ring's other way round is shorter: not a sliver
+      if(arc>5*neck&&len(sub(P[j],P[i]))<neck&&arc>8*len(sub(P[j],P[i]))&&j>best)best=j;
+    }
+    if(best>0){out.push(P.slice(i,best+1));i=best}
+  }
+  return out;
+}
+const centroid=R=>{let a=0,x=0,y=0;for(let i=0;i<R.length;i++){const p=R[i],q=R[(i+1)%R.length],c=p[0]*q[1]-q[0]*p[1];a+=c;x+=(p[0]+q[0])*c;y+=(p[1]+q[1])*c}
+  return a?[x/(3*a),y/(3*a)]:R[0]};
+/* drop needle-sharp turns on short steps (out-and-back jitter a few metres long) */
+function despike(P,closed){
+  let Q=P.slice();
+  for(let pass=0;pass<5;pass++){let ch=false;const R=[Q[0]];
+    for(let i=1;i<Q.length-1;i++){const a=R[R.length-1],b=Q[i],c=Q[i+1],d1=sub(b,a),d2=sub(c,b),l1=len(d1),l2=len(d2);
+      if(!l1||!l2||(d1[0]*d2[0]+d1[1]*d2[1])/(l1*l2)<-.3&&Math.min(l1,l2)<300*kAt(b)){ch=true;continue}
+      R.push(b)}
+    R.push(Q[Q.length-1]);Q=R;if(!ch)break}
+  return Q.length>1?Q:P;
+}
 function refreshFronts(){
   const fronts=[];
   for(const side of['blue','red']){
@@ -1292,6 +1325,15 @@ function refreshFronts(){
     // specks of ground left behind (under 2 km²) are tidied away
     const specks=runs.filter(r=>r.closed&&ringA(r.pts)>0&&ringA(r.pts)<2e6*kAt(r.pts[0])**2);
     if(specks.length){for(const r of specks)removeFrom(side,[[close(r.pts.map(rnd))]]);runs=chains(side)}
+    // slivers: thin tongues of ground (or cracks into it) the front would trace out and back. Cut them off.
+    let fixed=false;
+    for(const r of runs)for(const ring of slivers(r.pts,r.closed)){
+      fixed=true;const t=ring.map(rnd),c=centroid(t);
+      if(holds(side,c)){const lost=removeFrom(side,[[close(t)]]);if(lost.length)gains[other(side)]=pc('union',gains[other(side)],lost)||gains[other(side)]}
+      else addTo(side,[[close(t)]],false);
+    }
+    if(fixed)runs=chains(side);
+    for(const r of runs)r.pts=despike(r.pts,r.closed);
     runs=applySplits(side,runs);assignTags(side,runs);
     for(const r of runs)fronts.push({id:r.tag.id,type:'front',side,flip:false,closed:!!r.closed,w:r.pts,pts:r.pts.map(fromW),name:r.tag.name});
   }
@@ -1357,7 +1399,7 @@ function softenSide(side){
 // ground it covers becomes no-man's land at once, and counts as captured. Behind the spearhead the unit stakes a
 // claim, which becomes its side's ground CATCHUP_H hours later, stopping STANDOFF_KM short of the enemy.
 const BREACH_KM=5,LEAD_KM=1.5;
-let CATCHUP_H=2,STANDOFF_KM=3;
+let CATCHUP_H=2,STANDOFF_KM=3,CATCHUP_ON=false; // catching up is off unless switched on in Testing options
 /* convex hull (monotone chain), counter-clockwise */
 function hull(pts){
   const P=pts.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
@@ -1380,7 +1422,7 @@ function push(u,prev){
   const C=[[close(hull([...egg(P0),...egg(U)]).map(rnd))]];
   // the claim behind it: a narrower round-ended strip, held back so a standoff remains at the tip
   const hc=h*.6,s=STANDOFF_KM*1000*k-lead+hc,circ=c=>{const out=[];for(let i=0;i<20;i++){const t=i/20*2*Math.PI;out.push([c[0]+Math.cos(t)*hc,c[1]+Math.sin(t)*hc])}return out};
-  claim(u.side,[[close(hull([...circ(add(P0,v,-s)),...circ(add(U,v,-s))]).map(rnd))]]);
+  if(CATCHUP_ON)claim(u.side,[[close(hull([...circ(add(P0,v,-s)),...circ(add(U,v,-s))]).map(rnd))]]);
   const took=removeFrom(other(u.side),C);
   if(!took.length)return false;
   gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
@@ -1432,6 +1474,7 @@ function resetGround(){
   edgeCache.blue.clear();edgeCache.red.clear();dirty.clear();
   refreshFronts();drawGray(true);drawGround();drawGains();
 }
+$('optCatchOn').onchange=e=>{CATCHUP_ON=e.target.checked;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;save()};
 $('optCatch').onchange=e=>{CATCHUP_H=Math.max(0,+e.target.value||0);save()};
 $('optStand').onchange=e=>{STANDOFF_KM=Math.max(0,+e.target.value||0);save()};
 
@@ -1441,9 +1484,9 @@ try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
     kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
-    if(typeof s.catchup==='number')CATCHUP_H=s.catchup;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;
+    if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true}
-$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setTool('pan');
+$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setTool('pan');
 if(fresh)loadScenario(SCENARIOS[0],true); // first visit (or a save from before territory): start on the default scenario
 else{resetGround();renderAll()}
 }
