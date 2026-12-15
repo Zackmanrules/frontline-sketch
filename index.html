@@ -36,8 +36,26 @@ button svg{flex:none}
 .row{display:flex;gap:6px}.row button{flex:1;justify-content:center}
 #tally{margin-top:10px;font-size:13px;color:var(--dim);display:grid;gap:2px}
 #tally b{color:var(--ink);font-weight:600}
-#view{top:12px;right:12px;width:200px}
-#sel{top:196px;right:12px;width:200px;display:none}
+#right{position:absolute;z-index:1000;top:12px;right:12px;bottom:96px;width:236px;display:flex;flex-direction:column;gap:10px;pointer-events:none}
+#right .panel{position:static;pointer-events:auto;flex:none}
+#sel{display:none}
+#roster{flex:0 1 auto!important;min-height:0;display:flex;flex-direction:column;padding:10px 6px 6px}
+#roster>header{display:flex;align-items:center;gap:6px;padding:0 4px 6px}
+#roster h2{font:700 19px/1.1 'Saira Condensed',sans-serif;margin:0;flex:1;white-space:nowrap}
+#roster h2 small{font:500 13px Inter,sans-serif;color:var(--dim);margin-left:4px}
+#rosterTog{min-height:32px;padding:2px 10px;font-size:13px}
+#rlist{overflow-y:auto;min-height:0;display:grid;gap:2px}
+#roster.closed #rlist{display:none}#roster.closed>header{padding-bottom:0}
+.rside{font:600 12px Inter;color:var(--dim);padding:8px 6px 2px;display:flex;align-items:center;gap:6px}
+.rrow{all:unset;box-sizing:border-box;display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;gap:8px;padding:5px 6px;border-radius:7px;cursor:pointer;min-height:44px;color:var(--ink)}
+.rrow:hover{background:var(--hous2)}
+.rrow:focus-visible{outline:2px solid var(--sand)}
+.rrow.on{background:#3a4433}
+.rrow svg{width:38px;height:auto;display:block}
+.rrow b{color:var(--ink);display:block;font:600 14px/1.2 Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow i{display:block;font:400 12px/1.3 Inter;font-style:normal;color:var(--dim)}
+.rrow i.go{color:var(--sand)}
+.rempty{color:var(--dim);font-size:13px;padding:4px 6px 6px}
 #sel.show{display:block}
 #sel p{margin:0 0 8px;font-size:14px}
 #hint{position:absolute;z-index:1000;bottom:14px;left:50%;transform:translateX(-50%);background:#1c2118e6;color:var(--ink);padding:8px 14px;border-radius:20px;font-size:13px;pointer-events:none;white-space:nowrap}
@@ -57,7 +75,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .grid3 button,.grid4 button{justify-content:center;padding:6px 4px}
 #uname{width:100%;font:600 16px Inter,sans-serif;color:var(--ink);background:#11140f;border:1px solid #3a4433;border-radius:7px;min-height:44px;padding:6px 10px;margin-bottom:6px}
 #uname:focus-visible{outline:2px solid var(--sand);outline-offset:2px}
-@media(max-width:700px){#sel{top:auto;bottom:12px;left:12px;right:12px;width:auto}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
+@media(max-width:700px){#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -91,6 +109,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <div id="tally"></div>
 </div>
 
+<div id="right">
 <div class="panel" id="view">
   <div class="lbl" style="margin-top:0">Map</div>
   <div class="grid" id="baseBtns" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
@@ -107,6 +126,12 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
     <button id="swap" title="Give to the other side (X)">Swap side</button>
   </div>
   <div class="row" style="margin-top:6px"><button id="del" title="Delete">Delete</button></div>
+</div>
+
+<div class="panel" id="roster">
+  <header><h2>Units in the field<small id="rcount"></small></h2><button id="rosterTog" aria-expanded="true">Hide</button></header>
+  <div id="rlist"></div>
+</div>
 </div>
 
 <div id="hint"></div>
@@ -151,7 +176,7 @@ const BASES={
   topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
 };
 
-let feats=[],units=[],tool='pan',side='blue',selId=null,base='topo',kind='inf',size='X';
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='X';
 const past=[],future=[];
 const groups=new Map(),ugroups=new Map();
 const $=id=>document.getElementById(id);
@@ -161,7 +186,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 
 /* ---------- persistence & history ---------- */
 const snap=()=>JSON.stringify({feats,units});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,kind,size,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,baseV:2,kind,size,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>200)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -267,7 +292,7 @@ function renderAll(){
   for(const g of ugroups.values())g.remove();ugroups.clear();
   for(const f of feats)groups.set(f.id,build(f).addTo(map));
   for(const u of units)drawUnit(u);
-  panel();tally();
+  panel();tally();roster();
 }
 function panel(){
   const o=getSel();
@@ -285,6 +310,15 @@ function panel(){
     const sz=o.type==='zone'?`${Math.round(areaKm2(o)).toLocaleString()} km²`:`${lengthKm(o).toFixed(1)} km long`;
     $('selInfo').innerHTML=`${who} ${kindTxt} · ${sz}`;
   }
+}
+function roster(){
+  $('rcount').textContent=units.length?` ${units.length}`:'';
+  const num=u=>parseInt(u.name)||1e9;
+  const row=u=>`<button class="rrow${u.id===selId?' on':''}" data-unit="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(u.name||'Unnamed')}</b><i${u.order?' class="go"':''}>${KIND_ADJ[u.kind]} ${SIZES[u.size]} · ${u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:'holding'}</i></span></button>`;
+  const grp=s=>{const us=units.filter(u=>u.side===s).sort((a,b)=>num(a)-num(b)||a.name.localeCompare(b.name));
+    return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+us.map(row).join(''):''};
+  $('rlist').innerHTML=units.length?grp('blue')+grp('red'):'<div class="rempty">No units yet. Pick the Unit tool (U) and click the map.</div>';
+  $('rlist').querySelector('.rrow.on')?.scrollIntoView({block:'nearest'});
 }
 function tally(){
   const t=s=>{const fr=feats.filter(f=>f.side===s&&f.type==='front').reduce((a,f)=>a+lengthKm(f),0);
@@ -501,6 +535,12 @@ document.addEventListener('click',e=>{
   if(b.dataset.kind)setKind(b.dataset.kind);
   if(b.dataset.size)setSize(b.dataset.size);
 });
+$('rlist').addEventListener('click',e=>{
+  const r=e.target.closest('[data-unit]');if(!r)return;
+  const u=units.find(x=>x.id===r.dataset.unit);if(!u)return;
+  selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[270,60]});
+});
+$('rosterTog').onclick=()=>{const c=$('roster').classList.toggle('closed');$('rosterTog').textContent=c?'Show':'Hide';$('rosterTog').setAttribute('aria-expanded',!c)};
 $('undo').onclick=()=>{if(past.length){future.push(snap());restore(past.pop())}};
 $('redo').onclick=()=>{if(future.length){past.push(snap());restore(future.pop())}};
 $('clear').onclick=()=>{if(!feats.length&&!units.length)return;commit();feats=[];units=[];selId=null;renderAll();save()};
@@ -509,7 +549,7 @@ $('corder').onclick=()=>edit(u=>u.order=null);
 $('swap').onclick=()=>edit(o=>o.side=o.side==='blue'?'red':'blue');
 $('del').onclick=()=>{commit();feats=feats.filter(f=>f.id!==selId);units=units.filter(u=>u.id!==selId);selId=null;renderAll();save()};
 $('uname').onfocus=()=>commit();
-$('uname').oninput=e=>{const u=units.find(x=>x.id===selId);if(u){u.name=e.target.value;drawUnit(u);save()}};
+$('uname').oninput=e=>{const u=units.find(x=>x.id===selId);if(u){u.name=e.target.value;drawUnit(u);roster();save()}};
 $('uname').onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape')e.target.blur()};
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
 $('io').onclick=()=>{$('json').value=JSON.stringify({version:2,features:feats,units},null,1);$('dlg').showModal()};
@@ -544,7 +584,7 @@ document.addEventListener('keydown',e=>{
 
 /* ---------- boot ---------- */
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
-  if(s){feats=s.feats||[];units=s.units||[];side=s.side||side;base=BASES[s.base]?s.base:base;
+  if(s){feats=s.feats||[];units=s.units||[];side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
     kind=KINDS[s.kind]?s.kind:kind;size=SIZES[s.size]?s.size:size;
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){}
 setBase(base);setSide(side);setKind(kind);setSize(size);setTool('pan');renderAll();
