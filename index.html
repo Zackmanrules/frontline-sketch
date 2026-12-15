@@ -783,6 +783,25 @@ function project(P,arc,p){
 }
 const setLive=(f,pts)=>{f.pts=pts.map(q=>{const g=ll(q);return[g.lat,g.lng]});groups.get(f.id)?.remove();groups.set(f.id,build(f).addTo(map));if(f.type==='front')drawGrayZones()};
 let bend=null;
+/* units holding a sector ride along with it while their front is reshaped */
+function locate(P,arc,g){const pr=project(P,arc,lp(g)),l=arc[pr.i]-arc[pr.i-1]||1;return{i:pr.i,t:(pr.s-arc[pr.i-1])/l,s:pr.s}}
+function riders(f,P,arc){
+  return secUnits(f).map(u=>{
+    const a=locate(P,arc,u.sector.a),b=locate(P,arc,u.sector.b),ms=(a.s+b.s)/2,m=locate(P,arc,toLL(subPath(P,arc,ms,ms)[0]));
+    let o=null;
+    if(u.order){const raw=[lp(u.pos),...u.order.slice(1).map(lp)],orig=resample(raw,stepFor(raw,false),false),oa=arcs(orig);o={orig,arc:oa,total:oa[oa.length-1]}}
+    return{u,a,b,m,pos:lp(u.pos),m0:P[m.i-1].add(P[m.i].subtract(P[m.i-1]).multiplyBy(m.t)),o};
+  });
+}
+/* where is anchor k on the reshaped line? at(k) returns a layer point */
+function moveRiders(rs,at){
+  for(const r of rs){
+    const u=r.u;u.sector.a=toLL(at(r.a));u.sector.b=toLL(at(r.b));
+    const S=r.pos.add(at(r.m).subtract(r.m0));u.pos=toLL(S);
+    if(r.o)u.order=joinOrder(r.o,S).map(toLL);
+    drawUnit(u);
+  }
+}
 el.addEventListener('pointerdown',e=>{
   if((tool!=='pan'&&tool!=='front')||e.button>0||e.target.closest('.leaflet-control'))return;
   const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14,tool==='front'?'front':null);if(!f)return;
@@ -793,10 +812,10 @@ el.addEventListener('pointerdown',e=>{
   // grabbed near an end of an open line: extend / redraw the tail instead of bending
   if(!closed&&(s0<24||total-s0<24)){
     const rev=s0<total-s0;if(rev){orig=orig.slice().reverse();arc=arcs(orig)}
-    bend={f,mode:'extend',rev,orig,arc,total,p0:p,moved:false,cut:{i:orig.length-1,q:orig[orig.length-1]},tail:[],ob:f.type==='front'?obstacle(f.id):null};
+    bend={f,mode:'extend',rev,orig,arc,total,p0:p,moved:false,cut:{i:orig.length-1,q:orig[orig.length-1]},tail:[],ob:f.type==='front'?obstacle(f.id):null,rs:f.type==='front'?riders(f,orig,arc):[]};
     return;
   }
-  bend={f,mode:'bend',closed,orig,arc,total,s0,p0:p,moved:false,ob:f.type==='front'?obstacle(f.id):null,pin:f.type==='front'&&optJoin?[joinedEnd(f,0),joinedEnd(f,1)]:[false,false]};
+  bend={f,mode:'bend',closed,orig,arc,total,s0,p0:p,moved:false,ob:f.type==='front'?obstacle(f.id):null,pin:f.type==='front'&&optJoin?[joinedEnd(f,0),joinedEnd(f,1)]:[false,false],rs:f.type==='front'?riders(f,orig,arc):[]};
 },true);
 el.addEventListener('pointermove',e=>{
   if(stroke||mpan||udrag)return;
@@ -812,6 +831,9 @@ el.addEventListener('pointermove',e=>{
     if(pr.d<10){b.cut={i:pr.i,q:pr.q};b.tail=[]}
     else{const path=[b.cut.q,...b.tail];pushGuarded(path,p,b.ob);b.tail=path.slice(1)}
     b.cur=removeLoops([...b.orig.slice(0,b.cut.i),b.cut.q,...b.tail]);
+    // the old line is untouched up to the cut; anything past it is pulled back to the cut
+    const cs=b.arc[b.cut.i-1]+b.orig[b.cut.i-1].distanceTo(b.cut.q);
+    moveRiders(b.rs,k=>k.s>=cs?b.cut.q:b.orig[k.i-1].add(b.orig[k.i].subtract(b.orig[k.i-1]).multiplyBy(k.t)));
     setLive(b.f,b.rev?b.cur.slice().reverse():b.cur);
     return;
   }
@@ -830,6 +852,7 @@ el.addEventListener('pointermove',e=>{
   if(bend.ob){for(let i=1;i<pts.length;i++)if((ws[i]||ws[i-1])&&bend.ob.hit(pts[i-1],pts[i])){
     if(Date.now()-warnedAt>2500){warnedAt=Date.now();flash('Fronts can\u2019t cross each other.')}return}}
   bend.cur=removeLoops(pts);
+  moveRiders(bend.rs,k=>pts[k.i-1].add(pts[k.i].subtract(pts[k.i-1]).multiplyBy(k.t)));
   setLive(bend.f,bend.cur);
 });
 const endBend=()=>{
@@ -849,6 +872,9 @@ const endBend=()=>{
   if(pts.length<2){renderAll();return}
   if(b.mode==='extend'&&b.rev)pts.reverse();
   b.f.pts=pts.map(toLL);
+  // a sector the line was pulled back over entirely is gone: its unit is released where it stands
+  const lost=b.rs.filter(r=>r.u.sector&&map.distance(r.u.sector.a,r.u.sector.b)<300).map(r=>(r.u.sector=null,uName(r.u)));
+  if(lost.length)flash(`${lost.join(', ')} lost ${lost.length>1?'their sectors':'its sector'}: the front no longer reaches there.`);
   quietUntil=Date.now()+300;renderAll();save();
 };
 el.addEventListener('pointerup',endBend);
