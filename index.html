@@ -772,11 +772,20 @@ function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b
    If the vector libraries or the style can't load, fall back to Esri's raster topo map. */
 const TOPO_ITEM='7dc6cea0b1764a1f9af2e679f642f0f5'; // ArcGIS Online: World Topographic Map (vector)
 let topoState='idle';
+const CONTOURS_URL='https://basemaps.arcgis.com/arcgis/rest/services/World_Contours_v2/VectorTileServer'; // Esri World Contours (vector)
+function addContours(g){
+  if(!(window.L&&L.esri&&L.esri.Vector))return;
+  const c=L.esri.Vector.vectorTileLayer(CONTOURS_URL,{pane:'tilePane'});
+  c.onRemove=function(m){if(this._maplibreGL)m.removeLayer(this._maplibreGL)};
+  c.on('load-error',e=>{g.removeLayer(c);console.warn('Contours unavailable:',e&&e.value);flash('Contour lines unavailable right now.')});
+  g.addLayer(c);
+}
 const loadJS=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error(src));document.head.appendChild(e)});
 const loadCSS=href=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;document.head.appendChild(e)};
 function topoFallback(why){
   const g=BASES.topo[1];g.clearLayers();topoState='raster';
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Map &copy; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors'}).addTo(g);
+  addContours(g);
   console.warn('Vector topo map unavailable, using raster topo instead:',why);
   flash('Vector terrain map unavailable, showing the standard topo map instead.');
 }
@@ -794,6 +803,7 @@ async function loadTopo(){
     g.addLayer(v);
     // relief shading over the vector map, blended so colours and labels show through
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:16,zIndex:5,className:'hillshade',attribution:'Hillshade &copy; Esri'}).addTo(g);
+    addContours(g);
     topoState='vector';
   }catch(err){topoFallback(err.message)}
 }
