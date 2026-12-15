@@ -400,11 +400,11 @@ function unitSVG(k,sz,s){
   return `<svg width="52" height="41" viewBox="0 0 52 41">${ech}<rect x="6" y="13" width="40" height="26" fill="${TINT[s]}" stroke="${d}" stroke-width="2.2"/>${inner}</svg>`;
 }
 function buildUnit(u){
-  const g=L.layerGroup();
-  if(u.order&&u.order.length>1)arrowOn(g,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
+  const g=L.layerGroup(),ag=L.layerGroup().addTo(g);g._a=ag;
+  if(u.order&&u.order.length>1)arrowOn(ag,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
   const icon=L.divIcon({className:'unit-icon',iconSize:[52,56],iconAnchor:[26,26],
     html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uShort(u))}</span></div>`});
-  const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);
+  const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);g._m=m;
   m.on('click',()=>{
     if(tool==='erase'){commit();removeUnit(u.id);renderAll();save()}
     else if(tool==='pan'||tool==='unit'){selId=u.id;renderAll()}
@@ -414,6 +414,12 @@ function buildUnit(u){
 const cmdLayer=L.layerGroup().addTo(map);
 function removeUnit(id){units=units.filter(x=>x.id!==id);for(const c of units)if(c.parent===id)c.parent=null;if(selId===id)selId=null}
 function drawUnit(u){ugroups.get(u.id)?.remove();ugroups.set(u.id,buildUnit(u).addTo(map))}
+/* while a unit is on the move: shift its existing marker and redraw only its arrow (rebuilding the icon every frame flickers) */
+function moveUnit(u){
+  const g=ugroups.get(u.id);if(!g||!g._m)return drawUnit(u);
+  g._m.setLatLng(u.pos);g._a.clearLayers();
+  if(u.order&&u.order.length>1)arrowOn(g._a,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
+}
 /* the gray zone: wherever a Blue front and a Red front face each other (within ~15 km),
    shade the strip between them. Each pair is clipped to the stretch where they overlap,
    so split fronts on either side still pair up piece by piece. */
@@ -1107,7 +1113,7 @@ function tick(now){
     const prev=u.pos;
     if(advance(u,SPEED[u.kind]*1000*dh))done.push(u);
     if(push(u,prev))pushed=true;
-    drawUnit(u);
+    moveUnit(u);
   }
   // a push ends once nobody on the attacking side is still moving
   if(pushed||done.length){drawGrayZones();drawGains()}
@@ -1155,6 +1161,28 @@ function heldGround(f,o){
   const far=[A,B,C].map(rnd);
   return{ring:[...P,...far,P[0]],far,P};
 }
+/* round off corners that turn more than 35 degrees with a short curve (up to 800 m each side), except within
+   keep metres of U, the spearhead. Once rounded, a corner's steps are gentle enough not to be rounded again. */
+function soften(P,closed,U,keep){
+  const n=P.length,out=[],R=800,lim=Math.cos(35*Math.PI/180);
+  for(let i=0;i<n;i++){
+    const b=P[i];
+    if(!closed&&(i===0||i===n-1)||len(sub(b,U))<keep){out.push(b);continue}
+    const a=P[(i-1+n)%n],c=P[(i+1)%n],d1=sub(b,a),d2=sub(c,b),l1=len(d1),l2=len(d2);
+    if(!l1||!l2||(d1[0]*d2[0]+d1[1]*d2[1])/(l1*l2)>lim){out.push(b);continue}
+    const r=Math.min(R,l1*.45,l2*.45),p1=add(b,d1,-r/l1),p2=add(b,d2,r/l2);
+    for(let k=0;k<=4;k++){const t=k/4,w0=(1-t)*(1-t),w1=2*t*(1-t),w2=t*t;out.push([w0*p1[0]+w1*b[0]+w2*p2[0],w0*p1[1]+w1*b[1]+w2*p2[1]])}
+  }
+  return dedupe(out.map(rnd));
+}
+/* convex hull (monotone chain), counter-clockwise */
+function hull(pts){
+  const P=pts.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[],up=[];
+  for(const p of P){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+  for(const p of P.reverse()){while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+  return lo.slice(0,-1).concat(up.slice(0,-1));
+}
 const ringArea=r=>{let a=0;for(let i=1;i<r.length;i++)a+=r[i-1][0]*r[i][1]-r[i][0]*r[i-1][1];return Math.abs(a/2)};
 const near=(a,b)=>Math.abs(a[0]-b[0])<1&&Math.abs(a[1]-b[1])<1;
 /* read the new open front back out of an outer ring that still contains the far corners */
@@ -1169,16 +1197,17 @@ function frontFromRing(ring,far){
 function ringFront(ring,side,o){
   let a=0;for(let i=1;i<ring.length;i++)a+=ring[i-1][0]*ring[i][1]-ring[i][0]*ring[i-1][1];
   const R=a<0?ring.slice().reverse():ring.slice();
-  return{id:newId(),type:'front',side,flip:false,pts:simplifyM(R,15).map(q=>fromM(o,q))};
+  return{id:newId(),type:'front',side,flip:false,pts:simplifyM(R,2).map(q=>fromM(o,q))};
 }
 function push(u,prev){
   if(!u.pos||!prev)return false;
   const o=prev,P0=toM(o,prev),U=toM(o,u.pos),mv=sub(U,P0);if(len(mv)<1e-3)return false;
-  const v=unit(mv),n=[-v[1],v[0]],h=BREACH_KM*500,lead=LEAD_KM*1000,tip=add(U,v,lead),sh=add(U,v,lead*.3);
-  // the swept corridor; it reaches back h behind the step so a sharp turn leaves no gap at the outside corner
-  const back=add(P0,v,-h);
-  const C=[add(back,n,-h),add(sh,n,-h),add(tip,n,-h*.5),add(tip,n,h*.5),add(sh,n,h),add(back,n,h),add(back,n,-h)].map(rnd);
-  let took=[],changed=false,reshaped=false;
+  const v=unit(mv),n=[-v[1],v[0]],h=BREACH_KM*500,lead=LEAD_KM*1000;
+  // the swept corridor for this step: the outline around an 'egg' at the old and the new spot. Its back is a
+  // half circle (radius h), so turns leave rounded corners; its front is a half ellipse reaching lead ahead.
+  const egg=c=>{const out=[];for(let i=0;i<32;i++){const t=i/32*2*Math.PI,ca=Math.cos(t),sa=Math.sin(t);out.push(add(add(c,v,ca*(ca>0?lead:h)),n,sa*h))}return out};
+  const C=hull([...egg(P0),...egg(U)]).map(rnd);C.push(C[0]);
+  let took=[],held=[],changed=false,reshaped=false;
   for(const f of feats.slice()){
     if(f.type!=='front'||f.side===u.side||f.pts.length<2)continue;
     const G=heldGround(f,o);
@@ -1187,26 +1216,36 @@ function push(u,prev){
     let X,D;
     try{X=PC.intersection([G.ring],[C]);if(!X.length)continue;D=PC.difference([G.ring],[C])}
     catch(e){continue} // a degenerate step: skip it, the next one will catch up
+    // sharp corners away from the spearhead get rounded off; the spearhead itself stays crisp
+    const keep=h+lead+1000,softRing=r=>{const q=soften(simplifyM(r.slice(0,-1),2),true,U,keep);return[...q,q[0]]};
+    let newHeld;
     if(G.far){
       const main=D.find(poly=>poly[0].some(q=>near(q,G.far[0])));if(!main)continue;
-      const line=frontFromRing(main[0],G.far);if(!line||line.length<2)continue;
-      f.pts=simplifyM(line,15).map(q=>fromM(o,q));
-      for(const poly of D)if(poly!==main&&ringArea(poly[0])>5e5){feats.push(ringFront(poly[0],f.side,o));reshaped=true} // encircled pocket (slivers are just taken)
+      let line=frontFromRing(main[0],G.far);if(!line||line.length<2)continue;
+      line=soften(simplifyM(line,2),false,U,keep);
+      const pockets=D.filter(poly=>poly!==main&&ringArea(poly[0])>5e5).map(poly=>softRing(poly[0])); // encircled; slivers are just taken
+      f.pts=line.map(q=>fromM(o,q));
+      for(const r of pockets){feats.push(ringFront(r,f.side,o));reshaped=true}
+      newHeld=[[[...line,...G.far,line[0]]],...pockets.map(r=>[r])];
     }else{
       // a pocket being reduced: keep the biggest piece, split off any others, drop it once nothing is left
-      const parts=D.map(p=>p[0]).filter(r=>ringArea(r)>5e5).sort((a,b)=>ringArea(b)-ringArea(a));
+      const parts=D.map(p=>p[0]).filter(r=>ringArea(r)>5e5).sort((a,b)=>ringArea(b)-ringArea(a)).map(softRing);
       if(!parts.length){feats=feats.filter(x=>x!==f);reshaped=true}
       else{const nf=ringFront(parts[0],f.side,o);f.pts=nf.pts;f.flip=false;for(const r of parts.slice(1)){feats.push(ringFront(r,f.side,o));reshaped=true}}
+      newHeld=parts.map(r=>[r]);
     }
-    took.push(X);changed=true;
+    // what was taken is exactly the old ground minus the new (softened) ground, so shading and line always agree
+    try{X=newHeld.length?PC.difference([G.ring],...newHeld):[G.ring]}catch(e){}
+    took.push(X);held.push(...newHeld);changed=true;
     if(feats.includes(f)){groups.get(f.id)?.remove();groups.set(f.id,build(f).addTo(map))}
   }
   if(!changed)return false;
   // captured ground: add what was taken to the attacker, take the corridor off whatever the defender had gained
   const mine=mpTo(gains[u.side],g=>toM(o,g)),theirs=mpTo(gains[u.side==='blue'?'red':'blue'],g=>toM(o,g));
   let grown,shrunk;
-  try{grown=PC.union(mine,...took);shrunk=theirs.length?PC.difference(theirs,[C]):[]}catch(e){grown=mine;shrunk=theirs}
-  const back2=mp=>mp.map(poly=>poly.map(r=>{const q=simplifyM(r,10);return(near(q[0],q[q.length-1])?q:[...q,q[0]]).map(x=>fromM(o,x))}));
+  try{grown=PC.union(mine,...took);if(held.length)grown=PC.difference(grown,...held);shrunk=theirs.length?PC.difference(theirs,[C]):[]}catch(e){grown=mine;shrunk=theirs}
+  // tidy: drop specks and hairline holes left where successive cuts meet
+  const back2=mp=>mp.filter(poly=>ringArea(poly[0])>2e4).map(poly=>poly.filter((r,k)=>!k||ringArea(r)>5e4).map(r=>{const q=simplifyM(r,3);return(near(q[0],q[q.length-1])?q:[...q,q[0]]).map(x=>fromM(o,x))}));
   gains[u.side]=back2(grown);gains[u.side==='blue'?'red':'blue']=back2(shrunk);
   if(reshaped)renderAll();
   return true;
@@ -1215,7 +1254,7 @@ const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',paddi
 function drawGains(){
   gainLayer.clearLayers();
   for(const side of ['blue','red'])for(const poly of gains[side])
-    L.polygon(poly,{renderer:gainRenderer,stroke:false,fillColor:COL[side],fillOpacity:1,interactive:false}).addTo(gainLayer);
+    L.polygon(poly,{renderer:gainRenderer,stroke:false,fillColor:COL[side],fillOpacity:1,fillRule:'nonzero',interactive:false}).addTo(gainLayer);
 }
 
 /* ---------- boot ---------- */
