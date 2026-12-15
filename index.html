@@ -182,7 +182,7 @@ const TOOLS=[
   {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them. Drag the middle of a line to bend it (Shift = tight bend), or an end to extend it. Drag empty ground, or middle-drag anywhere, to pan.'},
   {id:'unit',name:'Unit',key:'U',icon:'<rect x="3" y="6" width="18" height="12"/><path d="M3 6l18 12M21 6L3 18"/>',hint:'Click empty ground to place a unit (type and size above). Drag a unit to move it.'},
   {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Right-drag from a unit works in any tool.'},
-  {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'Hold and drag to draw a frontline. Teeth point at the enemy.'},
+  {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'Drag on empty ground to draw a frontline. Drag an existing front to bend it, or its end to extend it. Right-click a front to split it.'},
   {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
   {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
   {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
@@ -301,6 +301,14 @@ function build(f){
       walk(pts,14,7,(p,[dx,dy])=>{const n=L.point(-dy*dir*8,dx*dir*8);ticks.push([ll(p),ll(p.add(n))])});
       L.polyline(ticks,{color:c,weight:3,interactive:false,lineCap:'butt'}).addTo(g);
       L.polyline(latlngs,{color:c,weight:4.5,interactive:false}).addTo(g);
+      for(const[e0,e1]of[[0,1],[pts.length-1,pts.length-2]]){
+        const E=pts[e0];
+        const joined=feats.some(o=>o!==f&&o.type==='front'&&[o.pts[0],o.pts[o.pts.length-1]].some(q=>lp(q).distanceTo(E)<1.5));
+        if(!joined||pts.length<2)continue;
+        const v=E.subtract(pts[e1]),len=Math.hypot(v.x,v.y)||1,n=L.point(-v.y/len*13,v.x/len*13);
+        L.polyline([ll(E.add(n)),ll(E.subtract(n))],{color:'#fff',weight:8,opacity:.8,interactive:false,lineCap:'butt'}).addTo(g);
+        L.polyline([ll(E.add(n)),ll(E.subtract(n))],{color:'#111',weight:4,interactive:false,lineCap:'butt'}).addTo(g);
+      }
     }else arrowOn(g,latlngs,c,6);
     if(sel)L.polyline(latlngs,{color:'#111',weight:1.5,dashArray:'4 6',interactive:false}).addTo(g);
     L.polyline(latlngs,{color:'#000',opacity:0,weight:18}).addTo(g); // hit area
@@ -485,9 +493,10 @@ el.addEventListener('pointerup',endUdrag);
 el.addEventListener('pointercancel',endUdrag);
 
 /* ---------- drag a line to bend / stretch ---------- */
-function nearestLine(p,maxD){
+function nearestLine(p,maxD,only){
   let best=null,bd=maxD;
   for(let k=feats.length-1;k>=0;k--){
+    if(only&&feats[k].type!==only)continue;
     const f=feats[k],pts=f.pts.map(lp),P=f.type==='zone'?pts.concat([pts[0]]):pts;
     for(let i=1;i<P.length;i++){
       const a=P[i-1],b=P[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
@@ -497,6 +506,16 @@ function nearestLine(p,maxD){
     }
   }
   return best;
+}
+/* split a frontline into two at the point nearest p; the pieces share that point exactly */
+function splitFront(f,p){
+  const P=f.pts.map(lp),pr=project(P,arcs(P),p),tot=arcs(P).pop();
+  if(pr.s<12||tot-pr.s<12){flash('Too close to the end to split.');return}
+  const cut=toLL(pr.q),a=[...f.pts.slice(0,pr.i),cut],b=[cut,...f.pts.slice(pr.i)];
+  commit();
+  const k=feats.indexOf(f);
+  feats.splice(k,1,{...f,id:newId(),pts:a},{...f,id:newId(),pts:b});
+  selId=null;quietUntil=Date.now()+300;renderAll();save();flash('Front split in two.');
 }
 /* segment intersection point, or null */
 function segX(a,b,c,d){
@@ -528,9 +547,9 @@ function project(P,arc,p){
 const setLive=(f,pts)=>{f.pts=pts.map(q=>{const g=ll(q);return[g.lat,g.lng]});groups.get(f.id)?.remove();groups.set(f.id,build(f).addTo(map))};
 let bend=null;
 el.addEventListener('pointerdown',e=>{
-  if(tool!=='pan'||e.button>0||e.target.closest('.leaflet-control'))return;
-  const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14);if(!f)return;
-  e.preventDefault();e.stopPropagation();el.setPointerCapture(e.pointerId);
+  if((tool!=='pan'&&tool!=='front')||e.button>0||e.target.closest('.leaflet-control'))return;
+  const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14,tool==='front'?'front':null);if(!f)return;
+  e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
   const closed=f.type==='zone';let orig=resample(f.pts.map(lp),5,closed),arc=arcs(orig);
   const total=arc[arc.length-1]+(closed?orig[orig.length-1].distanceTo(orig[0]):0);
   const s0=project(closed?orig.concat([orig[0]]):orig,closed?arcs(orig.concat([orig[0]])):arc,p).s;
@@ -545,7 +564,7 @@ el.addEventListener('pointerdown',e=>{
 el.addEventListener('pointermove',e=>{
   if(stroke||mpan||udrag)return;
   const p=map.mouseEventToLayerPoint(e);
-  if(!bend){if(tool==='pan')el.classList.toggle('bend',!!nearestLine(p,14));return}
+  if(!bend){if(tool==='pan'||tool==='front')el.classList.toggle('bend',!!nearestLine(p,14,tool==='front'?'front':null));return}
   const d=p.subtract(bend.p0),dist=Math.hypot(d.x,d.y);
   if(!bend.moved){if(dist<4)return;bend.moved=true;commit();selId=bend.f.id;el.classList.add('bending')}
   if(bend.mode==='extend'){
@@ -592,6 +611,10 @@ el.addEventListener('pointercancel',endBend);
 let stroke=null,temp=null,orderUnit=null,orderBtn=0;
 el.addEventListener('pointerdown',e=>{
   if(e.target.closest('.leaflet-control'))return;
+  if(tool==='front'&&e.button===2&&!unitAt(e)){
+    const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14,'front');if(!f)return;
+    e.preventDefault();splitFront(f,p);return;
+  }
   if((tool==='order'&&e.button===0)||e.button===2){
     const u=unitAt(e);
     if(!u){if(tool==='order')flash('Start the arrow on a unit.');return}
