@@ -129,7 +129,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 </div>
 
 <div class="panel" id="roster">
-  <header><h2>Units in the field<small id="rcount"></small></h2><button id="rosterTog" aria-expanded="true">Hide</button></header>
+  <header><h2>In the field<small id="rcount"></small></h2><button id="rosterTog" aria-expanded="true">Hide</button></header>
   <div id="rlist"></div>
 </div>
 </div>
@@ -312,7 +312,7 @@ function panel(){
   }
 }
 function roster(){
-  $('rcount').textContent=units.length?` ${units.length}`:'';
+  $('rcount').textContent=units.length?`${units.length} unit${units.length===1?'':'s'}`:'';
   const num=u=>parseInt(u.name)||1e9;
   const row=u=>`<button class="rrow${u.id===selId?' on':''}" data-unit="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(u.name||'Unnamed')}</b><i${u.order?' class="go"':''}>${KIND_ADJ[u.kind]} ${SIZES[u.size]} · ${u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:'holding'}</i></span></button>`;
   const grp=s=>{const us=units.filter(u=>u.side===s).sort((a,b)=>num(a)-num(b)||a.name.localeCompare(b.name));
