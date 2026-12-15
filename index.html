@@ -1146,7 +1146,8 @@ function push(u,prev){
     const U=toM(o,u.pos),mv=U.subtract(toM(o,prev)),ml=Math.hypot(mv.x,mv.y);if(ml<1e-6)continue;
     const v=mv.divideBy(ml),half=BREACH_KM*500,lead=LEAD_KM*1000;
     const P=ps?ps.cur:f.pts.map(g=>toM(o,g));
-    const need=q=>{const d=q.subtract(U),a=d.x*v.x+d.y*v.y;if(a<-2*half)return 0;
+    // only line in front of the unit gets pushed: ground it has already passed stays put, even when its route turns
+    const need=q=>{const d=q.subtract(U),a=d.x*v.x+d.y*v.y;if(a<0)return 0;
       const l=Math.abs(d.x*v.y-d.y*v.x),req=lead-FLANK*softplus(l-half,400);return a<req?req-a:0};
     if(!P.some(q=>need(q)>0))continue;
     if(!ps){const base=resample(P,STEP_M,false);ps={f,o,base,cur:base.map(q=>q.clone())};pushes.set(f.id,ps)}
