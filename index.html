@@ -276,6 +276,7 @@ const map=L.map('map',{zoomControl:false,boxZoom:false,renderer:L.svg({padding:1
 L.control.zoom({position:'bottomright'}).addTo(map);
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
 // captured ground: shapes are solid, the pane itself is see-through, so overlapping gains don't stack darker
+{const gp=map.createPane('ground');gp.style.zIndex=345;gp.style.opacity=.16;gp.style.pointerEvents='none'}
 {const gp=map.createPane('gains');gp.style.zIndex=355;gp.style.opacity=.35;gp.style.pointerEvents='none'}
 const gzRenderer=L.svg({pane:'grayzone',padding:1.5}),gzLayer=L.layerGroup().addTo(map);
 const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"1944-07-24T06:00",view:[49.17,-0.9,10],data:"normandy",units:[]}];
@@ -1396,7 +1397,7 @@ function consolidate(){
 /* after any change to the ground: tidy corners, rebuild fronts, redraw */
 function groundChanged(sides){
   for(const s of sides)softenSide(s);
-  refreshFronts();redrawFronts();drawGray(false);drawGains();tally();
+  refreshFronts();redrawFronts();drawGray(false);drawGround();drawGains();tally();
 }
 const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',padding:1.5});
 const normGains=g=>g&&!Array.isArray(g)&&Array.isArray(g.blue)&&Array.isArray(g.red)?{blue:g.blue,red:g.red}:{blue:[],red:[]};
@@ -1418,9 +1419,18 @@ function outline(side,ptsW){
   if(inside<.5){addTo(side,ring,true);flash(`Added to ${sideName(side)}'s ground.`)}
   else{removeFrom(side,ring);flash(`Cut out of ${sideName(side)}'s ground: it is no-man's land now.`)}
 }
+/* each side's ground, lightly tinted: one path per side, so tile seams don't show */
+const groundRenderer=L.svg({pane:'ground',padding:1.5}),groundLayers={};
+function drawGround(){
+  for(const side of['blue','red']){
+    groundLayers[side]?.remove();
+    const rings=Object.values(terr[side]).flatMap(mpRingsLL);
+    groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:COL[side],fillOpacity:1,fillRule:'nonzero',interactive:false}).addTo(map):null;
+  }
+}
 function resetGround(){
   edgeCache.blue.clear();edgeCache.red.clear();dirty.clear();
-  refreshFronts();drawGray(true);drawGains();
+  refreshFronts();drawGray(true);drawGround();drawGains();
 }
 $('optCatch').onchange=e=>{CATCHUP_H=Math.max(0,+e.target.value||0);save()};
 $('optStand').onchange=e=>{STANDOFF_KM=Math.max(0,+e.target.value||0);save()};
