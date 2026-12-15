@@ -13,6 +13,12 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--hous);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
 #map{position:absolute;inset:0;background:#d9d6cc}
+body.dark #map{background:#1e211d}
+body.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75)}
+body.dark.sat .leaflet-tile-pane{filter:brightness(.72) saturate(.85)}
+body.dark .leaflet-control-attribution{background:#1c2118cc;color:#a9ab9a}body.dark .leaflet-control-attribution a{color:#cfc9a8}
+body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
+#darkTog{width:100%;justify-content:center;margin-top:6px}
 #map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.erase{cursor:not-allowed}
 .panel{position:absolute;z-index:1000;background:var(--hous);border:1px solid #3a4433;border-radius:10px;box-shadow:0 6px 24px #0007;padding:10px}
 h1{font:700 26px/1.05 'Saira Condensed',sans-serif;margin:0 0 2px;letter-spacing:.02em}
@@ -130,6 +136,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 <div class="panel" id="view">
   <div class="lbl" style="margin-top:0">Map</div>
   <div class="grid" id="baseBtns" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
+  <button id="darkTog" aria-pressed="true" title="Dark map (D)">Dark map: on</button>
   <div class="lbl">Jump to</div>
   <select id="jump"></select>
 </div>
@@ -179,7 +186,7 @@ const KEY='frontline.v1';
 const COL={blue:'#2f6fd6',red:'#d23b2f'},TINT={blue:'#bcd4f6',red:'#f6c0ba'},DARK={blue:'#173f80',red:'#7e1a12'};
 const ico=d=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const TOOLS=[
-  {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them. Drag the middle of a line to bend it (Shift = tight bend), or an end to extend it. Drag empty ground, or middle-drag anywhere, to pan.'},
+  {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them. Drag the middle of a line to bend it (Shift = tight bend), or an end to extend it. D toggles the dark map. Drag empty ground, or middle-drag anywhere, to pan.'},
   {id:'unit',name:'Unit',key:'U',icon:'<rect x="3" y="6" width="18" height="12"/><path d="M3 6l18 12M21 6L3 18"/>',hint:'Click empty ground to place a unit (type and size above). Drag a unit to move it.'},
   {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Right-drag from a unit works in any tool.'},
   {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'Drag on empty ground to draw a frontline. Drag an existing front to bend it, or its end to extend it. Right-click a front to split it.'},
@@ -218,7 +225,7 @@ const BASES={
   topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
 };
 
-let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX';
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true;
 const past=[],future=[];
 const groups=new Map(),ugroups=new Map();
 const $=id=>document.getElementById(id);
@@ -228,7 +235,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 
 /* ---------- persistence & history ---------- */
 const snap=()=>JSON.stringify({feats,units});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,baseV:2,sizeV:2,kind,size,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,baseV:2,sizeV:2,dark,kind,size,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>200)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -285,10 +292,13 @@ function arrowOn(g,latlngs,c,w,dash){
   const d=end.subtract(back),len=Math.hypot(d.x,d.y)||1,u=L.point(d.x/len,d.y/len),n=L.point(-u.y,u.x);
   const baseP=end.subtract(u.multiplyBy(hl));
   const body=latlngs.slice(0,-1).filter((q,i)=>pts[i].distanceTo(end)>hl-4).concat([ll(baseP)]);
-  L.polyline(body,{color:'#fff',weight:w+4,opacity:.65,interactive:false}).addTo(g);
+  L.polyline(body,{color:halo(),weight:w+4,opacity:.65,interactive:false}).addTo(g);
   L.polyline(body,{color:c,weight:w,dashArray:dash,lineCap:dash?'butt':'round',interactive:false}).addTo(g);
-  L.polygon([ll(end),ll(baseP.add(n.multiplyBy(hw))),ll(baseP.subtract(n.multiplyBy(hw)))],{color:'#fff',weight:2,opacity:.8,fillColor:c,fillOpacity:1,interactive:false}).addTo(g);
+  L.polygon([ll(end),ll(baseP.add(n.multiplyBy(hw))),ll(baseP.subtract(n.multiplyBy(hw)))],{color:halo(),weight:2,opacity:.8,fillColor:c,fillOpacity:1,interactive:false}).addTo(g);
 }
+/* half-length of a split bar: a fixed distance on the ground (3 km), kept between 6 and 30 px */
+const halo=()=>dark?'#0e100d':'#fff';
+function barHalf(E){const mpp=map.distance(ll(E),ll(E.add(L.point(100,0))))/100;return Math.max(6,Math.min(30,3000/mpp))}
 function build(f){
   const g=L.layerGroup(),c=COL[f.side],sel=f.id===selId,latlngs=f.pts;
   if(f.type==='zone'){
@@ -296,7 +306,7 @@ function build(f){
   }else{
     if(f.type==='front'){
       const pts=latlngs.map(lp);
-      L.polyline(latlngs,{color:'#fff',weight:9,opacity:.65,interactive:false}).addTo(g);
+      L.polyline(latlngs,{color:halo(),weight:9,opacity:.65,interactive:false}).addTo(g);
       const ticks=[],dir=f.flip?-1:1;
       walk(pts,14,7,(p,[dx,dy])=>{const n=L.point(-dy*dir*8,dx*dir*8);ticks.push([ll(p),ll(p.add(n))])});
       L.polyline(ticks,{color:c,weight:3,interactive:false,lineCap:'butt'}).addTo(g);
@@ -311,13 +321,13 @@ function build(f){
         if(!o||o.id<f.id)continue;
         const away=(P,fromEnd)=>{const Q=fromEnd?P.slice().reverse():P;let d=0;for(let i=1;i<Q.length;i++){d+=Q[i].distanceTo(Q[i-1]);if(d>=20)return Q[i]}return Q[Q.length-1]};
         const a=away(pts,end),b=away(o.pts.map(lp),oEnd);
-        const v=E.subtract(a).add(b.subtract(E)),len=Math.hypot(v.x,v.y)||1,n=L.point(-v.y/len*30,v.x/len*30);
+        const v=E.subtract(a).add(b.subtract(E)),len=Math.hypot(v.x,v.y)||1,h=barHalf(E),n=L.point(-v.y/len*h,v.x/len*h);
         const bar=[ll(E.add(n)),ll(E.subtract(n))];
-        L.polyline(bar,{color:'#fff',weight:13,opacity:.95,interactive:false,lineCap:'round'}).addTo(g);
-        L.polyline(bar,{color:'#111',weight:6.5,interactive:false,lineCap:'round'}).addTo(g);
+        L.polyline(bar,{color:dark?'#0e100d':'#fff',weight:Math.min(13,h*.45+3),opacity:.95,interactive:false,lineCap:'round'}).addTo(g);
+        L.polyline(bar,{color:dark?'#f3efdc':'#111',weight:Math.min(6.5,h*.2+1.5),interactive:false,lineCap:'round'}).addTo(g);
       }
     }else arrowOn(g,latlngs,c,6);
-    if(sel)L.polyline(latlngs,{color:'#111',weight:1.5,dashArray:'4 6',interactive:false}).addTo(g);
+    if(sel)L.polyline(latlngs,{color:dark?'#f3efdc':'#111',weight:1.5,dashArray:'4 6',interactive:false}).addTo(g);
     L.polyline(latlngs,{color:'#000',opacity:0,weight:18}).addTo(g); // hit area
   }
   g.eachLayer(l=>l.on('click',e=>{L.DomEvent.stopPropagation(e);hit(f.id)}));
@@ -524,6 +534,42 @@ function splitFront(f,p){
   feats.splice(k,1,{...f,id:newId(),pts:a},{...f,id:newId(),pts:b});
   selId=null;quietUntil=Date.now()+300;renderAll();save();flash('Front split in two.');
 }
+/* grid cells a segment's bounding box covers */
+function cellsOf(a,b,C){const r=[];
+  for(let x=Math.floor(Math.min(a.x,b.x)/C);x<=Math.floor(Math.max(a.x,b.x)/C);x++)
+    for(let y=Math.floor(Math.min(a.y,b.y)/C);y<=Math.floor(Math.max(a.y,b.y)/C);y++)r.push(x+','+y);return r}
+/* every other frontline as an obstacle: hit(a,b) gives the first crossing along a->b, or null */
+function obstacle(excludeId){
+  const C=40,grid=new Map(),segs=[];
+  for(const f of feats){
+    if(f.type!=='front'||f.id===excludeId)continue;
+    const P=f.pts.map(lp);
+    for(let i=1;i<P.length;i++){const k=segs.push([P[i-1],P[i]])-1;for(const c of cellsOf(P[i-1],P[i],C)){let g=grid.get(c);if(!g)grid.set(c,g=[]);g.push(k)}}
+  }
+  return{
+    hit(a,b){let best=null,bd=Infinity;const seen=new Set();
+      for(const c of cellsOf(a,b,C)){const g=grid.get(c);if(!g)continue;
+        for(const k of g){if(seen.has(k))continue;seen.add(k);const x=segX(a,b,segs[k][0],segs[k][1]);if(x){const d=a.distanceTo(x);if(d<bd){bd=d;best=x}}}}
+      return best},
+    crosses(P){for(let i=1;i<P.length;i++)if(this.hit(P[i-1],P[i]))return true;return false}
+  };
+}
+/* add p to a freehand path unless that would cross an obstacle; if it would, stop just short of it.
+   Returns true if the path was blocked (drawing carries on once the pointer is somewhere reachable again). */
+let warnedAt=0;
+function pushGuarded(path,p,ob,onAdd){
+  const last=path[path.length-1],x=ob&&ob.hit(last,p);
+  if(!x){path.push(p);onAdd&&onAdd(p);return false}
+  const v=last.subtract(x),d=Math.hypot(v.x,v.y);
+  if(d>6){const q=x.add(v.multiplyBy(4/d));if(q.distanceTo(last)>=3){path.push(q);onAdd&&onAdd(q)}}
+  if(Date.now()-warnedAt>2500){warnedAt=Date.now();flash('Fronts can\u2019t cross each other.')}
+  return true;
+}
+/* does front f meet another front end-to-end at its start (end=0) or end (end=1)? */
+function joinedEnd(f,end){
+  const E=lp(end?f.pts[f.pts.length-1]:f.pts[0]);
+  return feats.some(o=>o!==f&&o.type==='front'&&(lp(o.pts[0]).distanceTo(E)<1.5||lp(o.pts[o.pts.length-1]).distanceTo(E)<1.5));
+}
 /* segment intersection point, or null */
 function segX(a,b,c,d){
   const r=b.subtract(a),q=d.subtract(c),den=r.x*q.y-r.y*q.x;if(!den)return null;
@@ -536,9 +582,7 @@ function removeLoops(P){
   // spatial grid so each segment is only tested against nearby segments
   let out=P.slice();
   for(let pass=0;pass<50;pass++){
-    const C=40,grid=new Map(),key=(x,y)=>x+','+y,cells=(a,b)=>{const r=[];
-      for(let x=Math.floor(Math.min(a.x,b.x)/C);x<=Math.floor(Math.max(a.x,b.x)/C);x++)
-        for(let y=Math.floor(Math.min(a.y,b.y)/C);y<=Math.floor(Math.max(a.y,b.y)/C);y++)r.push(key(x,y));return r};
+    const C=40,grid=new Map(),cells=(a,b)=>cellsOf(a,b,C);
     for(let j=1;j<out.length;j++)for(const k of cells(out[j-1],out[j])){let c=grid.get(k);if(!c)grid.set(k,c=[]);c.push(j)}
     let hit=null;
     for(let i=1;i<out.length&&!hit;i++){
@@ -576,10 +620,10 @@ el.addEventListener('pointerdown',e=>{
   // grabbed near an end of an open line: extend / redraw the tail instead of bending
   if(!closed&&(s0<24||total-s0<24)){
     const rev=s0<total-s0;if(rev){orig=orig.slice().reverse();arc=arcs(orig)}
-    bend={f,mode:'extend',rev,orig,arc,total,p0:p,moved:false,cut:{i:orig.length-1,q:orig[orig.length-1]},tail:[]};
+    bend={f,mode:'extend',rev,orig,arc,total,p0:p,moved:false,cut:{i:orig.length-1,q:orig[orig.length-1]},tail:[],ob:f.type==='front'?obstacle(f.id):null};
     return;
   }
-  bend={f,mode:'bend',closed,orig,arc,total,s0,p0:p,moved:false};
+  bend={f,mode:'bend',closed,orig,arc,total,s0,p0:p,moved:false,ob:f.type==='front'?obstacle(f.id):null,pin:f.type==='front'?[joinedEnd(f,0),joinedEnd(f,1)]:[false,false]};
 },true);
 el.addEventListener('pointermove',e=>{
   if(stroke||mpan||udrag)return;
@@ -593,17 +637,25 @@ el.addEventListener('pointermove',e=>{
     // running back along the line shortens it: cut where the pointer last touched the old line
     const pr=project(b.orig,b.arc,p);
     if(pr.d<10){b.cut={i:pr.i,q:pr.q};b.tail=[]}
-    else b.tail.push(p);
+    else{const path=[b.cut.q,...b.tail];pushGuarded(path,p,b.ob);b.tail=path.slice(1)}
     b.cur=removeLoops([...b.orig.slice(0,b.cut.i),b.cut.q,...b.tail]);
     setLive(b.f,b.rev?b.cur.slice().reverse():b.cur);
     return;
   }
   // bend: wide enough falloff that a pull can't fold the line over itself
   const R=(e.shiftKey?25:70)+dist*(e.shiftKey?1.7:2);
-  const pts=bend.orig.map((q,i)=>{
+  const ws=bend.orig.map((q,i)=>{
     let a=Math.abs(bend.arc[i]-bend.s0);if(bend.closed)a=Math.min(a,bend.total-a);
-    const w=falloff(a,R);return w?q.add(d.multiplyBy(w)):q;
+    let w=falloff(a,R);
+    // an end joined to another front stays put, so split fronts stay joined
+    if(bend.pin[0])w*=Math.min(1,bend.arc[i]/(R*.5));
+    if(bend.pin[1])w*=Math.min(1,(bend.total-bend.arc[i])/(R*.5));
+    return w;
   });
+  const pts=bend.orig.map((q,i)=>ws[i]?q.add(d.multiplyBy(ws[i])):q);
+  // would any moved stretch cross another front? then keep the last valid shape until the pointer comes back
+  if(bend.ob){for(let i=1;i<pts.length;i++)if((ws[i]||ws[i-1])&&bend.ob.hit(pts[i-1],pts[i])){
+    if(Date.now()-warnedAt>2500){warnedAt=Date.now();flash('Fronts can\u2019t cross each other.')}return}}
   bend.cur=removeLoops(pts);
   setLive(bend.f,bend.cur);
 });
@@ -617,8 +669,10 @@ const endBend=()=>{
     const keep=b.orig.slice(0,Math.max(0,b.cut.i-3));
     const tail=L.LineUtil.simplify([...b.orig.slice(Math.max(0,b.cut.i-3),b.cut.i),b.cut.q,...b.tail],1.8);
     pts=removeLoops(keep.concat(chaikin(tail,false)));
+    if(b.ob&&b.ob.crosses(pts))pts=b.cur;
   }
-  pts=L.LineUtil.simplify(pts,.8);
+  const simp=L.LineUtil.simplify(pts,.8);
+  pts=b.ob&&b.ob.crosses(simp)?pts:simp;
   if(pts.length<2){renderAll();return}
   if(b.mode==='extend'&&b.rev)pts.reverse();
   b.f.pts=pts.map(toLL);
@@ -628,7 +682,7 @@ el.addEventListener('pointerup',endBend);
 el.addEventListener('pointercancel',endBend);
 
 /* ---------- freehand drawing: lines, arrows, zones and unit orders ---------- */
-let stroke=null,temp=null,orderUnit=null,orderBtn=0;
+let stroke=null,temp=null,orderUnit=null,orderBtn=0,strokeOb=null;
 el.addEventListener('pointerdown',e=>{
   if(e.target.closest('.leaflet-control'))return;
   if(tool==='front'&&e.button===2&&!unitAt(e)){
@@ -645,14 +699,14 @@ el.addEventListener('pointerdown',e=>{
   }
   if(!['front','arrow','zone'].includes(tool)||e.button>0)return;
   e.preventDefault();el.setPointerCapture(e.pointerId);
-  stroke=[map.mouseEventToLayerPoint(e)];
+  stroke=[map.mouseEventToLayerPoint(e)];strokeOb=tool==='front'?obstacle(null):null;
   temp=L.polyline([ll(stroke[0])],{color:COL[side],weight:4,dashArray:tool==='zone'?'6 6':null}).addTo(map);
 });
 el.addEventListener('pointermove',e=>{
   if(!stroke)return;
   const p=map.mouseEventToLayerPoint(e);
   if(p.distanceTo(stroke[stroke.length-1])<3)return;
-  stroke.push(p);temp.addLatLng(ll(p));
+  pushGuarded(stroke,p,orderUnit?null:strokeOb,q=>temp.addLatLng(ll(q)));
 });
 const finish=()=>{
   if(!stroke||mpan)return;
@@ -669,7 +723,8 @@ const finish=()=>{
   }
   if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<8&&tool!=='zone')return;
   if(tool==='zone'&&pts.length<3)return;
-  pts=chaikin(pts,tool==='zone');
+  const sm=chaikin(pts,tool==='zone');
+  pts=strokeOb&&strokeOb.crosses(sm)?pts:sm;strokeOb=null;
   commit();
   feats.push({id:newId(),type:tool,side,flip:false,pts:pts.map(toLL)});renderAll();save();
 };
@@ -704,8 +759,11 @@ function setTool(t){
 function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));save()}
 function setBase(b){
   for(const[k,[,layer]]of Object.entries(BASES))k===b?layer.addTo(map):layer.remove();
-  base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));save();
+  base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));
+  document.body.classList.toggle('sat',b==='sat');save();
 }
+function setDark(on){dark=on;document.body.classList.toggle('dark',on);$('darkTog').textContent='Dark map: '+(on?'on':'off');$('darkTog').setAttribute('aria-pressed',on);$('darkTog').classList.toggle('on',on);save();renderAll()}
+$('darkTog').onclick=()=>setDark(!dark);
 function setKind(k){kind=k;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));save()}
 function setSize(z){size=z;document.querySelectorAll('[data-size]').forEach(b=>b.classList.toggle('on',b.dataset.size===z));$('sizeLbl').textContent='Size: '+SIZES[z];save()}
 const edit=fn=>{const o=getSel();if(!o)return;commit();fn(o);renderAll();save()};
@@ -767,6 +825,7 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('redo').click();return}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=TOOLS.find(x=>x.key.toLowerCase()===k);if(t){setTool(t.id);return}
+  if(k==='d'){setDark(!dark);return}
   if(k==='x'){selId?swapSel():setSide(side==='blue'?'red':'blue')}
   if(k==='s'&&selId&&getSel().type==='front')$('flip').click();
   if((k==='delete'||k==='backspace')&&selId)delSel();
@@ -776,9 +835,9 @@ document.addEventListener('keydown',e=>{
 /* ---------- boot ---------- */
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s){feats=s.feats||[];units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
+    kind=KINDS[s.kind]?s.kind:kind;dark=s.dark!==false;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){}
-setBase(base);setSide(side);setKind(kind);setSize(size);setTool('pan');renderAll();
+setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setTool('pan');renderAll();
 }
 </script>
 </body>
