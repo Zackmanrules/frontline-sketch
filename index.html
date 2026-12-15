@@ -18,8 +18,6 @@ body.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92)
 body.dark.sat .leaflet-tile-pane{filter:brightness(.72) saturate(.85)}
 body.dark .leaflet-control-attribution{background:#1c2118cc;color:#a9ab9a}body.dark .leaflet-control-attribution a{color:#cfc9a8}
 body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
-/* hillshade multiplies onto the vector topo map underneath */
-.hillshade{mix-blend-mode:multiply;opacity:.38}
 #darkTog{width:100%;justify-content:center;margin-top:6px}
 #map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.erase{cursor:not-allowed}
 .panel{position:absolute;z-index:1000;background:var(--hous);border:1px solid #3a4433;border-radius:10px;box-shadow:0 6px 24px #0007;padding:10px}
@@ -233,7 +231,7 @@ L.control.zoom({position:'bottomright'}).addTo(map);
 const BASES={
   map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],
   sat:['Satellite',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'})],
-  topo:['Terrain',L.layerGroup()]
+  topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxNativeZoom:17,maxZoom:19,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
 };
 
 let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true;
@@ -768,47 +766,7 @@ function setTool(t){
   if(t!=='pan'&&selId){selId=null;renderAll()}
 }
 function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));save()}
-/* Terrain = Esri's vector topographic basemap (plus a light hillshade), loaded on first use.
-   If the vector libraries or the style can't load, fall back to Esri's raster topo map. */
-const TOPO_ITEM='7dc6cea0b1764a1f9af2e679f642f0f5'; // ArcGIS Online: World Topographic Map (vector)
-let topoState='idle';
-const CONTOURS_URL='https://basemaps.arcgis.com/arcgis/rest/services/World_Contours_v2/VectorTileServer'; // Esri World Contours (vector)
-function addContours(g){
-  if(!(window.L&&L.esri&&L.esri.Vector))return;
-  const c=L.esri.Vector.vectorTileLayer(CONTOURS_URL,{pane:'tilePane'});
-  c.onRemove=function(m){if(this._maplibreGL)m.removeLayer(this._maplibreGL)};
-  c.on('load-error',e=>{g.removeLayer(c);console.warn('Contours unavailable:',e&&e.value);flash('Contour lines unavailable right now.')});
-  g.addLayer(c);
-}
-const loadJS=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error(src));document.head.appendChild(e)});
-const loadCSS=href=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;document.head.appendChild(e)};
-function topoFallback(why){
-  const g=BASES.topo[1];g.clearLayers();topoState='raster';
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Map &copy; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors'}).addTo(g);
-  addContours(g);
-  console.warn('Vector topo map unavailable, using raster topo instead:',why);
-  flash('Vector terrain map unavailable, showing the standard topo map instead.');
-}
-async function loadTopo(){
-  if(topoState!=='idle')return;topoState='loading';
-  const g=BASES.topo[1];
-  try{
-    loadCSS('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css');
-    await loadJS('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js');
-    await loadJS('https://cdn.jsdelivr.net/npm/esri-leaflet@3.0.19/dist/esri-leaflet.js');
-    await loadJS('https://cdn.jsdelivr.net/npm/esri-leaflet-vector@4.3.2/dist/esri-leaflet-vector.js');
-    const v=L.esri.Vector.vectorTileLayer(TOPO_ITEM,{pane:'tilePane'});
-    v.onRemove=function(m){if(this._maplibreGL)m.removeLayer(this._maplibreGL)}; // removing before the style has loaded must not throw
-    v.on('load-error',e=>topoFallback(e&&e.value||'style failed'));
-    g.addLayer(v);
-    // relief shading over the vector map, blended so colours and labels show through
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:16,zIndex:5,className:'hillshade',attribution:'Hillshade &copy; Esri'}).addTo(g);
-    addContours(g);
-    topoState='vector';
-  }catch(err){topoFallback(err.message)}
-}
 function setBase(b){
-  if(b==='topo')loadTopo();
   for(const[k,[,layer]]of Object.entries(BASES))k===b?layer.addTo(map):layer.remove();
   base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));
   document.body.classList.toggle('sat',b==='sat');save();
