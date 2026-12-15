@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frontline sketch</title>
+<meta name="claude:search" content="A freehand map sandbox for placing military unit counters, drawing their order arrows, and sketching frontlines, arrows and controlled zones for two sides on a real-world map. Drag to draw or reshape, and everything stays pinned to the terrain. Like a war-room planning map or a wargame scenario editor.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--hous:#1c2118;--hous2:#283023;--ink:#ece9dc;--dim:#a9ab9a;--sand:#e6dfbf;--blue:#2f6fd6;--red:#d23b2f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--hous);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+#map{position:absolute;inset:0;background:#d9d6cc}
+#map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.erase{cursor:not-allowed}
+.panel{position:absolute;z-index:1000;background:var(--hous);border:1px solid #3a4433;border-radius:10px;box-shadow:0 6px 24px #0007;padding:10px}
+h1{font:700 26px/1.05 'Saira Condensed',sans-serif;margin:0 0 2px;letter-spacing:.02em}
+.sub{color:var(--dim);font-size:13px;margin:0 0 10px}
+#tools{top:12px;left:12px;width:256px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+button,select{font:600 14px Inter,sans-serif;color:var(--ink);background:var(--hous2);border:1px solid #3d4836;border-radius:7px;min-height:44px;padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;justify-content:flex-start}
+select{font-size:16px;width:100%}
+button:hover{border-color:#6b7a5e}
+button:focus-visible,select:focus-visible{outline:2px solid var(--sand);outline-offset:2px}
+button.on{background:var(--sand);color:#1c2118;border-color:var(--sand)}
+button kbd{margin-left:auto;font:500 11px Inter;opacity:.6}
+button svg{flex:none}
+.lbl{font:500 12px Inter;color:var(--dim);margin:12px 0 6px}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sides button{justify-content:center}
+.sides button.on.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+.sides button.on .dot{background:#fff!important}
+.sides button.on.red{background:var(--red);border-color:var(--red);color:#fff}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block}
+.row{display:flex;gap:6px}.row button{flex:1;justify-content:center}
+#tally{margin-top:10px;font-size:13px;color:var(--dim);display:grid;gap:2px}
+#tally b{color:var(--ink);font-weight:600}
+#view{top:12px;right:12px;width:200px}
+#sel{top:196px;right:12px;width:200px;display:none}
+#sel.show{display:block}
+#sel p{margin:0 0 8px;font-size:14px}
+#hint{position:absolute;z-index:1000;bottom:14px;left:50%;transform:translateX(-50%);background:#1c2118e6;color:var(--ink);padding:8px 14px;border-radius:20px;font-size:13px;pointer-events:none;white-space:nowrap}
+dialog{background:var(--hous);color:var(--ink);border:1px solid #3a4433;border-radius:12px;width:min(560px,92vw);padding:16px}
+dialog::backdrop{background:#0008}
+textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background:#11140f;color:var(--ink);border:1px solid #3a4433;border-radius:8px;padding:8px}
+.leaflet-control-attribution{font-size:11px}
+.unit-icon{background:none;border:0}
+.u{display:flex;flex-direction:column;align-items:center;cursor:pointer}
+#map.bend .u,#map:not(.draw) .u,#map.unitmode .u{cursor:grab}
+.u svg{display:block;filter:drop-shadow(0 1px 2px #0006)}
+.u span{font:700 12px/1 Inter,sans-serif;color:#111;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:nowrap;margin-top:1px}
+.u.sel svg{filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 3px #fff) drop-shadow(0 0 1px #000)}
+#unitOpts{display:none}#unitOpts.show{display:block}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.grid3 button,.grid4 button{justify-content:center;padding:6px 4px}
+#uname{width:100%;font:600 16px Inter,sans-serif;color:var(--ink);background:#11140f;border:1px solid #3a4433;border-radius:7px;min-height:44px;padding:6px 10px;margin-bottom:6px}
+#uname:focus-visible{outline:2px solid var(--sand);outline-offset:2px}
+@media(max-width:700px){#sel{top:auto;bottom:12px;left:12px;right:12px;width:auto}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="panel" id="tools">
+  <h1>Frontline sketch</h1>
+  <p class="sub">Place units, draw their orders, sketch the front.</p>
+  <div class="grid" id="toolBtns"></div>
+  <div id="unitOpts">
+    <div class="lbl">Unit type</div>
+    <div class="grid3" id="kindBtns"></div>
+    <div class="lbl" id="sizeLbl">Size</div>
+    <div class="grid4" id="sizeBtns"></div>
+  </div>
+  <div class="lbl">Drawing for</div>
+  <div class="sides">
+    <button data-side="blue" class="blue"><span class="dot" style="background:var(--blue)"></span>Blue</button>
+    <button data-side="red" class="red"><span class="dot" style="background:var(--red)"></span>Red</button>
+  </div>
+  <div class="lbl">History</div>
+  <div class="row">
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="io">Save / load</button>
+    <button id="clear">Clear</button>
+  </div>
+  <div id="tally"></div>
+</div>
+
+<div class="panel" id="view">
+  <div class="lbl" style="margin-top:0">Map</div>
+  <div class="grid" id="baseBtns" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
+  <div class="lbl">Jump to</div>
+  <select id="jump"></select>
+</div>
+
+<div class="panel" id="sel">
+  <p id="selInfo"></p>
+  <input id="uname" maxlength="24" aria-label="Unit designation" placeholder="Designation">
+  <div class="row">
+    <button id="flip" title="Flip which side faces the enemy (S)">Flip</button>
+    <button id="corder" title="Cancel this unit's order (or right-click the unit)">Cancel order</button>
+    <button id="swap" title="Give to the other side (X)">Swap side</button>
+  </div>
+  <div class="row" style="margin-top:6px"><button id="del" title="Delete">Delete</button></div>
+</div>
+
+<div id="hint"></div>
+
+<dialog id="dlg">
+  <h1 style="font-size:22px">Save / load</h1>
+  <p class="sub">Copy this to keep your map, or paste a saved one and press Load.</p>
+  <textarea id="json" spellcheck="false"></textarea>
+  <div class="row" style="margin-top:8px">
+    <button id="copy">Copy</button><button id="load">Load</button><button id="close">Close</button>
+  </div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const KEY='frontline.v1';
+const COL={blue:'#2f6fd6',red:'#d23b2f'},TINT={blue:'#bcd4f6',red:'#f6c0ba'},DARK={blue:'#173f80',red:'#7e1a12'};
+const ico=d=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const TOOLS=[
+  {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units or lines to move and reshape them (Shift = tight bend). Drag empty ground, or middle-drag anywhere, to pan.'},
+  {id:'unit',name:'Unit',key:'U',icon:'<rect x="3" y="6" width="18" height="12"/><path d="M3 6l18 12M21 6L3 18"/>',hint:'Click empty ground to place a unit (type and size above). Drag a unit to move it.'},
+  {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Right-drag from a unit works in any tool.'},
+  {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'Hold and drag to draw a frontline. Teeth point at the enemy.'},
+  {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
+  {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
+  {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
+];
+const KINDS={inf:'Infantry',arm:'Armor',mech:'Mech'},KIND_ADJ={inf:'infantry',arm:'armored',mech:'mechanized'};
+const SIZES={II:'battalion',X:'brigade',XX:'division',XXX:'corps'};
+const PLACES=[
+  ['Ardennes, Belgium',50.15,5.75,9],['Normandy coast, France',49.3,-0.6,9],['Golan Heights',33.0,35.75,10],
+  ['Korean DMZ',38.15,127.2,9],['Alps, Switzerland',46.55,8.2,9],['Kursk region, Russia',51.7,36.2,8],
+  ['Sinai Peninsula',29.8,33.6,7],['Gettysburg, USA',39.82,-77.23,12],['Falkland Islands',-51.7,-59.0,8]
+];
+
+const map=L.map('map',{zoomControl:false,boxZoom:false,renderer:L.svg({padding:1.5})}).setView([50.15,5.75],9);
+L.control.zoom({position:'bottomright'}).addTo(map);
+const BASES={
+  map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],
+  sat:['Satellite',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'})],
+  topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
+};
+
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='topo',kind='inf',size='X';
+const past=[],future=[];
+const groups=new Map(),ugroups=new Map();
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const sideName=s=>s==='blue'?'Blue':'Red';
+
+/* ---------- persistence & history ---------- */
+const snap=()=>JSON.stringify({feats,units});
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,kind,size,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const commit=()=>{past.push(snap());if(past.length>200)past.shift();future.length=0};
+const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(!getSel())selId=null;renderAll();save()};
+const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
+
+/* ---------- geometry ---------- */
+const lp=ll=>map.latLngToLayerPoint(ll);
+const ll=p=>map.layerPointToLatLng(p);
+const toLL=p=>{const q=ll(p);return[+q.lat.toFixed(5),+q.lng.toFixed(5)]};
+function chaikin(pts,closed,n=2){
+  for(let k=0;k<n;k++){
+    const out=[],m=pts.length;
+    if(!closed)out.push(pts[0]);
+    for(let i=0;i<(closed?m:m-1);i++){
+      const a=pts[i],b=pts[(i+1)%m];
+      out.push(L.point(a.x*.75+b.x*.25,a.y*.75+b.y*.25),L.point(a.x*.25+b.x*.75,a.y*.25+b.y*.75));
+    }
+    if(!closed)out.push(pts[m-1]);
+    pts=out;
+  }
+  return pts;
+}
+const pathKm=(pts,closed)=>{let d=0;for(let i=1;i<pts.length;i++)d+=map.distance(pts[i-1],pts[i]);if(closed)d+=map.distance(pts[pts.length-1],pts[0]);return d/1000};
+const lengthKm=f=>pathKm(f.pts,f.type==='zone');
+function areaKm2(f){
+  const R=6371,lat0=f.pts[0][0]*Math.PI/180;let a=0;
+  const xy=f.pts.map(([la,lo])=>[lo*Math.PI/180*R*Math.cos(lat0),la*Math.PI/180*R]);
+  for(let i=0;i<xy.length;i++){const[p,q]=[xy[i],xy[(i+1)%xy.length]];a+=p[0]*q[1]-q[0]*p[1]}
+  return Math.abs(a/2);
+}
+/* walk a polyline in screen space, calling cb(point, unitDir) every `step` px */
+function walk(pts,step,start,cb){
+  let carry=start;
+  for(let i=1;i<pts.length;i++){
+    const a=pts[i-1],b=pts[i],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(!len)continue;
+    let t=carry;while(t<=len){cb(L.point(a.x+dx*t/len,a.y+dy*t/len),[dx/len,dy/len]);t+=step}
+    carry=t-len;
+  }
+}
+function resample(pts,step,closed){
+  const P=closed?pts.concat([pts[0]]):pts,out=[P[0]];
+  walk(P,step,step,p=>out.push(p));
+  if(closed){if(out.length>2&&out[out.length-1].distanceTo(out[0])<step*.5)out.pop()}
+  else if(out[out.length-1].distanceTo(P[P.length-1])>.5)out.push(P[P.length-1]);
+  return out;
+}
+const arcs=pts=>{const a=[0];for(let i=1;i<pts.length;i++)a.push(a[i-1]+pts[i].distanceTo(pts[i-1]));return a};
+const falloff=(a,R)=>a<R?.5+.5*Math.cos(Math.PI*a/R):0;
+
+/* ---------- rendering ---------- */
+function arrowOn(g,latlngs,c,w,dash){
+  const pts=latlngs.map(lp),end=pts[pts.length-1],hl=w*3.3,hw=w*1.85;
+  let back=pts[0];
+  for(let i=pts.length-1;i>=0;i--){if(end.distanceTo(pts[i])>=hl+2){back=pts[i];break}}
+  const d=end.subtract(back),len=Math.hypot(d.x,d.y)||1,u=L.point(d.x/len,d.y/len),n=L.point(-u.y,u.x);
+  const baseP=end.subtract(u.multiplyBy(hl));
+  const body=latlngs.slice(0,-1).filter((q,i)=>pts[i].distanceTo(end)>hl-4).concat([ll(baseP)]);
+  L.polyline(body,{color:'#fff',weight:w+4,opacity:.65,interactive:false}).addTo(g);
+  L.polyline(body,{color:c,weight:w,dashArray:dash,lineCap:dash?'butt':'round',interactive:false}).addTo(g);
+  L.polygon([ll(end),ll(baseP.add(n.multiplyBy(hw))),ll(baseP.subtract(n.multiplyBy(hw)))],{color:'#fff',weight:2,opacity:.8,fillColor:c,fillOpacity:1,interactive:false}).addTo(g);
+}
+function build(f){
+  const g=L.layerGroup(),c=COL[f.side],sel=f.id===selId,latlngs=f.pts;
+  if(f.type==='zone'){
+    L.polygon(latlngs,{color:c,weight:sel?3:2,dashArray:sel?'6 6':null,fillColor:c,fillOpacity:.22,opacity:.9}).addTo(g);
+  }else{
+    if(f.type==='front'){
+      const pts=latlngs.map(lp);
+      L.polyline(latlngs,{color:'#fff',weight:9,opacity:.65,interactive:false}).addTo(g);
+      const ticks=[],dir=f.flip?-1:1;
+      walk(pts,14,7,(p,[dx,dy])=>{const n=L.point(-dy*dir*8,dx*dir*8);ticks.push([ll(p),ll(p.add(n))])});
+      L.polyline(ticks,{color:c,weight:3,interactive:false,lineCap:'butt'}).addTo(g);
+      L.polyline(latlngs,{color:c,weight:4.5,interactive:false}).addTo(g);
+    }else arrowOn(g,latlngs,c,6);
+    if(sel)L.polyline(latlngs,{color:'#111',weight:1.5,dashArray:'4 6',interactive:false}).addTo(g);
+    L.polyline(latlngs,{color:'#000',opacity:0,weight:18}).addTo(g); // hit area
+  }
+  g.eachLayer(l=>l.on('click',e=>{L.DomEvent.stopPropagation(e);hit(f.id)}));
+  return g;
+}
+function unitSVG(k,sz,s){
+  const d=DARK[s];let inner='';
+  if(k!=='arm')inner+=`<path d="M6 13L46 39M46 13L6 39" stroke="${d}" stroke-width="1.7"/>`;
+  if(k!=='inf')inner+=`<rect x="13" y="18.5" width="26" height="15" rx="7.5" fill="none" stroke="${d}" stroke-width="2"/>`;
+  const ech=sz==='II'?`<path d="M23.5 2v8.5M28.5 2v8.5" stroke="${d}" stroke-width="2.2"/>`
+    :`<text x="26" y="10.5" text-anchor="middle" font-size="11.5" font-weight="700" font-family="Inter,sans-serif" fill="${d}" stroke="#fff" stroke-width="2.5" paint-order="stroke">${sz}</text>`;
+  return `<svg width="52" height="41" viewBox="0 0 52 41">${ech}<rect x="6" y="13" width="40" height="26" fill="${TINT[s]}" stroke="${d}" stroke-width="2.2"/>${inner}</svg>`;
+}
+function buildUnit(u){
+  const g=L.layerGroup();
+  if(u.order&&u.order.length>1)arrowOn(g,[u.pos,...u.order.slice(1)],COL[u.side],4,'9 6');
+  const icon=L.divIcon({className:'unit-icon',iconSize:[52,56],iconAnchor:[26,26],
+    html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span>${esc(u.name)}</span></div>`});
+  const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);
+  m.on('click',()=>{
+    if(tool==='erase'){commit();units=units.filter(x=>x.id!==u.id);if(selId===u.id)selId=null;renderAll();save()}
+    else if(tool==='pan'||tool==='unit'){selId=u.id;renderAll()}
+  });
+  return g;
+}
+function drawUnit(u){ugroups.get(u.id)?.remove();ugroups.set(u.id,buildUnit(u).addTo(map))}
+function renderAll(){
+  for(const g of groups.values())g.remove();groups.clear();
+  for(const g of ugroups.values())g.remove();ugroups.clear();
+  for(const f of feats)groups.set(f.id,build(f).addTo(map));
+  for(const u of units)drawUnit(u);
+  panel();tally();
+}
+function panel(){
+  const o=getSel();
+  $('sel').classList.toggle('show',!!o);if(!o)return;
+  const isUnit=!o.type;
+  $('uname').style.display=isUnit?'':'none';
+  $('flip').style.display=o.type==='front'?'':'none';
+  $('corder').style.display=isUnit&&o.order?'':'none';
+  const who=`<b style="color:${COL[o.side]}">${sideName(o.side)}</b>`;
+  if(isUnit){
+    if(document.activeElement!==$('uname'))$('uname').value=o.name;
+    $('selInfo').innerHTML=`${who} ${KIND_ADJ[o.kind]} ${SIZES[o.size]}`+(o.order?` · ordered ${pathKm([o.pos,...o.order.slice(1)]).toFixed(1)} km`:' · no orders');
+  }else{
+    const kindTxt={front:'frontline',arrow:'arrow',zone:'zone'}[o.type];
+    const sz=o.type==='zone'?`${Math.round(areaKm2(o)).toLocaleString()} km²`:`${lengthKm(o).toFixed(1)} km long`;
+    $('selInfo').innerHTML=`${who} ${kindTxt} · ${sz}`;
+  }
+}
+function tally(){
+  const t=s=>{const fr=feats.filter(f=>f.side===s&&f.type==='front').reduce((a,f)=>a+lengthKm(f),0);
+    const ar=feats.filter(f=>f.side===s&&f.type==='zone').reduce((a,f)=>a+areaKm2(f),0);
+    const us=units.filter(u=>u.side===s),ord=us.filter(u=>u.order).length;
+    return `<div><b style="color:${COL[s]}">${sideName(s)}</b> · ${us.length} unit${us.length===1?'':'s'} (${ord} ordered) · ${fr.toFixed(0)} km front${ar?` · ${Math.round(ar).toLocaleString()} km²`:''}</div>`};
+  $('tally').innerHTML=feats.length||units.length?t('blue')+t('red'):'<div>Nothing on the map yet.</div>';
+}
+function hit(id){
+  if(tool==='erase'){commit();feats=feats.filter(f=>f.id!==id);if(selId===id)selId=null;renderAll();save();return}
+  if(tool==='pan'){selId=id;renderAll()}
+}
+let quietUntil=0;
+map.on('click',e=>{
+  if(Date.now()<quietUntil)return;
+  if(tool==='unit'){placeUnit(e.latlng);return}
+  if(tool==='pan'&&selId){selId=null;renderAll()}
+});
+map.on('zoomend',renderAll);
+map.on('moveend',save);
+function placeUnit(at){
+  commit();
+  const n=units.filter(u=>u.side===side).reduce((m,u)=>Math.max(m,parseInt(u.name)||0),0)+1;
+  const u={id:newId(),side,kind,size,name:String(n),pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null};
+  units.push(u);renderAll();save();
+}
+
+let hintTimer;
+function flash(msg){$('hint').textContent=msg;clearTimeout(hintTimer);hintTimer=setTimeout(()=>$('hint').textContent=TOOLS.find(x=>x.id===tool).hint,2200)}
+
+const el=map.getContainer();
+el.addEventListener('contextmenu',e=>e.preventDefault());
+el.addEventListener('pointerdown',()=>{quietUntil=0;if(document.activeElement===$('uname'))$('uname').blur()},true);
+function unitAt(e){
+  const d=e.target.closest&&e.target.closest('.u');
+  if(d)return units.find(u=>u.id===d.dataset.id);
+  const p=map.mouseEventToLayerPoint(e);let best=null,bd=22;
+  for(const u of units){const q=lp(u.pos).distanceTo(p);if(q<bd){bd=q;best=u}}
+  return best;
+}
+
+/* ---------- middle-mouse (or Space + drag) pans in any tool ---------- */
+let mpan=null,space=false;
+el.addEventListener('pointerdown',e=>{
+  if(!(e.button===1||(space&&e.button===0))||e.target.closest('.leaflet-control'))return;
+  e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
+  mpan={x:e.clientX,y:e.clientY};el.classList.add('bending');
+},true);
+el.addEventListener('pointermove',e=>{
+  if(!mpan)return;
+  map.panBy([mpan.x-e.clientX,mpan.y-e.clientY],{animate:false});
+  mpan={x:e.clientX,y:e.clientY};
+},true);
+const endPan=()=>{if(mpan){mpan=null;el.classList.remove('bending')}};
+el.addEventListener('pointerup',endPan,true);
+el.addEventListener('pointercancel',endPan,true);
+el.addEventListener('auxclick',e=>e.button===1&&e.preventDefault());
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.matches('textarea,input,select,button')){e.preventDefault();space=true}});
+document.addEventListener('keyup',e=>{if(e.code==='Space')space=false});
+
+/* ---------- drag a unit (its order bends to follow, objective stays put) ---------- */
+let udrag=null;
+el.addEventListener('pointerdown',e=>{
+  if((tool!=='pan'&&tool!=='unit')||e.button!==0||space||e.target.closest('.leaflet-control'))return;
+  const u=unitAt(e);if(!u)return;
+  e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
+  let o=null;
+  if(u.order){const orig=resample([lp(u.pos),...u.order.slice(1).map(lp)],5,false),arc=arcs(orig);o={orig,arc,total:arc[arc.length-1]}}
+  udrag={u,p0:map.mouseEventToLayerPoint(e),start:lp(u.pos),o,moved:false};
+},true);
+el.addEventListener('pointermove',e=>{
+  if(!udrag)return;
+  const d=map.mouseEventToLayerPoint(e).subtract(udrag.p0),dist=Math.hypot(d.x,d.y),{u,o}=udrag;
+  if(!udrag.moved){if(dist<4)return;udrag.moved=true;commit();selId=u.id;el.classList.add('bending')}
+  u.pos=toLL(udrag.start.add(d));
+  if(o){const R=Math.min(70+dist*1.2,o.total);o.cur=o.orig.map((q,i)=>{const w=falloff(o.arc[i],R);return w?q.add(d.multiplyBy(w)):q});u.order=o.cur.map(toLL)}
+  drawUnit(u);
+});
+const endUdrag=()=>{
+  if(!udrag)return;
+  const {u,o,moved}=udrag;udrag=null;el.classList.remove('bending');
+  if(moved&&o)u.order=L.LineUtil.simplify(o.cur,.8).map(toLL);
+  selId=u.id;quietUntil=Date.now()+300;renderAll();if(moved)save();
+};
+el.addEventListener('pointerup',endUdrag);
+el.addEventListener('pointercancel',endUdrag);
+
+/* ---------- drag a line to bend / stretch ---------- */
+function nearestLine(p,maxD){
+  let best=null,bd=maxD;
+  for(let k=feats.length-1;k>=0;k--){
+    const f=feats[k],pts=f.pts.map(lp),P=f.type==='zone'?pts.concat([pts[0]]):pts;
+    for(let i=1;i<P.length;i++){
+      const a=P[i-1],b=P[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
+      const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l2));
+      const d=p.distanceTo(L.point(a.x+dx*t,a.y+dy*t));
+      if(d<bd){bd=d;best=f}
+    }
+  }
+  return best;
+}
+let bend=null;
+el.addEventListener('pointerdown',e=>{
+  if(tool!=='pan'||e.button>0||e.target.closest('.leaflet-control'))return;
+  const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14);if(!f)return;
+  e.preventDefault();e.stopPropagation();el.setPointerCapture(e.pointerId);
+  const closed=f.type==='zone',orig=resample(f.pts.map(lp),5,closed),arc=arcs(orig);
+  const total=arc[arc.length-1]+(closed?orig[orig.length-1].distanceTo(orig[0]):0);
+  let gi=0;orig.forEach((q,i)=>{if(q.distanceTo(p)<orig[gi].distanceTo(p))gi=i});
+  bend={f,closed,orig,arc,total,s0:arc[gi],p0:p,moved:false};
+},true);
+el.addEventListener('pointermove',e=>{
+  if(stroke||mpan||udrag)return;
+  const p=map.mouseEventToLayerPoint(e);
+  if(!bend){if(tool==='pan')el.classList.toggle('bend',!!nearestLine(p,14));return}
+  const d=p.subtract(bend.p0),dist=Math.hypot(d.x,d.y);
+  if(!bend.moved){if(dist<4)return;bend.moved=true;commit();selId=bend.f.id;el.classList.add('bending')}
+  const R=(e.shiftKey?25:70)+dist*(e.shiftKey?.4:1.2);
+  const pts=bend.orig.map((q,i)=>{
+    let a=Math.abs(bend.arc[i]-bend.s0);if(bend.closed)a=Math.min(a,bend.total-a);
+    const w=falloff(a,R);return w?q.add(d.multiplyBy(w)):q;
+  });
+  bend.cur=pts;
+  bend.f.pts=pts.map(q=>{const g=ll(q);return[g.lat,g.lng]});
+  groups.get(bend.f.id)?.remove();groups.set(bend.f.id,build(bend.f).addTo(map));
+});
+const endBend=()=>{
+  if(!bend)return;
+  if(bend.moved){
+    bend.f.pts=L.LineUtil.simplify(bend.cur,.8).map(toLL);
+    quietUntil=Date.now()+300;renderAll();save();
+  }
+  el.classList.remove('bending');bend=null;
+};
+el.addEventListener('pointerup',endBend);
+el.addEventListener('pointercancel',endBend);
+
+/* ---------- freehand drawing: lines, arrows, zones and unit orders ---------- */
+let stroke=null,temp=null,orderUnit=null,orderBtn=0;
+el.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.leaflet-control'))return;
+  if((tool==='order'&&e.button===0)||e.button===2){
+    const u=unitAt(e);
+    if(!u){if(tool==='order')flash('Start the arrow on a unit.');return}
+    e.preventDefault();el.setPointerCapture(e.pointerId);
+    orderUnit=u;orderBtn=e.button;stroke=[lp(u.pos)];
+    temp=L.polyline([u.pos],{color:COL[u.side],weight:4,dashArray:'9 6'}).addTo(map);
+    return;
+  }
+  if(!['front','arrow','zone'].includes(tool)||e.button>0)return;
+  e.preventDefault();el.setPointerCapture(e.pointerId);
+  stroke=[map.mouseEventToLayerPoint(e)];
+  temp=L.polyline([ll(stroke[0])],{color:COL[side],weight:4,dashArray:tool==='zone'?'6 6':null}).addTo(map);
+});
+el.addEventListener('pointermove',e=>{
+  if(!stroke)return;
+  const p=map.mouseEventToLayerPoint(e);
+  if(p.distanceTo(stroke[stroke.length-1])<3)return;
+  stroke.push(p);temp.addLatLng(ll(p));
+});
+const finish=()=>{
+  if(!stroke||mpan)return;
+  temp.remove();
+  let pts=L.LineUtil.simplify(stroke,1.8);stroke=null;
+  if(orderUnit){
+    const u=orderUnit;orderUnit=null;
+    if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<20){
+      if(orderBtn===2&&u.order){commit();u.order=null;selId=u.id;renderAll();save();flash('Order cancelled.')}
+      return;
+    }
+    commit();u.order=chaikin(pts,false).map(toLL);u.order[0]=u.pos.slice();selId=u.id;quietUntil=Date.now()+300;renderAll();save();
+    return;
+  }
+  if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<8&&tool!=='zone')return;
+  if(tool==='zone'&&pts.length<3)return;
+  pts=chaikin(pts,tool==='zone');
+  commit();
+  feats.push({id:newId(),type:tool,side,flip:false,pts:pts.map(toLL)});renderAll();save();
+};
+el.addEventListener('pointerup',finish);
+el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null});
+
+/* ---------- UI ---------- */
+$('toolBtns').innerHTML=TOOLS.map(t=>`<button data-tool="${t.id}" title="${t.name} (${t.key})">${ico(t.icon)}${t.name}<kbd>${t.key}</kbd></button>`).join('');
+$('baseBtns').innerHTML=Object.entries(BASES).map(([k,[n]])=>`<button data-base="${k}" style="justify-content:center;padding:6px 4px">${n}</button>`).join('');
+$('jump').innerHTML='<option value="">Choose a place…</option>'+PLACES.map((p,i)=>`<option value="${i}">${p[0]}</option>`).join('');
+$('kindBtns').innerHTML=Object.entries(KINDS).map(([k,n])=>`<button data-kind="${k}">${n}</button>`).join('');
+$('sizeBtns').innerHTML=Object.entries(SIZES).map(([k,n])=>`<button data-size="${k}" title="${n}">${k}</button>`).join('');
+
+function setTool(t){
+  tool=t;
+  document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
+  const drawing=['front','arrow','zone','order'].includes(t);
+  drawing?map.dragging.disable():map.dragging.enable();
+  el.classList.toggle('draw',drawing||t==='unit');el.classList.toggle('unitmode',t==='unit');el.classList.remove('bend');el.classList.toggle('erase',t==='erase');
+  $('unitOpts').classList.toggle('show',t==='unit');
+  $('hint').textContent=TOOLS.find(x=>x.id===t).hint;
+  if(t!=='pan'&&selId){selId=null;renderAll()}
+}
+function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));save()}
+function setBase(b){
+  for(const[k,[,layer]]of Object.entries(BASES))k===b?layer.addTo(map):layer.remove();
+  base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));save();
+}
+function setKind(k){kind=k;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));save()}
+function setSize(z){size=z;document.querySelectorAll('[data-size]').forEach(b=>b.classList.toggle('on',b.dataset.size===z));$('sizeLbl').textContent='Size: '+SIZES[z];save()}
+const edit=fn=>{const o=getSel();if(!o)return;commit();fn(o);renderAll();save()};
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tool)setTool(b.dataset.tool);
+  if(b.dataset.side)setSide(b.dataset.side);
+  if(b.dataset.base)setBase(b.dataset.base);
+  if(b.dataset.kind)setKind(b.dataset.kind);
+  if(b.dataset.size)setSize(b.dataset.size);
+});
+$('undo').onclick=()=>{if(past.length){future.push(snap());restore(past.pop())}};
+$('redo').onclick=()=>{if(future.length){past.push(snap());restore(future.pop())}};
+$('clear').onclick=()=>{if(!feats.length&&!units.length)return;commit();feats=[];units=[];selId=null;renderAll();save()};
+$('flip').onclick=()=>edit(f=>f.flip=!f.flip);
+$('corder').onclick=()=>edit(u=>u.order=null);
+$('swap').onclick=()=>edit(o=>o.side=o.side==='blue'?'red':'blue');
+$('del').onclick=()=>{commit();feats=feats.filter(f=>f.id!==selId);units=units.filter(u=>u.id!==selId);selId=null;renderAll();save()};
+$('uname').onfocus=()=>commit();
+$('uname').oninput=e=>{const u=units.find(x=>x.id===selId);if(u){u.name=e.target.value;drawUnit(u);save()}};
+$('uname').onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape')e.target.blur()};
+$('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
+$('io').onclick=()=>{$('json').value=JSON.stringify({version:2,features:feats,units},null,1);$('dlg').showModal()};
+$('close').onclick=()=>$('dlg').close();
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('copy').textContent='Copied'}catch(e){$('json').select();$('copy').textContent='Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy',1500)};
+const pair=p=>[+p[0],+p[1]];
+$('load').onclick=()=>{
+  try{const d=JSON.parse($('json').value);
+    const fs=(Array.isArray(d)?d:d.features||[]).filter(f=>f&&['front','arrow','zone'].includes(f.type)&&Array.isArray(f.pts));
+    const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
+    commit();
+    feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair)}));
+    units=us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:KINDS[u.kind]?u.kind:'inf',size:SIZES[u.size]?u.size:'X',
+      name:String(u.name??'').slice(0,24),pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null}));
+    selId=null;renderAll();save();$('dlg').close();
+    const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];
+    if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
+  }catch(e){$('json').style.borderColor='var(--red)';setTimeout(()=>$('json').style.borderColor='',1200)}
+};
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('textarea,input,select')||$('dlg').open)return;
+  const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();(e.shiftKey?$('redo'):$('undo')).click();return}
+  if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('redo').click();return}
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const t=TOOLS.find(x=>x.key.toLowerCase()===k);if(t){setTool(t.id);return}
+  if(k==='x'){selId?$('swap').click():setSide(side==='blue'?'red':'blue')}
+  if(k==='s'&&selId&&getSel().type==='front')$('flip').click();
+  if((k==='delete'||k==='backspace')&&selId)$('del').click();
+  if(k==='escape'){selId=null;renderAll()}
+});
+
+/* ---------- boot ---------- */
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
+  if(s){feats=s.feats||[];units=s.units||[];side=s.side||side;base=BASES[s.base]?s.base:base;
+    kind=KINDS[s.kind]?s.kind:kind;size=SIZES[s.size]?s.size:size;
+    if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){}
+setBase(base);setSide(side);setKind(kind);setSize(size);setTool('pan');renderAll();
+}
+</script>
+</body>
+</html>
