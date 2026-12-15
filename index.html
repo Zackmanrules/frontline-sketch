@@ -450,17 +450,29 @@ const mppAt=q=>map.distance(ll(q),ll(q.add(L.point(100,0))))/100;
 /* where would unit u's sector go if dropped at arc position s on front f? null if that spot is taken */
 function sectorFor(u,f,s){
   const P=f.pts.map(lp),arc=arcs(P),tot=arc[arc.length-1];
-  const taken=secUnits(f).filter(o=>o!==u).map(o=>secArcs(o,P,arc));
-  // dropped on a stretch someone already holds? slide to the nearer free side of it
-  for(const[a,b]of taken)if(s>a&&s<b){s=s-a<b-s?a-.5:b+.5;break}
-  if(s<0||s>tot||taken.some(([a,b])=>s>a&&s<b))return null;
+  const held=secUnits(f).filter(o=>o!==u).map(o=>{const[a,b]=secArcs(o,P,arc);return{o,a,b}}),taken=held.map(h=>[h.a,h.b]);
+  if(s<0||s>tot)return null;
+  // dropped on a stretch someone already holds: everyone on that unbroken stretch shares it equally,
+  // in the order they stand along the front (the newcomer goes where it was dropped)
+  if(held.some(h=>s>=h.a&&s<=h.b)){
+    held.sort((x,y)=>x.a-y.a);let A=Infinity,B=-Infinity;const blk=[];
+    const i=held.findIndex(h=>s>=h.a&&s<=h.b);let lo=i,hi=i;
+    while(lo>0&&held[lo-1].b>=held[lo].a-2)lo--;
+    while(hi<held.length-1&&held[hi+1].a<=held[hi].b+2)hi++;
+    for(let k=lo;k<=hi;k++){blk.push(held[k]);A=Math.min(A,held[k].a);B=Math.max(B,held[k].b)}
+    const order=blk.map(h=>({u:h.o,m:(h.a+h.b)/2}));order.push({u,m:s,me:true});order.sort((x,y)=>x.m-y.m);
+    const w=(B-A)/order.length;if(w<3)return null;
+    let mine=null;const others=[];
+    order.forEach((x,k)=>{const p={u:x.u,s1:A+k*w,s2:A+(k+1)*w};if(x.me)mine=p;else others.push(p)});
+    return{f,P,arc,s1:mine.s1,s2:mine.s2,others};
+  }
   let lo=0,hi=tot;
   for(const[a,b]of taken){if(b<=s)lo=Math.max(lo,b);if(a>=s)hi=Math.min(hi,a)}
   const want=frontageKm(u)*1000/mppAt(project(P,arc,P[0]).q);
   let s1=s-want/2,s2=s+want/2;
   if(s1<lo){s2+=lo-s1;s1=lo}if(s2>hi){s1-=s2-hi;s2=hi}s1=Math.max(lo,s1);
   if(s2-s1<3)return null;
-  return{f,P,arc,s1,s2};
+  return{f,P,arc,s1,s2,others:[]};
 }
 /* offset a path toward a front's own side (away from the teeth) by d px */
 function behind(Q,f,d){const dir=f.flip?-1:1;return Q.map((q,i)=>{const a=Q[Math.max(0,i-1)],b=Q[Math.min(Q.length-1,i+1)],v=b.subtract(a),l=Math.hypot(v.x,v.y)||1;return q.add(L.point(v.y*dir/l*d,-v.x*dir/l*d))})}
@@ -653,11 +665,14 @@ el.addEventListener('pointermove',e=>{
   const sec=sectorFor(u,hit.f,hit.pr.s);
   if(!sec){$('hint').textContent=`That stretch of ${frontName(hit.f)} is already held.`;return}
   udrag.target=sec;
+  for(const o of sec.others){const R=subPath(sec.P,sec.arc,o.s1,o.s2).map(ll);
+    L.polyline(R,{color:'#111',weight:10,opacity:.4,interactive:false}).addTo(secPreview);
+    L.polyline(R,{color:'#ffd84a',weight:4,opacity:.55,dashArray:'6 6',interactive:false}).addTo(secPreview)}
   const Q=subPath(sec.P,sec.arc,sec.s1,sec.s2);
   L.polyline(Q.map(ll),{color:'#111',weight:12,opacity:.55,interactive:false}).addTo(secPreview);
   L.polyline(Q.map(ll),{color:'#ffd84a',weight:7,interactive:false}).addTo(secPreview);
   const km=pathKm(Q.map(ll)),full=frontageKm(u);
-  $('hint').textContent=`${uName(u)} → ${frontName(hit.f)}: ${km.toFixed(1)} km sector`+(km<full-.3?` (frontage ${full} km, squeezed by neighbours)`:'');
+  $('hint').textContent=`${uName(u)} → ${frontName(hit.f)}: ${km.toFixed(1)} km sector`+(sec.others.length?`, sharing the stretch with ${sec.others.map(o=>uName(o.u)).join(', ')}`:km<full-.3?` (frontage ${full} km, squeezed by neighbours)`:'');
 });
 function joinOrder(o,S){
   let best=Infinity,bi=1,bq=o.orig[0],bs=0;
@@ -676,12 +691,16 @@ const endUdrag=()=>{
   if(moved){
     if(target){
       // assign the sector and park the unit just behind the middle of it
-      const{f,P,arc,s1,s2}=target;
-      u.sector={front:f.id,a:toLL(subPath(P,arc,s1,s1)[0]),b:toLL(subPath(P,arc,s2,s2)[0])};
+      const{f,P,arc,s1,s2,others}=target;
+      const at=s=>toLL(subPath(P,arc,s,s)[0]);
+      u.sector={front:f.id,a:at(s1),b:at(s2)};
+      for(const o of others){o.u.sector={front:f.id,a:at(o.s1),b:at(o.s2)};
+        const R=subPath(P,arc,o.s1,o.s2);o.u.pos=toLL(behind([R[0],subPath(P,arc,(o.s1+o.s2)/2,(o.s1+o.s2)/2)[0],R[R.length-1]],f,34)[1]);
+        if(o.u.order)o.u.order[0]=o.u.pos;drawUnit(o.u)}
       const Q=subPath(P,arc,s1,s2),mid=subPath(P,arc,(s1+s2)/2,(s1+s2)/2)[0];
       const S=behind([Q[0],mid,Q[Q.length-1]],f,34)[1];
       u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);
-      flash(`${uName(u)} now holds ${pathKm(Q.map(ll)).toFixed(1)} km of ${frontName(f)}.`);
+      flash(`${uName(u)} now holds ${pathKm(Q.map(ll)).toFixed(1)} km of ${frontName(f)}`+(others.length?`, sharing it with ${others.map(o=>uName(o.u)).join(', ')}.`:'.'));
     }else if(u.sector){
       const f=feats.find(x=>x.id===u.sector.front);
       if(!f||project(f.pts.map(lp),arcs(f.pts.map(lp)),lp(u.pos)).d>60){flash(`${uName(u)} left its sector on ${f?frontName(f):'the front'}.`);u.sector=null}
