@@ -20,6 +20,15 @@ body.dark .leaflet-control-attribution{background:#1c2118cc;color:#a9ab9a}body.d
 body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
 /* gray zone between facing fronts: hatched, readable on light and dark maps */
 .gz{fill:url(#gzL)}body.dark .gz{fill:url(#gzD)}
+#sel{overflow-y:auto;flex:0 1 auto!important;min-height:100px}
+#fname{width:100%;font:700 19px 'Saira Condensed',sans-serif;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:7px;padding:4px 6px;margin:0 0 4px -6px;min-height:40px}
+#fname:hover{border-color:#3a4433}#fname:focus{border-color:var(--sand);outline:none;background:#11140f}
+#selInfo{margin:0 0 8px;font-size:14px}
+.cov{height:8px;border-radius:4px;background:#3a4433;overflow:hidden;margin:2px 0 4px}.cov i{display:block;height:100%;background:var(--sand)}
+.secrow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:6px;align-items:center;padding:2px 0;font-size:13px}
+.secrow svg{width:28px;height:auto;display:block}.secrow small{display:block;color:var(--dim);font-size:12px}
+.secrow .go-unit{all:unset;cursor:pointer;font:600 13px/1.25 Inter;color:var(--ink)}.secrow .go-unit:hover{text-decoration:underline}.secrow .go-unit:focus-visible{outline:2px solid var(--sand)}
+.secrow button.det,.secrow button[data-unsector]{min-height:32px;padding:2px 8px;font-size:12px}
 #darkTog{width:100%;justify-content:center;margin-top:6px}
 #map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.erase{cursor:not-allowed}
 .panel{position:absolute;z-index:1000;background:var(--hous);border:1px solid #3a4433;border-radius:10px;box-shadow:0 6px 24px #0007;padding:10px}
@@ -155,7 +164,9 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 </div>
 
 <div class="panel" id="sel">
+  <input id="fname" maxlength="40" aria-label="Front name" placeholder="Front name">
   <p id="selInfo"></p>
+  <div id="fsecs"></div>
   <div class="row">
     <button id="flip" title="Flip which side faces the enemy (S)">Flip</button>
     <button id="swap" title="Give to the other side (X)">Swap side</button>
@@ -221,12 +232,17 @@ const cap=w=>w[0].toUpperCase()+w.slice(1);
 const uName=u=>`${ord(u.num)} ${KIND_NAME[u.kind]} ${cap(SIZES[u.size])}`;
 const uShort=u=>`${ord(u.num)} ${KIND_SHORT[u.kind]}`;
 const kids=u=>units.filter(c=>c.parent===u.id);
+/* frontage a unit can hold in a defensive sector, in km (rough WWII-era figures) */
+const FRONTAGE={X:5,XX:10,XXX:25},KIND_F={inf:1,mech:.9,arm:.8};
+const frontageKm=u=>Math.round(FRONTAGE[u.size]*KIND_F[u.kind]*10)/10;
+const frontName=f=>f.name||'Front';
 const byId=id=>units.find(u=>u.id===id);
 const uSort=(a,b)=>RANK[b.size]-RANK[a.size]||Object.keys(KINDS).indexOf(a.kind)-Object.keys(KINDS).indexOf(b.kind)||a.num-b.num;
 /* make any loaded units valid: no battalions, a number in placement order, a parent that can command them */
 function normalize(list){
   for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name}
   for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
+  for(const u of list){const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
   for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
   return list;
 }
@@ -333,6 +349,8 @@ function build(f){
       walk(pts,14,7,(p,[dx,dy])=>{const n=L.point(-dy*dir*8,dx*dir*8);ticks.push([ll(p),ll(p.add(n))])});
       L.polyline(ticks,{color:c,weight:3,interactive:false,lineCap:'butt'}).addTo(g);
       L.polyline(latlngs,{color:c,weight:4.5,interactive:false}).addTo(g);
+      {const arc=arcs(pts);for(const u of secUnits(f)){const[a,b]=secArcs(u,pts,arc);
+        drawSector(g,subPath(pts,arc,a,b),f,u.id===selId?'#ffd84a':dark?TINT[f.side]:DARK[f.side],u.id===selId?4.5:3.5,true)}}
       for(const end of[0,1]){
         const E=end?pts[pts.length-1]:pts[0];
         // the other front that meets this one end-to-end here; only one of the two draws the bar
@@ -405,6 +423,49 @@ function drawGrayZones(){
     if(poly)L.polygon(poly,{renderer:gzRenderer,stroke:false,fillOpacity:1,className:'gz',interactive:false}).addTo(gzLayer);
   }
 }
+/* ---------- fronts: names and unit sectors ---------- */
+function nameFronts(){
+  let n=feats.filter(f=>f.type==='front').reduce((m,f)=>Math.max(m,+((f.name||'').match(/^Front (\d+)$/)||[0,0])[1]),0);
+  for(const f of feats)if(f.type==='front'&&!f.name)f.name='Front '+(++n);
+}
+/* drop sectors whose front is gone or belongs to the other side */
+function cleanSectors(){for(const u of units){const f=u.sector&&feats.find(x=>x.id===u.sector.front);if(u.sector&&(!f||f.type!=='front'||f.side!==u.side))u.sector=null}}
+const secUnits=f=>units.filter(u=>u.sector&&u.sector.front===f.id);
+/* a sector's [start,end] arc positions (px) on front polyline P */
+function secArcs(u,P,arc){const a=project(P,arc,lp(u.sector.a)).s,b=project(P,arc,lp(u.sector.b)).s;return a<b?[a,b]:[b,a]}
+const mppAt=q=>map.distance(ll(q),ll(q.add(L.point(100,0))))/100;
+/* where would unit u's sector go if dropped at arc position s on front f? null if that spot is taken */
+function sectorFor(u,f,s){
+  const P=f.pts.map(lp),arc=arcs(P),tot=arc[arc.length-1];
+  const taken=secUnits(f).filter(o=>o!==u).map(o=>secArcs(o,P,arc));
+  // dropped on a stretch someone already holds? slide to the nearer free side of it
+  for(const[a,b]of taken)if(s>a&&s<b){s=s-a<b-s?a-.5:b+.5;break}
+  if(s<0||s>tot||taken.some(([a,b])=>s>a&&s<b))return null;
+  let lo=0,hi=tot;
+  for(const[a,b]of taken){if(b<=s)lo=Math.max(lo,b);if(a>=s)hi=Math.min(hi,a)}
+  const want=frontageKm(u)*1000/mppAt(project(P,arc,P[0]).q);
+  let s1=s-want/2,s2=s+want/2;
+  if(s1<lo){s2+=lo-s1;s1=lo}if(s2>hi){s1-=s2-hi;s2=hi}s1=Math.max(lo,s1);
+  if(s2-s1<3)return null;
+  return{f,P,arc,s1,s2};
+}
+/* offset a path toward a front's own side (away from the teeth) by d px */
+function behind(Q,f,d){const dir=f.flip?-1:1;return Q.map((q,i)=>{const a=Q[Math.max(0,i-1)],b=Q[Math.min(Q.length-1,i+1)],v=b.subtract(a),l=Math.hypot(v.x,v.y)||1;return q.add(L.point(v.y*dir/l*d,-v.x*dir/l*d))})}
+function drawSector(g,Q,f,color,w,casing){
+  if(Q.length<2)return;
+  const B=behind(Q,f,9).map(ll),cap=(i,j)=>{const v=Q[j].subtract(Q[i]),l=Math.hypot(v.x,v.y)||1,dir=f.flip?-1:1,n=L.point(v.y*dir/l,-v.x*dir/l);return[ll(Q[i].add(n.multiplyBy(2))),ll(Q[i].add(n.multiplyBy(16)))]};
+  const caps=[cap(0,1),cap(Q.length-1,Q.length-2)];
+  if(casing){L.polyline(B,{color:halo(),weight:w+4,opacity:.7,interactive:false}).addTo(g);L.polyline(caps,{color:halo(),weight:6,opacity:.7,interactive:false,lineCap:'butt'}).addTo(g)}
+  L.polyline(B,{color,weight:w,interactive:false}).addTo(g);
+  L.polyline(caps,{color,weight:2.5,interactive:false,lineCap:'butt'}).addTo(g);
+}
+const sectorKm=(u,f)=>{const P=f.pts.map(lp),arc=arcs(P),[a,b]=secArcs(u,P,arc);return pathKm(subPath(P,arc,a,b).map(ll))};
+/* nearest front of a given side to layer point p, within maxD px */
+function frontNear(p,side,maxD){
+  let best=null;
+  for(const f of feats){if(f.type!=='front'||f.side!==side)continue;const P=f.pts.map(lp),arc=arcs(P),pr=project(P,arc,p);if(pr.d<maxD&&(!best||pr.d<best.pr.d))best={f,P,arc,pr}}
+  return best;
+}
 function loadScenario(sc){
   commit();
   feats=sc.features.map(f=>({...f,pts:f.pts.map(q=>q.slice())}));units=normalize(sc.units.map(u=>({...u})));selId=null;
@@ -412,6 +473,7 @@ function loadScenario(sc){
   flash(`Loaded: ${sc.name}. Ctrl+Z to undo.`);
 }
 function renderAll(){
+  nameFronts();cleanSectors();
   drawGrayZones();
   for(const g of groups.values())g.remove();groups.clear();
   for(const g of ugroups.values())g.remove();ugroups.clear();
@@ -433,9 +495,22 @@ function panel(){
   const who=`<b style="color:${COL[o.side]}">${sideName(o.side)}</b>`;
   if(isUnit){unitPanel(o);return}
   $('flip').style.display=o.type==='front'?'':'none';
+  $('fname').style.display=o.type==='front'?'':'none';$('fsecs').innerHTML='';
+  if(o.type==='front'){frontPanel(o,who);return}
   const kindTxt={front:'frontline',arrow:'arrow',zone:'zone'}[o.type];
   const sz=o.type==='zone'?`${Math.round(areaKm2(o)).toLocaleString()} km²`:`${lengthKm(o).toFixed(1)} km long`;
   $('selInfo').innerHTML=`${who} ${kindTxt} · ${sz}`;
+}
+function frontPanel(f,who){
+  if(document.activeElement!==$('fname'))$('fname').value=f.name||'';
+  const len=lengthKm(f),us=secUnits(f),P=f.pts.map(lp),arc=arcs(P);
+  const rows=us.map(u=>({u,a:secArcs(u,P,arc)[0],km:sectorKm(u,f)})).sort((x,y)=>x.a-y.a);
+  const held=rows.reduce((t,r)=>t+r.km,0),pct=len?Math.min(100,held/len*100):0;
+  $('selInfo').innerHTML=`${who} front · ${len.toFixed(1)} km long`;
+  $('fsecs').innerHTML=`<div class="up-sec" style="margin-top:0"><div class="lbl">Sectors · ${held.toFixed(1)} of ${len.toFixed(1)} km held (${pct.toFixed(0)}%)</div>
+    <div class="cov"><i style="width:${pct}%"></i></div>`+
+    (rows.length?rows.map(r=>`<div class="secrow">${unitSVG(r.u.kind,r.u.size,r.u.side)}<span>${goUnit(r.u)}<small>${r.km.toFixed(1)} km of ${frontageKm(r.u)} km frontage</small></span><button data-unsector="${esc(r.u.id)}" title="Release this sector">Remove</button></div>`).join('')
+      :`<p class="note">No units hold this front yet. Drag a ${sideName(f.side)} unit onto the line to give it a sector.</p>`)+'</div>';
 }
 const goUnit=u=>`<button class="go-unit" data-goto="${esc(u.id)}">${esc(uName(u))}</button>`;
 function unitPanel(u){
@@ -444,6 +519,10 @@ function unitPanel(u){
   $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · `+(u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(1)} km`:'holding position');
   $('upOrder').style.display=u.order?'':'none';
   let h='';
+  const sf=u.sector&&feats.find(x=>x.id===u.sector.front);
+  h+=`<div class="up-sec"><p class="note">Frontage: <b style="color:var(--ink)">${frontageKm(u)} km</b><br>`+
+    (sf?`Holds <b style="color:var(--ink)">${sectorKm(u,sf).toFixed(1)} km</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
+       :'No sector. Drag it onto a front to assign one.')+'</p></div>';
   const p=byId(u.parent);
   h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}</p></div>`;
   if(RANK[u.size]>1){
@@ -461,7 +540,7 @@ function unitPanel(u){
 function roster(){
   $('rcount').textContent=units.length?`${units.length} unit${units.length===1?'':'s'}`:'';
   const row=(u,depth)=>{const n=kids(u).length;
-    return `<button class="rrow${u.id===selId?' on':''}" data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
+    return `<button class="rrow${u.id===selId?' on':''}" data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
       kids(u).sort(uSort).map(c=>row(c,depth+1)).join('')};
   const grp=s=>{const us=units.filter(u=>u.side===s);
     return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+us.filter(u=>!byId(u.parent)).sort(uSort).map(u=>row(u,0)).join(''):''};
@@ -545,21 +624,54 @@ el.addEventListener('pointermove',e=>{
   if(o){
     // join the old route at the point nearest the unit's new spot, drop what's behind it,
     // and ease the rest of the route over so it starts at the unit; the objective stays put
-    const S=udrag.start.add(d);let best=Infinity,bi=1,bq=o.orig[0],bs=0;
-    for(let i=1;i<o.orig.length;i++){
-      const a=o.orig[i-1],b=o.orig[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
-      const t=Math.max(0,Math.min(1,((S.x-a.x)*dx+(S.y-a.y)*dy)/l2)),q=L.point(a.x+dx*t,a.y+dy*t),dd=q.distanceTo(S);
-      if(dd<best){best=dd;bi=i;bq=q;bs=o.arc[i-1]+Math.sqrt(l2)*t}
-    }
-    const rest=[bq,...o.orig.slice(bi)],ra=[bs,...o.arc.slice(bi)],Lr=o.total-bs,e=S.subtract(bq);
-    o.cur=Lr<15?[S,o.orig[o.orig.length-1]]:rest.map((q,k)=>q.add(e.multiplyBy(1-(ra[k]-bs)/Lr)));
-    o.cur[0]=S;u.order=o.cur.map(toLL);
+    o.cur=joinOrder(o,udrag.start.add(d));u.order=o.cur.map(toLL);
   }
   drawUnit(u);
 });
+const secPreview=L.layerGroup().addTo(map);
+el.addEventListener('pointermove',e=>{
+  // while dragging a unit over one of its side's fronts, preview the sector it would hold
+  if(!udrag||!udrag.moved)return;
+  const u=udrag.u,p=map.mouseEventToLayerPoint(e),hit=frontNear(p,u.side,30);
+  secPreview.clearLayers();udrag.target=null;
+  if(!hit){$('hint').textContent=TOOLS.find(x=>x.id===tool).hint;return}
+  const sec=sectorFor(u,hit.f,hit.pr.s);
+  if(!sec){$('hint').textContent=`That stretch of ${frontName(hit.f)} is already held.`;return}
+  udrag.target=sec;
+  const Q=subPath(sec.P,sec.arc,sec.s1,sec.s2);
+  L.polyline(Q.map(ll),{color:'#111',weight:12,opacity:.55,interactive:false}).addTo(secPreview);
+  L.polyline(Q.map(ll),{color:'#ffd84a',weight:7,interactive:false}).addTo(secPreview);
+  const km=pathKm(Q.map(ll)),full=frontageKm(u);
+  $('hint').textContent=`${uName(u)} → ${frontName(hit.f)}: ${km.toFixed(1)} km sector`+(km<full-.3?` (frontage ${full} km, squeezed by neighbours)`:'');
+});
+function joinOrder(o,S){
+  let best=Infinity,bi=1,bq=o.orig[0],bs=0;
+  for(let i=1;i<o.orig.length;i++){
+    const a=o.orig[i-1],b=o.orig[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
+    const t=Math.max(0,Math.min(1,((S.x-a.x)*dx+(S.y-a.y)*dy)/l2)),q=L.point(a.x+dx*t,a.y+dy*t),dd=q.distanceTo(S);
+    if(dd<best){best=dd;bi=i;bq=q;bs=o.arc[i-1]+Math.sqrt(l2)*t}
+  }
+  const rest=[bq,...o.orig.slice(bi)],ra=[bs,...o.arc.slice(bi)],Lr=o.total-bs,e=S.subtract(bq);
+  const cur=Lr<15?[S,o.orig[o.orig.length-1]]:rest.map((q,k)=>q.add(e.multiplyBy(1-(ra[k]-bs)/Lr)));
+  cur[0]=S;return cur;
+}
 const endUdrag=()=>{
   if(!udrag)return;
-  const {u,o,moved}=udrag;udrag=null;el.classList.remove('bending');
+  const {u,o,moved,target}=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
+  if(moved){
+    if(target){
+      // assign the sector and park the unit just behind the middle of it
+      const{f,P,arc,s1,s2}=target;
+      u.sector={front:f.id,a:toLL(subPath(P,arc,s1,s1)[0]),b:toLL(subPath(P,arc,s2,s2)[0])};
+      const Q=subPath(P,arc,s1,s2),mid=subPath(P,arc,(s1+s2)/2,(s1+s2)/2)[0];
+      const S=behind([Q[0],mid,Q[Q.length-1]],f,34)[1];
+      u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);
+      flash(`${uName(u)} now holds ${pathKm(Q.map(ll)).toFixed(1)} km of ${frontName(f)}.`);
+    }else if(u.sector){
+      const f=feats.find(x=>x.id===u.sector.front);
+      if(!f||project(f.pts.map(lp),arcs(f.pts.map(lp)),lp(u.pos)).d>60){flash(`${uName(u)} left its sector on ${f?frontName(f):'the front'}.`);u.sector=null}
+    }
+  }
   if(moved&&o)u.order=L.LineUtil.simplify(o.cur,.8).map(toLL);
   selId=u.id;quietUntil=Date.now()+300;renderAll();if(moved)save();
 };
@@ -587,8 +699,12 @@ function splitFront(f,p){
   if(pr.s<12||tot-pr.s<12){flash('Too close to the end to split.');return}
   const cut=toLL(pr.q),a=[...f.pts.slice(0,pr.i),cut],b=[cut,...f.pts.slice(pr.i)];
   commit();
-  const k=feats.indexOf(f);
-  feats.splice(k,1,{...f,id:newId(),pts:a},{...f,id:newId(),pts:b});
+  const k=feats.indexOf(f),A={...f,id:newId(),pts:a},B={...f,id:newId(),pts:b,name:undefined};
+  feats.splice(k,1,A,B);
+  // each sector goes to whichever piece its middle lies on
+  const PA=a.map(lp),PB=b.map(lp);
+  for(const u of secUnits(f)){const m=lp(u.sector.a).add(lp(u.sector.b)).divideBy(2);
+    u.sector.front=project(PA,arcs(PA),m).d<=project(PB,arcs(PB),m).d?A.id:B.id}
   selId=null;quietUntil=Date.now()+300;renderAll();save();flash('Front split in two.');
 }
 /* grid cells a segment's bounding box covers */
@@ -719,7 +835,7 @@ el.addEventListener('pointermove',e=>{
 const endBend=()=>{
   if(!bend)return;
   const b=bend;bend=null;el.classList.remove('bending');
-  if(!b.moved)return;
+  if(!b.moved){selId=b.f.id;quietUntil=Date.now()+300;renderAll();return} // a plain click selects the line
   let pts=b.cur;
   if(b.mode==='extend'&&b.tail.length){
     // smooth the new tail and the joint, leave the untouched part of the line alone
@@ -852,7 +968,18 @@ $('swap').onclick=swapSel;$('upSwap').onclick=swapSel;
 $('del').onclick=delSel;$('upDel').onclick=delSel;
 $('upOrder').onclick=()=>edit(u=>u.order=null);
 $('upClose').onclick=()=>{selId=null;renderAll()};
-$('unitPanel').addEventListener('click',e=>{
+const secClick=e=>{
+  const r=e.target.closest('[data-unsector]'),gf=e.target.closest('[data-gofront]'),gu=e.target.closest('[data-goto]');
+  if(r){const u=byId(r.dataset.unsector);if(u){commit();u.sector=null;renderAll();save()}return true}
+  if(gf){selId=gf.dataset.gofront;renderAll();return true}
+  if(gu&&e.currentTarget.id==='sel'){const u=byId(gu.dataset.goto);if(u){selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[300,60]})}return true}
+};
+$('sel').addEventListener('click',secClick);
+$('fname').onfocus=()=>commit();
+$('fname').oninput=e=>{const f=getSel();if(f&&f.type==='front'){f.name=e.target.value.slice(0,40)||f.name;save()}};
+$('fname').onchange=()=>renderAll();
+$('fname').onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape')e.target.blur()};
+$('unitPanel').addEventListener('click',e=>{if(secClick(e))return;
   const g=e.target.closest('[data-goto]'),d=e.target.closest('[data-detach]');
   if(g){const u=byId(g.dataset.goto);if(u){selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[300,60]})}}
   if(d){const c=byId(d.dataset.detach);if(c){commit();c.parent=null;renderAll();save()}}
@@ -870,9 +997,10 @@ $('load').onclick=()=>{
     const fs=(Array.isArray(d)?d:d.features||[]).filter(f=>f&&['front','arrow','zone'].includes(f.type)&&Array.isArray(f.pts));
     const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
     commit();
-    feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair)}));
+    feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair),...(typeof f.name==='string'?{name:f.name.slice(0,40)}:{})}));
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
-      pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null})));
+      pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
+      sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null})));
     selId=null;renderAll();save();$('dlg').close();
     const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];
     if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
