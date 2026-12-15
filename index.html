@@ -36,7 +36,7 @@ button svg{flex:none}
 .row{display:flex;gap:6px}.row button{flex:1;justify-content:center}
 #tally{margin-top:10px;font-size:13px;color:var(--dim);display:grid;gap:2px}
 #tally b{color:var(--ink);font-weight:600}
-#right{position:absolute;z-index:1000;top:12px;right:12px;bottom:96px;width:236px;display:flex;flex-direction:column;gap:10px;pointer-events:none}
+#right{position:absolute;z-index:1000;top:12px;right:12px;bottom:96px;width:272px;display:flex;flex-direction:column;gap:10px;pointer-events:none}
 #right .panel{position:static;pointer-events:auto;flex:none}
 #sel{display:none}
 #roster{flex:0 1 auto!important;min-height:0;display:flex;flex-direction:column;padding:10px 6px 6px}
@@ -73,8 +73,25 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .grid3 button,.grid4 button{justify-content:center;padding:6px 4px}
-#uname{width:100%;font:600 16px Inter,sans-serif;color:var(--ink);background:#11140f;border:1px solid #3a4433;border-radius:7px;min-height:44px;padding:6px 10px;margin-bottom:6px}
-#uname:focus-visible{outline:2px solid var(--sand);outline-offset:2px}
+#unitPanel{display:none;overflow-y:auto;flex:0 1 auto!important;min-height:120px}
+#unitPanel.show{display:block}
+.uph{display:grid;grid-template-columns:44px minmax(0,1fr) 36px;gap:8px;align-items:start;margin-bottom:8px}
+.uph svg{width:44px;height:auto;display:block}
+.uph h2{font:700 21px/1.05 'Saira Condensed',sans-serif;margin:0}
+.uph p{margin:2px 0 0;font-size:13px;color:var(--dim)}
+#upClose{min-height:36px;width:36px;padding:0;justify-content:center;font-size:20px;line-height:1}
+.up-sec{border-top:1px solid #3a4433;padding-top:8px;margin-top:8px}
+.up-sec .lbl{margin:0 0 6px}
+.subu{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:6px;padding:2px 0}
+.subu svg{width:28px;height:auto;display:block}
+.subu .go-unit{all:unset;cursor:pointer;font:600 13px/1.25 Inter;color:var(--ink);padding:6px 0}
+.subu .go-unit:hover{text-decoration:underline}.sub .go-unit:focus-visible{outline:2px solid var(--sand)}
+.subu button.det{min-height:32px;padding:2px 8px;font-size:12px}
+.attach{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:6px}
+.attach select{font-size:14px;min-height:40px;padding:4px 6px}
+.attach button{min-height:40px;justify-content:center}
+.note{font-size:13px;color:var(--dim);margin:0}
+.note .go-unit{all:unset;cursor:pointer;color:var(--sand);font-weight:600}.note .go-unit:hover{text-decoration:underline}
 @media(max-width:700px){#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -90,7 +107,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
     <div class="lbl">Unit type</div>
     <div class="grid3" id="kindBtns"></div>
     <div class="lbl" id="sizeLbl">Size</div>
-    <div class="grid4" id="sizeBtns"></div>
+    <div class="grid3" id="sizeBtns"></div>
   </div>
   <div class="lbl">Drawing for</div>
   <div class="sides">
@@ -119,13 +136,23 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 
 <div class="panel" id="sel">
   <p id="selInfo"></p>
-  <input id="uname" maxlength="24" aria-label="Unit designation" placeholder="Designation">
   <div class="row">
     <button id="flip" title="Flip which side faces the enemy (S)">Flip</button>
-    <button id="corder" title="Cancel this unit's order (or right-click the unit)">Cancel order</button>
     <button id="swap" title="Give to the other side (X)">Swap side</button>
   </div>
   <div class="row" style="margin-top:6px"><button id="del" title="Delete">Delete</button></div>
+</div>
+
+<div class="panel" id="unitPanel" aria-label="Unit information">
+  <header class="uph"><div id="upSym"></div><div><h2 id="upName"></h2><p id="upMeta"></p></div><button id="upClose" aria-label="Close unit panel" title="Close (Esc)">×</button></header>
+  <div id="upBody"></div>
+  <div class="up-sec">
+    <div class="row">
+      <button id="upOrder" title="Cancel this unit's order (or right-click the unit)">Cancel order</button>
+      <button id="upSwap" title="Give to the other side (X)">Swap side</button>
+    </div>
+    <div class="row" style="margin-top:6px"><button id="upDel">Delete unit</button></div>
+  </div>
 </div>
 
 <div class="panel" id="roster">
@@ -161,7 +188,22 @@ const TOOLS=[
   {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
 ];
 const KINDS={inf:'Infantry',arm:'Armor',mech:'Mech'},KIND_ADJ={inf:'infantry',arm:'armored',mech:'mechanized'};
-const SIZES={II:'battalion',X:'brigade',XX:'division',XXX:'corps'};
+const SIZES={X:'brigade',XX:'division',XXX:'corps'},RANK={X:1,XX:2,XXX:3};
+const KIND_NAME={inf:'Infantry',arm:'Armored',mech:'Mechanized'},KIND_SHORT={inf:'Inf',arm:'Arm',mech:'Mech'};
+const ord=n=>{const t=['th','st','nd','rd'],v=n%100;return n+(t[(v-20)%10]||t[v]||t[0])};
+const cap=w=>w[0].toUpperCase()+w.slice(1);
+const uName=u=>`${ord(u.num)} ${KIND_NAME[u.kind]} ${cap(SIZES[u.size])}`;
+const uShort=u=>`${ord(u.num)} ${KIND_SHORT[u.kind]}`;
+const kids=u=>units.filter(c=>c.parent===u.id);
+const byId=id=>units.find(u=>u.id===id);
+const uSort=(a,b)=>RANK[b.size]-RANK[a.size]||Object.keys(KINDS).indexOf(a.kind)-Object.keys(KINDS).indexOf(b.kind)||a.num-b.num;
+/* make any loaded units valid: no battalions, a number in placement order, a parent that can command them */
+function normalize(list){
+  for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name}
+  for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
+  for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
+  return list;
+}
 const PLACES=[
   ['Ardennes, Belgium',50.15,5.75,9],['Normandy coast, France',49.3,-0.6,9],['Golan Heights',33.0,35.75,10],
   ['Korean DMZ',38.15,127.2,9],['Alps, Switzerland',46.55,8.2,9],['Kursk region, Russia',51.7,36.2,8],
@@ -176,7 +218,7 @@ const BASES={
   topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
 };
 
-let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='X';
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX';
 const past=[],future=[];
 const groups=new Map(),ugroups=new Map();
 const $=id=>document.getElementById(id);
@@ -186,7 +228,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 
 /* ---------- persistence & history ---------- */
 const snap=()=>JSON.stringify({feats,units});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,baseV:2,kind,size,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({feats,units,side,base,baseV:2,sizeV:2,kind,size,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>200)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -270,53 +312,77 @@ function unitSVG(k,sz,s){
   const d=DARK[s];let inner='';
   if(k!=='arm')inner+=`<path d="M6 13L46 39M46 13L6 39" stroke="${d}" stroke-width="1.7"/>`;
   if(k!=='inf')inner+=`<rect x="13" y="18.5" width="26" height="15" rx="7.5" fill="none" stroke="${d}" stroke-width="2"/>`;
-  const ech=sz==='II'?`<path d="M23.5 2v8.5M28.5 2v8.5" stroke="${d}" stroke-width="2.2"/>`
-    :`<text x="26" y="10.5" text-anchor="middle" font-size="11.5" font-weight="700" font-family="Inter,sans-serif" fill="${d}" stroke="#fff" stroke-width="2.5" paint-order="stroke">${sz}</text>`;
+  const ech=`<text x="26" y="10.5" text-anchor="middle" font-size="11.5" font-weight="700" font-family="Inter,sans-serif" fill="${d}" stroke="#fff" stroke-width="2.5" paint-order="stroke">${sz}</text>`;
   return `<svg width="52" height="41" viewBox="0 0 52 41">${ech}<rect x="6" y="13" width="40" height="26" fill="${TINT[s]}" stroke="${d}" stroke-width="2.2"/>${inner}</svg>`;
 }
 function buildUnit(u){
   const g=L.layerGroup();
   if(u.order&&u.order.length>1)arrowOn(g,[u.pos,...u.order.slice(1)],COL[u.side],4,'9 6');
   const icon=L.divIcon({className:'unit-icon',iconSize:[52,56],iconAnchor:[26,26],
-    html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span>${esc(u.name)}</span></div>`});
+    html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uShort(u))}</span></div>`});
   const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);
   m.on('click',()=>{
-    if(tool==='erase'){commit();units=units.filter(x=>x.id!==u.id);if(selId===u.id)selId=null;renderAll();save()}
+    if(tool==='erase'){commit();removeUnit(u.id);renderAll();save()}
     else if(tool==='pan'||tool==='unit'){selId=u.id;renderAll()}
   });
   return g;
 }
+const cmdLayer=L.layerGroup().addTo(map);
+function removeUnit(id){units=units.filter(x=>x.id!==id);for(const c of units)if(c.parent===id)c.parent=null;if(selId===id)selId=null}
 function drawUnit(u){ugroups.get(u.id)?.remove();ugroups.set(u.id,buildUnit(u).addTo(map))}
 function renderAll(){
   for(const g of groups.values())g.remove();groups.clear();
   for(const g of ugroups.values())g.remove();ugroups.clear();
   for(const f of feats)groups.set(f.id,build(f).addTo(map));
   for(const u of units)drawUnit(u);
+  cmdLayer.clearLayers();
+  const su=byId(selId);
+  if(su){
+    for(const c of kids(su))L.polyline([su.pos,c.pos],{color:DARK[su.side],weight:2,dashArray:'2 6',opacity:.9,interactive:false}).addTo(cmdLayer);
+    const p=byId(su.parent);if(p)L.polyline([p.pos,su.pos],{color:DARK[su.side],weight:1.5,dashArray:'2 6',opacity:.5,interactive:false}).addTo(cmdLayer);
+  }
   panel();tally();roster();
 }
 function panel(){
-  const o=getSel();
-  $('sel').classList.toggle('show',!!o);if(!o)return;
-  const isUnit=!o.type;
-  $('uname').style.display=isUnit?'':'none';
-  $('flip').style.display=o.type==='front'?'':'none';
-  $('corder').style.display=isUnit&&o.order?'':'none';
+  const o=getSel(),isUnit=o&&!o.type;
+  $('sel').classList.toggle('show',!!o&&!isUnit);
+  $('unitPanel').classList.toggle('show',!!isUnit);
+  if(!o)return;
   const who=`<b style="color:${COL[o.side]}">${sideName(o.side)}</b>`;
-  if(isUnit){
-    if(document.activeElement!==$('uname'))$('uname').value=o.name;
-    $('selInfo').innerHTML=`${who} ${KIND_ADJ[o.kind]} ${SIZES[o.size]}`+(o.order?` · ordered ${pathKm([o.pos,...o.order.slice(1)]).toFixed(1)} km`:' · no orders');
-  }else{
-    const kindTxt={front:'frontline',arrow:'arrow',zone:'zone'}[o.type];
-    const sz=o.type==='zone'?`${Math.round(areaKm2(o)).toLocaleString()} km²`:`${lengthKm(o).toFixed(1)} km long`;
-    $('selInfo').innerHTML=`${who} ${kindTxt} · ${sz}`;
+  if(isUnit){unitPanel(o);return}
+  $('flip').style.display=o.type==='front'?'':'none';
+  const kindTxt={front:'frontline',arrow:'arrow',zone:'zone'}[o.type];
+  const sz=o.type==='zone'?`${Math.round(areaKm2(o)).toLocaleString()} km²`:`${lengthKm(o).toFixed(1)} km long`;
+  $('selInfo').innerHTML=`${who} ${kindTxt} · ${sz}`;
+}
+const goUnit=u=>`<button class="go-unit" data-goto="${esc(u.id)}">${esc(uName(u))}</button>`;
+function unitPanel(u){
+  $('upSym').innerHTML=unitSVG(u.kind,u.size,u.side);
+  $('upName').textContent=uName(u);
+  $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · `+(u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(1)} km`:'holding position');
+  $('upOrder').style.display=u.order?'':'none';
+  let h='';
+  const p=byId(u.parent);
+  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}</p></div>`;
+  if(RANK[u.size]>1){
+    const ks=kids(u).sort(uSort);
+    const elig=units.filter(c=>c.side===u.side&&RANK[c.size]<RANK[u.size]&&c.parent!==u.id).sort(uSort);
+    h+=`<div class="up-sec"><div class="lbl">Subordinate units · ${ks.length}</div>`;
+    h+=ks.length?ks.map(c=>`<div class="subu">${unitSVG(c.kind,c.size,c.side)}${goUnit(c)}<button class="det" data-detach="${esc(c.id)}" title="Remove from this command">Detach</button></div>`).join('')
+      :`<p class="note">No units assigned yet.</p>`;
+    h+=elig.length?`<div class="attach"><select id="upPick" aria-label="Unit to attach">${elig.map(c=>{const cp=byId(c.parent);return `<option value="${esc(c.id)}">${esc(uName(c))}${cp?` (now under ${esc(uShort(cp))})`:''}</option>`}).join('')}</select><button id="upAttach">Attach</button></div>`
+      :`<p class="note" style="margin-top:6px">No ${u.size==='XXX'?'divisions or brigades':'brigades'} on this side to attach. Place some with the Unit tool.</p>`;
+    h+='</div>';
   }
+  $('upBody').innerHTML=h;
 }
 function roster(){
   $('rcount').textContent=units.length?`${units.length} unit${units.length===1?'':'s'}`:'';
-  const num=u=>parseInt(u.name)||1e9;
-  const row=u=>`<button class="rrow${u.id===selId?' on':''}" data-unit="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(u.name||'Unnamed')}</b><i${u.order?' class="go"':''}>${KIND_ADJ[u.kind]} ${SIZES[u.size]} · ${u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:'holding'}</i></span></button>`;
-  const grp=s=>{const us=units.filter(u=>u.side===s).sort((a,b)=>num(a)-num(b)||a.name.localeCompare(b.name));
-    return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+us.map(row).join(''):''};
+  const row=(u,depth)=>{const n=kids(u).length;
+    return `<button class="rrow${u.id===selId?' on':''}" data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${u.order?`ordered ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
+      kids(u).sort(uSort).map(c=>row(c,depth+1)).join('')};
+  const grp=s=>{const us=units.filter(u=>u.side===s);
+    return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+us.filter(u=>!byId(u.parent)).sort(uSort).map(u=>row(u,0)).join(''):''};
   $('rlist').innerHTML=units.length?grp('blue')+grp('red'):'<div class="rempty">No units yet. Pick the Unit tool (U) and click the map.</div>';
   $('rlist').querySelector('.rrow.on')?.scrollIntoView({block:'nearest'});
 }
@@ -341,8 +407,8 @@ map.on('zoomend',renderAll);
 map.on('moveend',save);
 function placeUnit(at){
   commit();
-  const n=units.filter(u=>u.side===side).reduce((m,u)=>Math.max(m,parseInt(u.name)||0),0)+1;
-  const u={id:newId(),side,kind,size,name:String(n),pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null};
+  const n=units.filter(u=>u.side===side&&u.kind===kind&&u.size===size).reduce((m,u)=>Math.max(m,u.num),0)+1;
+  const u={id:newId(),side,kind,size,num:n,parent:null,pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null};
   units.push(u);renderAll();save();
 }
 
@@ -351,7 +417,7 @@ function flash(msg){$('hint').textContent=msg;clearTimeout(hintTimer);hintTimer=
 
 const el=map.getContainer();
 el.addEventListener('contextmenu',e=>e.preventDefault());
-el.addEventListener('pointerdown',()=>{quietUntil=0;if(document.activeElement===$('uname'))$('uname').blur()},true);
+el.addEventListener('pointerdown',()=>{quietUntil=0},true);
 function unitAt(e){
   const d=e.target.closest&&e.target.closest('.u');
   if(d)return units.find(u=>u.id===d.dataset.id);
@@ -538,21 +604,29 @@ document.addEventListener('click',e=>{
 $('rlist').addEventListener('click',e=>{
   const r=e.target.closest('[data-unit]');if(!r)return;
   const u=units.find(x=>x.id===r.dataset.unit);if(!u)return;
-  selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[270,60]});
+  selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[300,60]});
 });
 $('rosterTog').onclick=()=>{const c=$('roster').classList.toggle('closed');$('rosterTog').textContent=c?'Show':'Hide';$('rosterTog').setAttribute('aria-expanded',!c)};
 $('undo').onclick=()=>{if(past.length){future.push(snap());restore(past.pop())}};
 $('redo').onclick=()=>{if(future.length){past.push(snap());restore(future.pop())}};
 $('clear').onclick=()=>{if(!feats.length&&!units.length)return;commit();feats=[];units=[];selId=null;renderAll();save()};
 $('flip').onclick=()=>edit(f=>f.flip=!f.flip);
-$('corder').onclick=()=>edit(u=>u.order=null);
-$('swap').onclick=()=>edit(o=>o.side=o.side==='blue'?'red':'blue');
-$('del').onclick=()=>{commit();feats=feats.filter(f=>f.id!==selId);units=units.filter(u=>u.id!==selId);selId=null;renderAll();save()};
-$('uname').onfocus=()=>commit();
-$('uname').oninput=e=>{const u=units.find(x=>x.id===selId);if(u){u.name=e.target.value;drawUnit(u);roster();save()}};
-$('uname').onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape')e.target.blur()};
+const swapSel=()=>edit(o=>{o.side=o.side==='blue'?'red':'blue';
+  if(!o.type){o.parent=null;for(const c of units)if(c.parent===o.id)c.parent=null;
+    o.num=units.filter(x=>x!==o&&x.side===o.side&&x.kind===o.kind&&x.size===o.size).reduce((m,x)=>Math.max(m,x.num),0)+1}});
+const delSel=()=>{if(!selId)return;commit();feats=feats.filter(f=>f.id!==selId);removeUnit(selId);selId=null;renderAll();save()};
+$('swap').onclick=swapSel;$('upSwap').onclick=swapSel;
+$('del').onclick=delSel;$('upDel').onclick=delSel;
+$('upOrder').onclick=()=>edit(u=>u.order=null);
+$('upClose').onclick=()=>{selId=null;renderAll()};
+$('unitPanel').addEventListener('click',e=>{
+  const g=e.target.closest('[data-goto]'),d=e.target.closest('[data-detach]');
+  if(g){const u=byId(g.dataset.goto);if(u){selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[300,60]})}}
+  if(d){const c=byId(d.dataset.detach);if(c){commit();c.parent=null;renderAll();save()}}
+  if(e.target.id==='upAttach'){const c=byId($('upPick').value);if(c){commit();c.parent=selId;renderAll();save()}}
+});
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
-$('io').onclick=()=>{$('json').value=JSON.stringify({version:2,features:feats,units},null,1);$('dlg').showModal()};
+$('io').onclick=()=>{$('json').value=JSON.stringify({version:3,features:feats,units},null,1);$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('copy').textContent='Copied'}catch(e){$('json').select();$('copy').textContent='Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy',1500)};
 const pair=p=>[+p[0],+p[1]];
@@ -562,8 +636,8 @@ $('load').onclick=()=>{
     const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
     commit();
     feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair)}));
-    units=us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:KINDS[u.kind]?u.kind:'inf',size:SIZES[u.size]?u.size:'X',
-      name:String(u.name??'').slice(0,24),pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null}));
+    units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
+      pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null})));
     selId=null;renderAll();save();$('dlg').close();
     const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];
     if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
@@ -576,16 +650,16 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('redo').click();return}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=TOOLS.find(x=>x.key.toLowerCase()===k);if(t){setTool(t.id);return}
-  if(k==='x'){selId?$('swap').click():setSide(side==='blue'?'red':'blue')}
+  if(k==='x'){selId?swapSel():setSide(side==='blue'?'red':'blue')}
   if(k==='s'&&selId&&getSel().type==='front')$('flip').click();
-  if((k==='delete'||k==='backspace')&&selId)$('del').click();
+  if((k==='delete'||k==='backspace')&&selId)delSel();
   if(k==='escape'){selId=null;renderAll()}
 });
 
 /* ---------- boot ---------- */
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
-  if(s){feats=s.feats||[];units=s.units||[];side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;size=SIZES[s.size]?s.size:size;
+  if(s){feats=s.feats||[];units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
+    kind=KINDS[s.kind]?s.kind:kind;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){}
 setBase(base);setSide(side);setKind(kind);setSize(size);setTool('pan');renderAll();
 }
