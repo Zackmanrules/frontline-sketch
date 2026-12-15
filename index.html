@@ -859,7 +859,7 @@ el.addEventListener('pointermove',e=>{
   // would any moved stretch cross another front? then keep the last valid shape until the pointer comes back
   if(bend.ob){for(let i=1;i<pts.length;i++)if((ws[i]||ws[i-1])&&bend.ob.hit(pts[i-1],pts[i])){
     if(Date.now()-warnedAt>2500){warnedAt=Date.now();flash('Fronts can\u2019t cross each other.')}return}}
-  bend.cur=removeLoops(pts);
+  bend.cur=removeLoops(pts);bend.pts=pts;bend.ws=ws;
   moveRiders(bend.rs,k=>pts[k.i-1].add(pts[k.i].subtract(pts[k.i-1]).multiplyBy(k.t)));
   setLive(bend.f,bend.cur);
 });
@@ -880,9 +880,21 @@ const endBend=()=>{
   if(pts.length<2){renderAll();return}
   if(b.mode==='extend'&&b.rev)pts.reverse();
   if(b.f.type==='front'){
-    // a front is the edge of its side's ground: the ground between the old and new line changes hands
-    const nw=pts.map(q=>toW(toLL(q)));
-    reshape(b.f.side,b.f.closed?b.w0.slice(0,-1):b.w0,nw,b.f.closed);
+    // a front is the edge of its side's ground: the ground between the old and new line changes hands.
+    // Only the stretch that moved is handed over; the rest keeps its exact points, so no hairline slivers.
+    const W=b.f.closed?b.w0.slice(0,-1):b.w0,moved=b.ws?b.ws.map(w=>w>.002):[];
+    const i0=moved.indexOf(true),i1=moved.lastIndexOf(true);
+    if(i0<0){renderAll();return}
+    const wrap=b.closed&&(moved[0]||moved[moved.length-1]);
+    if(b.closed&&(wrap||i1-i0>moved.length*.8))reshape(b.f.side,W,removeLoops(b.pts).map(q=>toW(toLL(q))),true);
+    else{
+      const R=W.map(fromW).map(lp),ra=arcs(R),s0=b.arc[i0],s1=b.arc[i1];
+      let j0=0,j1=R.length-1;
+      for(let j=0;j<R.length;j++){if(ra[j]<s0)j0=j;if(ra[j]>s1){j1=j;break}}
+      const mid=removeLoops(b.pts.filter((q,i)=>b.arc[i]>ra[j0]&&b.arc[i]<ra[j1]));
+      const nw=[W[j0],...L.LineUtil.simplify(mid,.4).map(q=>toW(toLL(q))),W[j1]];
+      reshape(b.f.side,W.slice(j0,j1+1),nw,false);
+    }
     groundChanged([]);quietUntil=Date.now()+300;renderAll();save();return;
   }
   b.f.pts=pts.map(toLL);
@@ -1323,8 +1335,12 @@ function refreshFronts(){
   for(const side of['blue','red']){
     let runs=chains(side);
     // specks of ground left behind (under 2 km²) are tidied away
-    const specks=runs.filter(r=>r.closed&&ringA(r.pts)>0&&ringA(r.pts)<2e6*kAt(r.pts[0])**2);
-    if(specks.length){for(const r of specks)removeFrom(side,[[close(r.pts.map(rnd))]]);runs=chains(side)}
+    const small=r=>r.closed&&Math.abs(ringA(r.pts))<2e6*kAt(r.pts[0])**2;
+    const specks=runs.filter(r=>small(r)&&ringA(r.pts)>0),holes=runs.filter(r=>small(r)&&ringA(r.pts)<0);
+    // holes of no-man's land that small (often hairline cracks) are filled in; enemy ground in one stays
+    for(const r of specks)removeFrom(side,[[close(r.pts.map(rnd))]]);
+    for(const r of holes)addTo(side,[[close(r.pts.map(rnd).reverse())]],false);
+    if(specks.length||holes.length)runs=chains(side);
     // slivers: thin tongues of ground (or cracks into it) the front would trace out and back. Cut them off.
     let fixed=false;
     for(const r of runs)for(const ring of slivers(r.pts,r.closed)){
@@ -1334,6 +1350,8 @@ function refreshFronts(){
     }
     if(fixed)runs=chains(side);
     for(const r of runs)r.pts=despike(r.pts,r.closed);
+    // scraps a few hundred metres long (where ground just touches a seam or the coast) aren't fronts
+    runs=runs.filter(r=>{let l=0;for(let i=1;i<r.pts.length;i++)l+=len(sub(r.pts[i],r.pts[i-1]));return l>400*kAt(r.pts[0])});
     runs=applySplits(side,runs);assignTags(side,runs);
     for(const r of runs)fronts.push({id:r.tag.id,type:'front',side,flip:false,closed:!!r.closed,w:r.pts,pts:r.pts.map(fromW),name:r.tag.name});
   }
