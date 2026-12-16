@@ -35,9 +35,8 @@ body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
 #roadLegend{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;font-size:12px;color:var(--dim)}
 #roadLegend span{display:flex;align-items:center;gap:6px;color:var(--ink)}#roadLegend i{display:inline-block;width:18px;border-radius:2px}
 #roadLegend small{grid-column:1/-1;font-size:11px}
-#roadLegend[hidden],#avoidMwRow[hidden]{display:none}
-#omodes{position:absolute;z-index:1000;right:58px;bottom:14px;width:184px;padding:8px 10px}
-#omodes[hidden]{display:none}#omodes .row button{padding:6px 4px}#omodes .chk{margin-top:4px;font-size:12px;min-height:28px}
+#roadLegend[hidden]{display:none}
+#omodes[hidden]{display:none}
 #map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.erase{cursor:not-allowed}
 .panel{position:absolute;z-index:1000;background:var(--hous);border:1px solid #3a4433;border-radius:10px;box-shadow:0 6px 24px #0007;padding:10px}
 h1{font:700 26px/1.05 'Saira Condensed',sans-serif;margin:0 0 2px;letter-spacing:.02em}
@@ -201,6 +200,10 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
     <div class="lbl" id="sizeLbl">Size</div>
     <div class="grid3" id="sizeBtns"></div>
   </div>
+  <div id="omodes" hidden>
+    <div class="lbl">Order mode</div>
+    <div class="row"><button data-omode="draw" title="Drag from a unit to draw its path">Draw</button><button data-omode="roads" title="Left-click a unit, right-click a target: it follows major roads">Roads</button></div>
+  </div>
   <div class="lbl">Drawing for</div>
   <div class="sides">
     <button data-side="blue" class="blue"><span class="dot" style="background:var(--blue)"></span>Blue</button>
@@ -280,11 +283,6 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 </div>
 
 <div id="hint"></div>
-<div class="panel" id="omodes" hidden aria-label="Order options">
-  <div class="lbl" style="margin:0 0 6px">Order mode</div>
-  <div class="row"><button data-omode="draw" title="Drag from a unit to draw its path">Draw</button><button data-omode="roads" title="Left-click a unit, right-click a target: it follows major roads">Roads</button></div>
-  <label class="chk" id="avoidMwRow" hidden title="Motorways did not exist in Normandy in 1944"><input type="checkbox" id="avoidMw"> Avoid motorways</label>
-</div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <pattern id="gzL" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
     <rect width="8" height="8" fill="#5f5f5f" fill-opacity=".2"/><path d="M0 0V8" stroke="#3f3f3f" stroke-opacity=".55" stroke-width="2"/></pattern>
@@ -380,7 +378,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,avoidMw,roadsOn,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -1180,7 +1178,7 @@ const RCLS=[ // cost multiplier: bigger roads are preferred
   {n:'Rural highway',c:'#ffd23f',w:2.6,k:1.15},
   {n:'Main road',c:'#b8e07a',w:1.8,k:1.35}];
 const OFF_K=3,KX=111320*Math.cos(49.2*Math.PI/180),KY=110574,CELL=2000;
-let RD=null,rdLoad=null,omode='draw',avoidMw=false,roadsOn=false,roadsLayer=null,roadUnit=null;
+let RD=null,rdLoad=null,omode='draw',roadsOn=false,roadsLayer=null,roadUnit=null;
 const mxy=p=>[p[1]*KX,p[0]*KY],mll=(x,y)=>[+(y/KY).toFixed(5),+(x/KX).toFixed(5)];
 function loadRoads(){
   if(RD)return Promise.resolve(RD);
@@ -1210,7 +1208,7 @@ function nearRoads(x,y,R){
   const {grid,E}=RD,out=[],seen=new Set(),r=Math.ceil(R/CELL),cx=Math.floor(x/CELL),cy=Math.floor(y/CELL);
   for(let i=cx-r;i<=cx+r;i++)for(let j=cy-r;j<=cy+r;j++)for(const ei of grid.get(i+','+j)||[]){
     if(seen.has(ei))continue;seen.add(ei);
-    const e=E[ei];if(avoidMw&&e.c===0)continue;const g=e.g;let best=null;
+    const e=E[ei];const g=e.g;let best=null;
     for(let k=2;k<g.length;k+=2){
       const ax=g[k-2],ay=g[k-1],dx=g[k]-ax,dy=g[k+1]-ay,l2=dx*dx+dy*dy,t=l2?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/l2)):0,
         px=ax+dx*t,py=ay+dy*t,d=Math.hypot(x-px,y-py);
@@ -1246,7 +1244,7 @@ function findRoute(from,to){
   while(heap.length){
     const[f,v]=hpop();if(done[v])continue;done[v]=1;if(f>=endCost)break;
     const gl=goal.get(v);if(gl&&g[v]+gl.c<endCost){endCost=g[v]+gl.c;end=v}
-    for(const ei of adj[v]){const e=E[ei];if(avoidMw&&e.c===0)continue;const w=e.a===v?e.b:e.a,c=g[v]+e.len*RCLS[e.c].k;
+    for(const ei of adj[v]){const e=E[ei];const w=e.a===v?e.b:e.a,c=g[v]+e.len*RCLS[e.c].k;
       if(c<g[w]){g[w]=c;via[w]=ei;seed[w]=null;hpush(c+h(w),w)}}
   }
   if(end<0)return best.path.length?best:null;
@@ -1286,17 +1284,15 @@ function setRoadsOn(on){
   $('roadLegend').hidden=!on;
   if(on)loadRoads().then(drawRoads,()=>flash('Could not load the road data.'));else drawRoads();
 }
-$('roadLegend').innerHTML=RCLS.map(c=>`<span><i style="background:${c.c};height:${Math.max(2,c.w)}px"></i>${c.n}</span>`).join('')+'<small>Normandy only · modern roads · Overture Maps / © OpenStreetMap</small>';
+$('roadLegend').innerHTML=RCLS.map(c=>`<span><i style="background:${c.c};height:${Math.max(2,c.w)}px"></i>${c.n}</span>`).join('')+'<small>Normandy only · Overture Maps / © OpenStreetMap</small>';
 $('roadsTog').onclick=()=>{setRoadsOn(!roadsOn);save()};
 function setOmode(m){
   omode=m;roadUnit=null;
   document.querySelectorAll('[data-omode]').forEach(b=>b.classList.toggle('on',b.dataset.omode===m));
-  $('avoidMwRow').hidden=m!=='roads';
   if(tool==='order'){m==='roads'?map.dragging.enable():map.dragging.disable();el.classList.toggle('draw',m!=='roads');$('hint').textContent=toolHint()}
   if(m==='roads')loadRoads().catch(()=>flash('Could not load the road data.'));
 }
 document.querySelectorAll('[data-omode]').forEach(b=>b.onclick=()=>{setOmode(b.dataset.omode);save()});
-$('avoidMw').onchange=e=>{avoidMw=e.target.checked;save()};
 // Roads mode: left-click picks the unit, right-click sends it; runs before the drawing handlers
 el.addEventListener('pointerdown',e=>{
   if(tool!=='order'||omode!=='roads'||(e.button!==0&&e.button!==2)||space||e.target.closest('.leaflet-control'))return;
@@ -1853,11 +1849,11 @@ let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';avoidMw=s.avoidMw===true;roadsOn=s.roadsOn===true;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
+    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;
     resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true}
-$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);$('avoidMw').checked=avoidMw;setOmode(omode);setRoadsOn(roadsOn);setTool('pan');
+$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setTool('pan');
 if(fresh)loadScenario(SCENARIOS[0],true); // first visit (or a save from before territory): start on the default scenario
 else{resetGround();renderAll()}
 }
