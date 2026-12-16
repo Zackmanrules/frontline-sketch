@@ -1481,7 +1481,7 @@ $('rate').onchange=e=>{rate=+e.target.value;save()};
 function execute(go,what){
   if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
   commit();
-  for(const u of go){u.exec=true;u.sector=null;delete u.pen;delete u.penAt;delete u.broke} // a unit moving out leaves its sector
+  for(const u of go){u.exec=true;u.sector=null;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
   flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(go.some(u=>u.kind==='inf')?' Infantry marches at 5 mph.':''));
   renderAll();save();if(!running)setRunning(true);else showClock();
 }
@@ -1717,7 +1717,7 @@ function refreshFronts(){
 /* where an attack broke through, a side's front is cut open: the stretches inside the hole are not front */
 function cutBreaches(side,runs){
   const B=(marks.breaches||[]).filter(b=>b.side===side);if(!B.length)return runs;
-  const inB=q=>B.some(b=>inRing(q,b.ring)),out=[];
+  const inB=q=>B.some(b=>b.mp?inMP(q,b.mp):inRing(q,b.ring)),out=[];
   const cross=(a,b)=>{let lo=0,hi=1;const ia=inB(a);for(let i=0;i<14;i++){const m=(lo+hi)/2;inB([a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m])===ia?lo=m:hi=m}const m=(lo+hi)/2;return[a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m]};
   for(const r of runs){
     if(!r.pts.some(inB)){out.push(r);continue}
@@ -1801,9 +1801,10 @@ function claim(side,mp){
 }
 /* one step of a unit's advance; returns true if it cut into enemy ground */
 function push(u,prev){
-  if(!u.pos||!prev||u.broke)return false; // through the enemy line: it moves on without reshaping anything
+  if(!u.pos||!prev)return false;
   const P0=toW(prev),U=toW(u.pos),mv=sub(U,P0);if(len(mv)<1)return false;
   const k=kAt(U),v=unit(mv),n=[-v[1],v[0]],h=BREACH_KM*500*k,lead=LEAD_KM*1000*k;
+  if(u.broke)return exploit(u,U,h,k);
   // the spearhead's sweep: an 'egg' at the old and new spot (round at the back, half-ellipse in front)
   const egg=c=>{const out=[];for(let i=0;i<32;i++){const t=i/32*2*Math.PI,ca=Math.cos(t),sa=Math.sin(t);out.push(add(add(c,v,ca*(ca>0?lead:h)),n,sa*h))}return out};
   const C=[[close(hull([...egg(P0),...egg(U)]).map(rnd))]];
@@ -1817,12 +1818,26 @@ function push(u,prev){
   u.pen+=len(mv)/k;
   if(u.pen>=BREAK_MI*1609.34){
     u.broke=true;
-    const A=toW(u.penAt),cap=r=>{const out=[];for(const c of[A,U])for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([c[0]+Math.cos(t)*r,c[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
+    const A=toW(u.penAt);u.cutAt=u.pos.slice();
     // a hole as wide as the attack, all the way along it; the enemy front is cut where it runs through the hole
-    took.push(...removeFrom(other(u.side),[[cap(h)]]));
-    (marks.breaches||(marks.breaches=[])).push({side:other(u.side),ring:cap(h+700*k)});
+    took.push(...removeFrom(other(u.side),[[capsule(A,U,h)]]));
+    (marks.breaches||(marks.breaches=[])).push({side:other(u.side),unit:u.id,mp:[[capsule(A,U,h+700*k)]]});
     flash(`${uName(u)} broke through the enemy line.`);
   }
+  gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
+  if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
+  return true;
+}
+const capsule=(A,B,r)=>{const out=[];for(const c of[A,B])for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([c[0]+Math.cos(t)*r,c[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
+/* through the line: the unit keeps cutting its corridor, a kilometre at a time (and at the end of its move),
+   and the hole in the enemy front grows with it, so the enemy front doesn't wrap around the corridor */
+function exploit(u,U,h,k){
+  const A=toW(u.cutAt||u.pos);if(u.order&&len(sub(U,A))<1000*k)return false;
+  u.cutAt=u.pos.slice();
+  const took=removeFrom(other(u.side),[[capsule(A,U,h)]]),B=marks.breaches||(marks.breaches=[]);
+  let b=B.findLast(x=>x.unit===u.id);if(!b)B.push(b={side:other(u.side),unit:u.id,mp:[]});
+  b.mp=pc('union',b.mp,[[capsule(A,U,h+700*k)]])||b.mp;
+  if(!took.length)return false;
   gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
   if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
   return true;
