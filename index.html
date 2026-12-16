@@ -14,8 +14,9 @@
 html,body{margin:0;height:100%;background:var(--hous);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
 #map{position:absolute;inset:0;background:#d9d6cc}
 body.dark #map{background:#1e211d}
-body.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75)}
-body.dark.sat .leaflet-tile-pane{filter:brightness(.72) saturate(.85)}
+/* the dark map filters each tile, not the whole tile pane: a filter on the pane makes the browser redraw one huge layer while panning, which flickers */
+body.dark .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75)}
+body.dark.sat .leaflet-tile{filter:brightness(.72) saturate(.85)}
 body.dark .leaflet-control-attribution{background:#1c2118cc;color:#a9ab9a}body.dark .leaflet-control-attribution a{color:#cfc9a8}
 body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
 /* gray zone between facing fronts: hatched, readable on light and dark maps */
@@ -333,8 +334,8 @@ const map=L.map('map',{zoomControl:false,boxZoom:false,renderer:L.svg({padding:1
 L.control.zoom({position:'bottomright'}).addTo(map);
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
 // captured ground: shapes are solid, the pane itself is see-through, so overlapping gains don't stack darker
-{const gp=map.createPane('ground');gp.style.zIndex=345;gp.style.opacity=.16;gp.style.pointerEvents='none'}
-{const gp=map.createPane('gains');gp.style.zIndex=355;gp.style.opacity=.35;gp.style.pointerEvents='none'}
+{const gp=map.createPane('ground');gp.style.zIndex=345;gp.style.pointerEvents='none'}
+{const gp=map.createPane('gains');gp.style.zIndex=355;gp.style.pointerEvents='none'}
 const gzRenderer=L.svg({pane:'grayzone',padding:1.5}),gzLayer=L.layerGroup().addTo(map);
 const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"1944-07-24T06:00",view:[49.17,-0.9,10],data:"normandy",units:[]}];
 const BASES={
@@ -419,7 +420,7 @@ function arrowOn(g,latlngs,c,w,dash){
 }
 /* half-length of a split bar: a fixed distance on the ground (3 km), kept between 6 and 30 px */
 const halo=()=>dark?'#0e100d':'#fff';
-function barHalf(E){const mpp=map.distance(ll(E),ll(E.add(L.point(100,0))))/100;return Math.max(6,Math.min(30,3000/mpp))}
+function barHalf(E){const mpp=map.distance(ll(E),ll(E.add(L.point(100,0))))/100;return Math.max(6,600/mpp)} // 600 m each side of the line: zooms with the map
 function build(f){
   const g=L.layerGroup(),c=COL[f.side],sel=f.id===selId,latlngs=f.pts;
   if(f.type==='zone'){
@@ -722,7 +723,7 @@ map.on('click',e=>{
   if(tool==='pan'&&selId){selId=null;renderAll()}
 });
 map.on('zoomend',renderAll);
-map.on('moveend',save);
+let saveT=0;map.on('moveend',()=>{clearTimeout(saveT);saveT=setTimeout(save,600)}); // not in the same frame the map redraws
 function placeUnit(at){
   commit();
   const n=units.filter(u=>u.side===side&&u.kind===kind&&u.size===size).reduce((m,u)=>Math.max(m,u.num),0)+1;
@@ -1618,7 +1619,7 @@ const normGains=g=>g&&!Array.isArray(g)&&Array.isArray(g.blue)&&Array.isArray(g.
 function drawGains(){
   gainLayer.clearLayers();
   for(const side of['blue','red'])for(const poly of gains[side])
-    L.polygon(poly.map(r=>r.map(fromW)),{renderer:gainRenderer,stroke:false,fillColor:COL[side],fillOpacity:1,fillRule:'nonzero',interactive:false}).addTo(gainLayer);
+    L.polygon(poly.map(r=>r.map(fromW)),{renderer:gainRenderer,stroke:false,fillColor:COL[side],fillOpacity:.35,fillRule:'nonzero',interactive:false}).addTo(gainLayer);
 }
 /* reshape a side's ground by the area between an old and a new outline (used by bending a front) */
 function reshape(side,oldPts,newPts,closed){
@@ -1639,7 +1640,7 @@ function drawGround(){
   for(const side of['blue','red']){
     groundLayers[side]?.remove();
     const rings=Object.values(terr[side]).flatMap(mpRingsLL);
-    groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:COL[side],fillOpacity:1,fillRule:'nonzero',interactive:false}).addTo(map):null;
+    groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:COL[side],fillOpacity:.16,fillRule:'nonzero',interactive:false}).addTo(map):null;
   }
 }
 function resetGround(){
