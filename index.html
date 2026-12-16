@@ -119,7 +119,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .leaflet-control-attribution{font-size:11px}
 .unit-icon{background:none;border:0}
 #map.measure,#map.measure.leaflet-grab{cursor:crosshair}
-.mlbl.ht{margin:-13px 0 0 14px;font:600 13px/1.25 Inter,sans-serif;color:#f6f2e2;background:rgba(14,16,13,.9);border:1px solid #7fd3c4;padding:4px 8px;border-radius:6px;white-space:nowrap;width:max-content}.mlbl.ht small{display:inline;color:#a9b09c;font-weight:400}
+.mlbl.ht{margin:-13px 0 0 14px;font:600 13px/1.25 Inter,sans-serif;color:#f6f2e2;background:rgba(14,16,13,.9);border:1px solid #7fd3c4;padding:4px 8px;border-radius:6px;white-space:nowrap;width:max-content}.mlbl.ht small{display:inline;color:#a9b09c;font-weight:400}.mlbl.ht em{display:block;font:500 12px/1.35 Inter,sans-serif;color:#7fd3c4;font-style:normal}
 .mlbl.pin i{display:block;margin:-6.5px 0 0 -6.5px;width:9px;height:9px;border-radius:50%;background:#7fd3c4;border:2px solid #0e100d}#map.measure.leaflet-dragging{cursor:grabbing}
 .mlbl{background:none;border:0;pointer-events:none}
 .mlbl>*{display:block}
@@ -318,7 +318,7 @@ const TOOLS=[
   {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
   {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
   {id:'measure',name:'Measure',key:'M',icon:'<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',hint:'Click to measure a path, point by point (drag to pan). Double-click or Enter finishes; Backspace removes the last point; Esc clears.'},
-  {id:'height',name:'Height',key:'H',icon:'<path d="M2 20l7-12 4 6 3-4 6 10z"/>',hint:'Hover to read the ground height under the mouse. Click to pin a reading (drag to pan); Backspace removes the last pin, Esc clears them.'},
+  {id:'height',name:'Height',key:'H',icon:'<path d="M2 20l7-12 4 6 3-4 6 10z"/>',hint:'Hover for the ground height under the mouse. Click to pin a reading; from the second pin on, the slope from the last one shows too. Backspace removes a pin, Esc clears.'},
   {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
 ];
 /* road-march speed off the line, km/h. Infantry walks ~5 mph; the others are placeholders for now */
@@ -773,7 +773,21 @@ async function heightAt(q){
 const fmtHeight=h=>h<.5?'sea level<small> · 0 m</small>':`${Math.round(h)} m<small> · ${Math.round(h*3.28084)} ft</small>`;
 const hLayer=L.layerGroup().addTo(map);let hHover=null,hSeq=0,hPins=[];
 const hLabel=(q,html,cls)=>L.marker(q,{icon:L.divIcon({className:'mlbl '+cls,html,iconSize:null}),interactive:false,keyboard:false,zIndexOffset:3000}).addTo(hLayer);
-function drawHeights(){hLayer.clearLayers();for(const p of hPins){hLabel(p.q,'<i></i>','pin');hLabel(p.q,fmtHeight(p.h),'ht')}if(hHover)hLabel(hHover.q,hHover.h==null?'…':fmtHeight(hHover.h),'ht')}
+// slope from the previous pin: rise over the ground distance between them
+function fmtSlope(a,b){
+  const d=map.distance(a.q,b.q),dh=Math.max(0,b.h)-Math.max(0,a.h);if(d<1)return'';
+  const g=dh/d*100,deg=Math.atan2(Math.abs(dh),d)*180/Math.PI;
+  return `<em>${dh>=0?'\u2197':'\u2198'} ${Math.abs(g).toFixed(1)}% (${deg.toFixed(1)}\u00b0) \u00b7 ${dh>=0?'+':'\u2212'}${Math.abs(Math.round(dh))} m over ${fmtDist(d)}</em>`;
+}
+function drawHeights(){
+  hLayer.clearLayers();
+  const line=P=>{L.polyline(P,{color:'#111',weight:5,opacity:.5,interactive:false}).addTo(hLayer);L.polyline(P,{color:'#7fd3c4',weight:2.5,dashArray:'7 6',interactive:false}).addTo(hLayer)};
+  if(hPins.length>1)line(hPins.map(p=>p.q));
+  const last=hPins[hPins.length-1];
+  if(hHover&&last)line([last.q,hHover.q]);
+  hPins.forEach((p,i)=>{hLabel(p.q,'<i></i>','pin');hLabel(p.q,fmtHeight(p.h)+(i?fmtSlope(hPins[i-1],p):''),'ht')});
+  if(hHover)hLabel(hHover.q,hHover.h==null?'\u2026':fmtHeight(hHover.h)+(last?fmtSlope(last,hHover):''),'ht');
+}
 function readHeight(q,pin){
   const s=++hSeq;if(!pin){hHover={q,h:hHover&&hHover.h};drawHeights()}
   heightAt(q).then(h=>{if(pin){hPins.push({q,h});drawHeights();return}if(s===hSeq&&tool==='height'){hHover={q,h};drawHeights()}},
