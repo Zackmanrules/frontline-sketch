@@ -126,19 +126,24 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .grid3 button,.grid4 button{justify-content:center;padding:6px 4px}
-#unitPanel{display:none;overflow-y:auto;flex:0 1 auto!important;min-height:120px}
+#unitPanel{display:none;left:50%;transform:translateX(-50%);bottom:52px;width:min(760px,calc(100vw - 580px));max-height:min(46vh,440px);overflow-y:auto;padding:14px 16px}
+.upcols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;border-top:1px solid #3a4433;padding-top:10px}
+.upcol>.up-sec:first-child,.upcol>#upBody>.up-sec:first-child{border-top:0;margin-top:0;padding-top:0}
+#unitPanel .note{font-size:14px;line-height:1.45}
+#unitPanel .lbl{font-size:12.5px}
+.up-acts{display:flex;flex-wrap:wrap;gap:6px}.up-acts button{flex:1 1 auto;min-height:36px}
 #unitPanel.show{display:block}
-.uph{display:grid;grid-template-columns:44px minmax(0,1fr) 36px;gap:8px;align-items:start;margin-bottom:8px}
-.uph svg{width:44px;height:auto;display:block}
-.uph h2{font:700 21px/1.05 'Saira Condensed',sans-serif;margin:0}
-.uph p{margin:2px 0 0;font-size:13px;color:var(--dim)}
+.uph{display:grid;grid-template-columns:56px minmax(0,1fr) 36px;gap:12px;align-items:center;margin-bottom:10px}
+.uph svg{width:56px;height:auto;display:block}
+.uph h2{font:700 26px/1.05 'Saira Condensed',sans-serif;margin:0}
+.uph p{margin:3px 0 0;font-size:14px;color:var(--dim)}
 #upClose{min-height:36px;width:36px;padding:0;justify-content:center;font-size:20px;line-height:1}
 .up-sec{border-top:1px solid #3a4433;padding-top:8px;margin-top:8px}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:4px}
-.stats label{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--dim)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;margin-top:6px}
+.stats label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--dim)}
 .stats .in{display:flex;align-items:center;gap:4px}
-.stats input{width:100%;min-width:0;font:inherit;font-size:13px;padding:3px 6px;background:transparent;color:var(--ink);border:1px solid #4a5442;border-radius:4px}
-.stats small{color:var(--dim)}
+.stats input{width:100%;min-width:0;font:inherit;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;padding:5px 8px;background:transparent;color:var(--ink);border:1px solid #4a5442;border-radius:4px}
+.stats small{color:var(--dim);font-size:14px}
 .up-sec .lbl{margin:0 0 6px}
 .subu{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:6px;padding:2px 0}
 .subu svg{width:28px;height:auto;display:block}
@@ -150,7 +155,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .attach button{min-height:40px;justify-content:center}
 .note{font-size:13px;color:var(--dim);margin:0}
 .note .go-unit{all:unset;cursor:pointer;color:var(--sand);font-weight:600}.note .go-unit:hover{text-decoration:underline}
-@media(max-width:700px){#orders{display:none}#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
+@media(max-width:700px){#orders{display:none}#unitPanel{left:12px;right:12px;transform:none;width:auto;bottom:12px}.upcols{grid-template-columns:1fr}#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -207,6 +212,20 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <header><h2>Orders</h2><button id="ogNew" title="New order group: its orders execute together">+ Group</button><button id="ordersTog" aria-expanded="true">Hide</button></header>
   <div id="olist"></div>
 </div>
+<div class="panel" id="unitPanel" aria-label="Unit information">
+  <header class="uph"><div id="upSym"></div><div><h2 id="upName"></h2><p id="upMeta"></p></div><button id="upClose" aria-label="Close unit panel" title="Close (Esc)">×</button></header>
+  <div class="upcols">
+    <div class="upcol" id="upStats"></div>
+    <div class="upcol">
+      <div id="upBody"></div>
+      <div class="up-sec up-acts">
+        <button id="upOrder" title="Cancel this unit's order (or right-click the unit)">Cancel order</button>
+        <button id="upSwap" title="Give to the other side (X)">Swap side</button>
+        <button id="upDel">Delete unit</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div id="right">
 <div class="panel" id="view">
   <div class="lbl" style="margin-top:0">Map</div>
@@ -229,18 +248,6 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <div class="row" style="margin-top:6px"><button id="del" title="Delete">Delete</button></div>
 </div>
 
-<div class="panel" id="unitPanel" aria-label="Unit information">
-  <header class="uph"><div id="upSym"></div><div><h2 id="upName"></h2><p id="upMeta"></p></div><button id="upClose" aria-label="Close unit panel" title="Close (Esc)">×</button></header>
-  <div class="up-sec" id="upStats"></div>
-  <div id="upBody"></div>
-  <div class="up-sec">
-    <div class="row">
-      <button id="upOrder" title="Cancel this unit's order (or right-click the unit)">Cancel order</button>
-      <button id="upSwap" title="Give to the other side (X)">Swap side</button>
-    </div>
-    <div class="row" style="margin-top:6px"><button id="upDel">Delete unit</button></div>
-  </div>
-</div>
 
 <div class="panel" id="roster">
   <header><h2>In the field<small id="rcount"></small></h2><button id="rosterTog" aria-expanded="true">Hide</button></header>
