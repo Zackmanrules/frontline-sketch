@@ -150,17 +150,21 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 #upBody{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px 18px;max-height:132px;overflow-y:auto;border-top:1px solid #3a4433;padding-top:8px;margin-top:10px}
 #upBody>.up-sec{border-top:0;margin-top:0;padding-top:0}
 /* unit stats: one row of value tiles */
-.stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-.stat{position:relative;background:#ffffff0a;border:1px solid #3a4433;border-radius:8px;padding:6px 10px 7px}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+@media(min-width:1700px){.stats{grid-template-columns:repeat(9,minmax(0,1fr))}}
+.stat{position:relative;background:#ffffff0a;border:1px solid #3a4433;border-radius:8px;padding:5px 8px 6px}
+.brow{display:grid;grid-template-columns:1fr auto;gap:0 8px;font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid #2e3629}.brow b{color:var(--ink);font-weight:600;grid-row:span 2;align-self:center}.brow span{text-align:right}
+#clog{flex:0 1 auto!important;min-height:0;display:flex;flex-direction:column;padding:10px 6px 6px}#clog>header{display:flex;align-items:center;gap:6px;padding:0 4px 6px}#clog h2{font:700 19px/1.1 'Saira Condensed',sans-serif;margin:0;flex:1}#clogTog{min-height:32px;padding:2px 10px;font-size:13px}#cloglist{overflow-y:auto;min-height:0;font-size:12.5px;color:var(--dim);padding:0 4px}#clog.closed #cloglist{display:none}#clog.closed>header{padding-bottom:0}
 .stat>span{display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stat>b{display:block;font:700 20px/1.2 Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.stat>b{display:block;font:700 18px/1.2 Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
 .stat>b small{font-size:13px;font-weight:500;color:var(--dim);margin-left:2px}
 .stat.hov{cursor:help;border-color:#5a6650}.stat.hov:hover,.stat.hov:focus-within{border-color:var(--sand)}
 .stat.hov>span::after{content:' \24D8';color:var(--sand)}
 /* hover panel: opens above its stat, bigger than the value */
 .hovp{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);z-index:5;width:300px;background:#20261c;border:1px solid var(--sand);border-radius:10px;box-shadow:0 8px 28px #000a;padding:12px 14px}
 .stat.hov:hover .hovp,.stat.hov:focus-within .hovp{display:block}
-.stats>.stat:nth-last-child(-n+2) .hovp{left:auto;right:0;transform:none} /* tiles at the right edge open leftward */
+.stats>.stat:is(:nth-child(5n),:nth-child(5n-1)) .hovp{left:auto;right:0;transform:none}.stats>.stat:nth-child(5n+1) .hovp{left:0;transform:none}
+@media(min-width:1700px){.stats>.stat .hovp{left:50%!important;right:auto!important;transform:translateX(-50%)!important}.stats>.stat:nth-last-child(-n+2) .hovp{left:auto!important;right:0!important;transform:none!important}.stats>.stat:nth-child(1) .hovp{left:0!important;transform:none!important}} /* tiles at the right edge open leftward */
 .hovp h3{margin:0 0 8px;font:700 17px/1.1 'Saira Condensed',sans-serif;color:var(--ink)}
 .hovp div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 0;border-top:1px solid #3a4433;font-size:14px;color:var(--dim)}
 .hovp div b{font:600 16px Inter,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -279,6 +283,10 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 </div>
 
 
+<div class="panel closed" id="clog">
+  <header><h2>Combat log</h2><button id="clogTog" aria-expanded="false">Show</button></header>
+  <div id="cloglist"><p class="rempty">No combat yet. Once combat is in, every engagement is listed here each 30 minutes of game time, with its rolls.</p></div>
+</div>
 <div class="panel" id="roster">
   <header><h2>In the field<small id="rcount"></small></h2><button id="rosterTog" aria-expanded="true">Hide</button></header>
   <div id="rlist"></div>
@@ -335,9 +343,37 @@ const cap=w=>w[0].toUpperCase()+w.slice(1);
 const uName=u=>`${ord(u.num)} ${KIND_NAME[u.kind]} ${cap(SIZES[u.size])}`;
 const uShort=u=>`${ord(u.num)} ${KIND_SHORT[u.kind]}`;
 const kids=u=>units.filter(c=>c.parent===u.id);
-/* frontage a unit can hold in a defensive sector, in km (rough WWII-era figures) */
-const FRONTAGE={X:5,XX:10,XXX:25},KIND_F={inf:1,mech:.9,arm:.8};
-const frontageKm=u=>Math.round(FRONTAGE[u.size]*KIND_F[u.kind]*10)/10;
+/* ---------- brigades: a unit's real numbers live in its brigades ----------
+   A brigade unit is one brigade; a division carries three (no markers of their own, they move with it);
+   a corps is a headquarters with none, commanding divisions and brigades. Values are per brigade at full establishment:
+   mp manpower, sup supply, use supply used per combat update, atk attack, def defense, brk breakthrough, w front width (km). */
+const BRIG={
+  inf:{mp:4400,sup:300,use:4,atk:100,def:100,brk:10,w:8},
+  mech:{mp:3800,sup:400,use:6,atk:110,def:100,brk:25,w:8},
+  arm:{mp:3000,sup:500,use:8,atk:120,def:90,brk:40,w:8}};
+const BRIGS_PER={X:1,XX:3,XXX:0};
+const FRONT_DEF=.15;          // defense bonus for holding a sector of a front
+const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
+const newBrig=(kind,i)=>({id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100});
+const brigStr=b=>STR_MP*b.mp/BRIG[b.kind].mp+STR_SUP*b.sup/BRIG[b.kind].sup;
+// below 65% strength a brigade covers less front, down to half its width at 30%
+const widthF=st=>st>=.65?1:st<=.3?.5:.5+.5*(st-.3)/.35;
+// the brigades a unit's numbers come from: its own, or for a headquarters everything it commands
+const brigsOf=u=>RANK[u.size]===3&&!(u.brigs||[]).length?kids(u).flatMap(brigsOf):(u.brigs||[]);
+function agg(u){
+  const B=brigsOf(u),o={n:B.length,mp:0,mpM:0,sup:0,supM:0,use:0,org:0,str:0,atk:0,def:0,brk:0,w:0,ws:[]};
+  if(!B.length)return o;
+  for(const b of B){const t=BRIG[b.kind],st=brigStr(b),wb=t.w*widthF(st);
+    o.mp+=b.mp;o.mpM+=t.mp;o.sup+=b.sup;o.supM+=t.sup;o.use+=t.use;o.org+=b.org*t.mp;o.str+=st*t.mp;
+    o.atk+=t.atk*t.mp;o.def+=t.def*t.mp;o.brk+=t.brk*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
+  for(const k of['org','str','atk','def','brk'])o[k]/=o.mpM; // weighted by establishment
+  o.onFront=!!(u.sector&&feats.some(f=>f.id===u.sector.front));
+  o.atkE=o.atk*o.str;o.brkE=o.brk*o.str;o.defE=o.def*o.str*(o.onFront?1+FRONT_DEF:1);
+  return o;
+}
+// front a unit can hold, km; a headquarters with nothing under it still takes a token stretch
+const frontageKm=u=>{const w=agg(u).w;return w?Math.round(w*10)/10:2};
+const attackKm=u=>Math.round(frontageKm(u)*5)/10; // an attack goes in on half its front width
 const frontName=f=>f.name||'Front';
 const byId=id=>units.find(u=>u.id===id);
 const uSort=(a,b)=>RANK[b.size]-RANK[a.size]||Object.keys(KINDS).indexOf(a.kind)-Object.keys(KINDS).indexOf(b.kind)||a.num-b.num;
@@ -347,6 +383,11 @@ function normalize(list){
   for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
   for(const u of list){u.exec=!!(u.exec&&u.order);const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
   for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
+  // brigades: units from before brigades get a full set; loaded ones are kept within bounds
+  for(const u of list){delete u.stats;
+    if(!Array.isArray(u.brigs))u.brigs=Array.from({length:BRIGS_PER[u.size]},(_,i)=>newBrig(u.kind,i+1));
+    u.brigs=u.brigs.filter(b=>b&&typeof b==='object').map((b,i)=>{const kd=BRIG[b.kind]?b.kind:u.kind,t=BRIG[kd],n=(v,m)=>Math.max(0,Math.min(m,Math.round(+v)||0));
+      return{id:typeof b.id==='string'?b.id:newId(),kind:kd,i:Number.isInteger(b.i)?b.i:i+1,mp:n(b.mp,t.mp),sup:n(b.sup,t.sup),org:n(b.org,100)}})}
   return list;
 }
 const PLACES=[
@@ -620,28 +661,39 @@ function frontPanel(f,who){
       :`<p class="note">No units hold this front yet. Drag a ${sideName(f.side)} unit onto the line to give it a sector.</p>`)+'</div>';
 }
 const goUnit=u=>`<button class="go-unit" data-goto="${esc(u.id)}">${esc(uName(u))}</button>`;
-/* unit stats, shown in the unit panel (fixed for now). Speed is the real march speed; hover it for the breakdown. */
-const STATS=[{k:'manpower',l:'Manpower'},{k:'strength',l:'Unit strength',unit:'%'},{k:'width',l:'Frontline width'},
-  {k:'breakthrough',l:'Breakthrough'},{k:'defense',l:'Defense'},{k:'speed',l:'Speed',max:1e4}];
-STATS.forEach(x=>x.max=x.unit==='%'?100:1e7);
-const stat=(u,k)=>(u.stats&&+u.stats[k])||0;
+/* unit stats, shown in the unit panel: totals over the unit's brigades. Hover a tile with an (i) for its breakdown. */
 const kmh=v=>`${v%1?v.toFixed(1):v}<small>km/h</small>`;
+const pct=(a,b)=>b?Math.round(a/b*100):0,num=v=>Math.round(v).toLocaleString();
+const hrow=(l,v,cls)=>`<div${cls?` class="${cls}"`:''}><span>${l}</span><b>${v}</b></div>`;
+const tile=(l,v,hov)=>hov?`<div class="stat hov" tabindex="0" aria-label="${l} breakdown"><span>${l}</span><b>${v}</b><div class="hovp" role="tooltip"><h3>${l}</h3>${hov}</div></div>`:`<div class="stat"><span>${l}</span><b>${v}</b></div>`;
 function speedHover(u){
   const f=SPEED[u.kind],e=f*ENEMY_F[u.kind],here=friendlyAt(u);
-  return `<div class="hovp" role="tooltip"><h3>Speed</h3>`+
-    `<div><span>Friendly territory${here?' · here':''}</span><b>${kmh(f)}</b></div>`+
-    `<div><span>Enemy territory${here?'':' · here'}</span><b>${kmh(e)}<small>×${ENEMY_F[u.kind]}</small></b></div>`+
-    `<div class="ph"><span>Water crossing</span><b>—<small>km/h</small></b></div>`+
-    `<div class="ph"><span>Road speed bonus</span><b>—<small>%</small></b></div>`+
-    `<p>Enemy territory covers no-man\u2019s land too. Water crossings and roads don\u2019t affect movement yet.</p></div>`;
+  return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[u.kind]}</small>`)+
+    hrow('Water crossing','—<small>km/h</small>','ph')+hrow('Road speed bonus','—<small>%</small>','ph')+
+    `<p>Enemy territory covers no-man\u2019s land too. Water crossings and roads don\u2019t affect movement yet.</p>`;
 }
+const brigName=(u,b)=>RANK[u.size]===1?uName(u):`${ord(b.i)} ${KIND_SHORT[b.kind]} Brigade`;
 function statsPanel(u){
-  const box=$('upStats'),key=u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+STATS.map(x=>stat(u,x.k)).join(',');
+  const box=$('upStats'),a=agg(u),sf=u.sector&&feats.find(x=>x.id===u.sector.front);
+  const key=u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,b.sup,b.org].join()).join(';');
   if(box.dataset.k===key)return; // unchanged: keep the DOM (and any open hover) as it is
   box.dataset.k=key;
-  box.innerHTML='<div class="stats">'+STATS.map(x=>x.k==='speed'
-    ?`<div class="stat hov" tabindex="0" aria-label="Speed breakdown"><span>Speed</span><b>${kmh(speedNow(u))}</b>${speedHover(u)}</div>`
-    :`<div class="stat"><span>${x.l}</span><b>${stat(u,x.k).toLocaleString()}${x.unit?`<small>${x.unit}</small>`:''}</b></div>`).join('')+'</div>';
+  if(!a.n){box.innerHTML=`<p class="note">Headquarters: no troops of its own, and nothing under its command yet.</p>`;return}
+  const per=f=>a.ws.map(([b,wb,st])=>hrow(brigName(u,b),f(b,wb,st))).join('');
+  const P=v=>`<small>${v}%</small>`,str=Math.round(a.str*100);
+  const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
+  box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:'')+'<div class="stats">'+[
+    tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(BRIG[b.kind].mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
+    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(BRIG[b.kind].sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+`<p>Supply isn\u2019t used or resupplied yet: that comes with supply over the roads.</p>`),
+    tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),
+    tile('Organisation',`${Math.round(a.org)}`,per(b=>`${b.org}`)+`<p>Drains in combat and refills out of it. At 0 the unit retreats.</p>`),
+    tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atk))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${attackKm(u)}<small>km</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
+    tile('Breakthrough',`${Math.round(a.brkE)}`,hrow('Base',Math.round(a.brk))+hrow('Strength',`×${a.str.toFixed(2)}`)+`<p>Counts when attacking a held stretch of front.</p>`),
+    tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${FRONT_DEF*100}%`:'—',a.onFront?'':'ph')),
+    tile('Front width',`${r1(a.w)}<small>km</small>`,per((b,wb,st)=>`${r1(wb)}<small>km${st<.65?` · ${Math.round(st*100)}%`:''}</small>`)+
+      (sf?hrow('Sector held',`${held.toFixed(1)}<small>km${held>a.w+.05?' · overstretched':''}</small>`):'')+`<p>${BRIG.inf.w} km per brigade${lowW?'; brigades under 65% strength cover less':''}. A longer sector will be penalised once combat is in.</p>`),
+    tile('Speed',kmh(speedNow(u)),speedHover(u))
+  ].join('')+'</div>';
 }
 function unitPanel(u){
   statsPanel(u);
@@ -654,6 +706,9 @@ function unitPanel(u){
   h+=`<div class="up-sec"><p class="note">Frontage: <b style="color:var(--ink)">${frontageKm(u)} km</b><br>`+
     (sf?`Holds <b style="color:var(--ink)">${sectorKm(u,sf).toFixed(1)} km</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
        :'No sector. Drag it onto a front to assign one.')+'</p></div>';
+  if(RANK[u.size]===2){const B=u.brigs||[];
+    h+=`<div class="up-sec"><div class="lbl">Brigades · ${B.length}</div>`+(B.length?B.map(b=>{const t=BRIG[b.kind];
+      return `<div class="brow"><b>${brigName(u,b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span></div>`}).join(''):'<p class="note">None left.</p>')+'</div>'}
   const p=byId(u.parent);
   h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}</p></div>`;
   if(RANK[u.size]>1){
@@ -696,6 +751,7 @@ $('ogNew').onclick=()=>{
   const g={id:newId(),name:'Group '+n};ogroups.push(g);activeOg=g.id;setTool('order');renderAll();save();
   flash(`${g.name} made. Orders you draw now join it.`);
 };
+$('clogTog').onclick=()=>{const c=$('clog').classList.toggle('closed');$('clogTog').textContent=c?'Show':'Hide';$('clogTog').setAttribute('aria-expanded',!c)};
 $('ordersTog').onclick=()=>{const c=$('orders').classList.toggle('closed');$('ordersTog').textContent=c?'Show':'Hide';$('ordersTog').setAttribute('aria-expanded',!c)};
 $('olist').addEventListener('click',e=>{
   const b=e.target.closest('button');
@@ -829,7 +885,7 @@ let saveT=0;map.on('moveend',()=>{clearTimeout(saveT);saveT=setTimeout(save,600)
 function placeUnit(at){
   commit();
   const n=units.filter(u=>u.side===side&&u.kind===kind&&u.size===size).reduce((m,u)=>Math.max(m,u.num),0)+1;
-  const u={id:newId(),side,kind,size,num:n,parent:null,pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null,stats:Object.fromEntries(STATS.map(x=>[x.k,0]))};
+  const u={id:newId(),side,kind,size,num:n,parent:null,pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null,brigs:Array.from({length:BRIGS_PER[size]},(_,i)=>newBrig(kind,i+1))};
   units.push(u);renderAll();save();
 }
 
@@ -1451,7 +1507,7 @@ $('load').onclick=()=>{
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
       exec:!!u.exec,pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
       sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null,
-      ...(u.stats&&typeof u.stats==='object'?{stats:Object.fromEntries(STATS.map(x=>[x.k,Math.max(0,Math.min(x.max,Math.round(+u.stats[x.k]||0)))]))}:{}),
+      ...(Array.isArray(u.brigs)?{brigs:u.brigs}:{}),
       ...(typeof u.og==='string'?{og:u.og}:{})})));
     ogroups=(Array.isArray(d.ogroups)?d.ogroups:[]).filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,40)}));activeOg=null;
     gains=normGains(d.gains);useTheater(d.theater);terr={blue:d.terr.blue||{},red:d.terr.red||{}};marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
