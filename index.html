@@ -1549,6 +1549,7 @@ try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
     kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;
+    resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true}
 $('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setTool('pan');
 if(fresh)loadScenario(SCENARIOS[0],true); // first visit (or a save from before territory): start on the default scenario
