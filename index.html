@@ -237,6 +237,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
     <label class="num">Catches up after <input type="number" id="optCatch" min="0" max="48" step="0.5"> h</label>
     <label class="num">and stops short of the enemy by <input type="number" id="optStand" min="0" max="20" step="0.5"> km</label>
     </div>
+    <label class="num">Attacks break through after <input type="number" id="optBreak" min="0.5" max="30" step="0.5"> mi</label>
   </details>
 </div>
 
@@ -378,7 +379,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -1480,7 +1481,7 @@ $('rate').onchange=e=>{rate=+e.target.value;save()};
 function execute(go,what){
   if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
   commit();
-  for(const u of go){u.exec=true;u.sector=null} // a unit moving out leaves its sector
+  for(const u of go){u.exec=true;u.sector=null;delete u.pen;delete u.penAt;delete u.broke} // a unit moving out leaves its sector
   flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(go.some(u=>u.kind==='inf')?' Infantry marches at 5 mph.':''));
   renderAll();save();if(!running)setRunning(true);else showClock();
 }
@@ -1698,6 +1699,7 @@ function refreshFronts(){
     }
     if(fixed)runs=chains(side);
     for(const r of runs)r.pts=despike(r.pts,r.closed);
+    runs=cutBreaches(side,runs);
     // scraps a few hundred metres long (where ground just touches a seam or the coast) aren't fronts
     runs=runs.filter(r=>{let l=0;for(let i=1;i<r.pts.length;i++)l+=len(sub(r.pts[i],r.pts[i-1]));return l>400*kAt(r.pts[0])});
     runs=applySplits(side,runs);assignTags(side,runs);
@@ -1711,6 +1713,25 @@ function refreshFronts(){
     if(!best){u.sector=null;continue}
     u.sector.front=best.f.id;u.sector.a=fromW(projW(best.f.w,a).q);u.sector.b=fromW(projW(best.f.w,b).q);
   }
+}
+/* where an attack broke through, a side's front is cut open: the stretches inside the hole are not front */
+function cutBreaches(side,runs){
+  const B=(marks.breaches||[]).filter(b=>b.side===side);if(!B.length)return runs;
+  const inB=q=>B.some(b=>inRing(q,b.ring)),out=[];
+  const cross=(a,b)=>{let lo=0,hi=1;const ia=inB(a);for(let i=0;i<14;i++){const m=(lo+hi)/2;inB([a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m])===ia?lo=m:hi=m}const m=(lo+hi)/2;return[a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m]};
+  for(const r of runs){
+    if(!r.pts.some(inB)){out.push(r);continue}
+    let P=r.pts;
+    if(r.closed){const Q=len(sub(P[0],P[P.length-1]))<1?P.slice(0,-1):P.slice(),i=Q.findIndex(inB);P=[...Q.slice(i),...Q.slice(0,i),Q[i]]}
+    let cur=[],was=inB(P[0]);if(!was)cur.push(P[0]);
+    for(let j=1;j<P.length;j++){
+      const q=P[j],is=inB(q);
+      if(is!==was){cur.push(cross(P[j-1],q));if(is){out.push({...r,pts:cur,closed:false});cur=[]}}
+      if(!is)cur.push(q);was=is;
+    }
+    if(cur.length>1)out.push({...r,pts:cur,closed:false});
+  }
+  return out.filter(r=>r.pts.length>1);
 }
 /* ---------- no-man's land: theater minus both sides, drawn per tile (even-odd fill) ---------- */
 const gzTiles=new Map();
@@ -1765,7 +1786,7 @@ function softenSide(side){
 // ground it covers becomes no-man's land at once, and counts as captured. Behind the spearhead the unit stakes a
 // claim, which becomes its side's ground CATCHUP_H hours later, stopping STANDOFF_KM short of the enemy.
 const BREACH_KM=5,LEAD_KM=1.5;
-let CATCHUP_H=2,STANDOFF_KM=3,CATCHUP_ON=false; // catching up is off unless switched on in Testing options
+let CATCHUP_H=2,STANDOFF_KM=3,CATCHUP_ON=false,BREAK_MI=2; // catching up is off unless switched on in Testing options
 /* convex hull (monotone chain), counter-clockwise */
 function hull(pts){
   const P=pts.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
@@ -1780,7 +1801,7 @@ function claim(side,mp){
 }
 /* one step of a unit's advance; returns true if it cut into enemy ground */
 function push(u,prev){
-  if(!u.pos||!prev)return false;
+  if(!u.pos||!prev||u.broke)return false; // through the enemy line: it moves on without reshaping anything
   const P0=toW(prev),U=toW(u.pos),mv=sub(U,P0);if(len(mv)<1)return false;
   const k=kAt(U),v=unit(mv),n=[-v[1],v[0]],h=BREACH_KM*500*k,lead=LEAD_KM*1000*k;
   // the spearhead's sweep: an 'egg' at the old and new spot (round at the back, half-ellipse in front)
@@ -1791,6 +1812,17 @@ function push(u,prev){
   if(CATCHUP_ON)claim(u.side,[[close(hull([...circ(add(P0,v,-s)),...circ(add(U,v,-s))]).map(rnd))]]);
   const took=removeFrom(other(u.side),C);
   if(!took.length)return false;
+  // the enemy front bends back ahead of the attack until it has gone BREAK_MI deep, then breaks open
+  if(!u.pen){u.pen=0;u.penAt=prev.slice()}
+  u.pen+=len(mv)/k;
+  if(u.pen>=BREAK_MI*1609.34){
+    u.broke=true;
+    const A=toW(u.penAt),cap=r=>{const out=[];for(const c of[A,U])for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([c[0]+Math.cos(t)*r,c[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
+    // a hole as wide as the attack, all the way along it; the enemy front is cut where it runs through the hole
+    took.push(...removeFrom(other(u.side),[[cap(h)]]));
+    (marks.breaches||(marks.breaches=[])).push({side:other(u.side),ring:cap(h+700*k)});
+    flash(`${uName(u)} broke through the enemy line.`);
+  }
   gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
   if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
   return true;
@@ -1843,6 +1875,7 @@ function resetGround(){
 $('optCatchOn').onchange=e=>{CATCHUP_ON=e.target.checked;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;save()};
 $('optCatch').onchange=e=>{CATCHUP_H=Math.max(0,+e.target.value||0);save()};
 $('optStand').onchange=e=>{STANDOFF_KM=Math.max(0,+e.target.value||0);save()};
+$('optBreak').onchange=e=>{BREAK_MI=Math.max(.5,+e.target.value||2);e.target.value=BREAK_MI;save()};
 
 /* ---------- boot ---------- */
 let fresh=true;
@@ -1850,10 +1883,10 @@ try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
     kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
-    if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;
+    if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;if(typeof s.breakMi==='number')BREAK_MI=s.breakMi;
     resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true}
-$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setTool('pan');
+$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('optBreak').value=BREAK_MI;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setTool('pan');
 if(fresh)loadScenario(SCENARIOS[0],true); // first visit (or a save from before territory): start on the default scenario
 else{resetGround();renderAll()}
 }
