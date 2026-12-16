@@ -112,6 +112,14 @@ dialog::backdrop{background:#0008}
 textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background:#11140f;color:var(--ink);border:1px solid #3a4433;border-radius:8px;padding:8px}
 .leaflet-control-attribution{font-size:11px}
 .unit-icon{background:none;border:0}
+#map.measure,#map.measure.leaflet-grab{cursor:crosshair}#map.measure.leaflet-dragging{cursor:grabbing}
+.mlbl{background:none;border:0;pointer-events:none}
+.mlbl>*{display:block}
+.mlbl.mid{transform:translate(9px,-50%);font:600 12px/1 Inter,sans-serif;color:#f6f2e2;background:rgba(14,16,13,.84);padding:3px 6px;border-radius:4px;white-space:nowrap;width:max-content}
+.mlbl.end{transform:translate(12px,-50%);background:rgba(14,16,13,.92);border:1px solid #ffd84a;border-radius:8px;padding:6px 10px;white-space:nowrap;width:max-content;box-shadow:0 2px 10px #0008}
+.mlbl.end b{font:700 17px/1.2 Inter,sans-serif;color:#ffd84a}
+.mlbl.end span{font:500 12.5px/1.4 Inter,sans-serif;color:#f6f2e2}
+.mlbl.end small{font:400 11px/1.4 Inter,sans-serif;color:#a9b09c}
 .u{display:flex;flex-direction:column;align-items:center;cursor:pointer}
 #map.bend .u,#map:not(.draw) .u,#map.unitmode .u{cursor:grab}
 .u svg{display:block;width:62px;height:49px;filter:drop-shadow(0 1px 2px #0006)}
@@ -294,6 +302,7 @@ const TOOLS=[
   {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'A front is the edge of a side\u2019s ground. Drag a front to bend it (the ground between changes hands). Draw a loop to add ground for the side below, or inside its ground to cut some away. Right-click a front to split it.'},
   {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
   {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
+  {id:'measure',name:'Measure',key:'M',icon:'<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',hint:'Click to measure a path, point by point (drag to pan). Double-click or Enter finishes; Backspace removes the last point; Esc clears.'},
   {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
 ];
 /* road-march speed off the line, km/h. Infantry walks ~5 mph; the others are placeholders for now */
@@ -719,10 +728,39 @@ function hit(id){
 let quietUntil=0;
 map.on('click',e=>{
   if(Date.now()<quietUntil)return;
+  if(tool==='measure'){if(mDone){mPts=[];mDone=false}mPts.push(e.latlng);drawMeasure();return}
   if(tool==='unit'){placeUnit(e.latlng);return}
   if(tool==='pan'&&selId){selId=null;renderAll()}
 });
 map.on('zoomend',renderAll);
+/* ---------- measuring tool ---------- */
+const mLayer=L.layerGroup().addTo(map);let mPts=[],mDone=false,mHover=null;
+const fmtDist=m=>m<1000?`${Math.round(m)} m`:`${(m/1000).toFixed(m<10000?2:1)} km`;
+const fmtDur=h=>h<1?`${Math.max(1,Math.round(h*60))} min`:`${Math.floor(h)} h ${pad(Math.round(h%1*60))} min`;
+const mLabel=(q,html,cls)=>L.marker(q,{icon:L.divIcon({className:'mlbl '+cls,html,iconSize:null}),interactive:false,keyboard:false,zIndexOffset:3000}).addTo(mLayer);
+function drawMeasure(){
+  mLayer.clearLayers();if(!mPts.length)return;
+  const P=mDone||!mHover?mPts:[...mPts,mHover];
+  if(P.length>1){
+    L.polyline(P,{color:'#111',weight:6,opacity:.55,interactive:false}).addTo(mLayer);
+    L.polyline(P,{color:'#ffd84a',weight:3,dashArray:'9 6',interactive:false}).addTo(mLayer);
+  }
+  let d=0;
+  P.forEach((q,i)=>{
+    if(i)d+=map.distance(P[i-1],q);
+    if(i<mPts.length)L.circleMarker(q,{radius:4.5,color:'#111',weight:2,fillColor:'#ffd84a',fillOpacity:1,interactive:false}).addTo(mLayer);
+    if(i&&i<P.length-1)mLabel(q,fmtDist(d),'mid');
+  });
+  if(P.length>1){const h=d/1000;
+    mLabel(P[P.length-1],`<b>${fmtDist(d)}</b><span>Infantry ${fmtDur(h/SPEED.inf)} · Armour ${fmtDur(h/SPEED.arm)}</span>${mDone?'':'<small>Double-click or Enter to finish</small>'}`,'end');}
+}
+function finishMeasure(){mDone=true;mHover=null;drawMeasure()}
+function clearMeasure(){mPts=[];mDone=false;mHover=null;mLayer.clearLayers()}
+map.on('mousemove',e=>{if(tool==='measure'&&mPts.length&&!mDone){mHover=e.latlng;drawMeasure()}});
+map.on('dblclick',()=>{if(tool!=='measure'||!mPts.length)return;
+  // the double-click's two clicks each added a point at the same spot: keep one
+  while(mPts.length>1&&map.latLngToContainerPoint(mPts[mPts.length-1]).distanceTo(map.latLngToContainerPoint(mPts[mPts.length-2]))<6)mPts.pop();
+  finishMeasure()});
 let saveT=0;map.on('moveend',()=>{clearTimeout(saveT);saveT=setTimeout(save,600)}); // not in the same frame the map redraws
 function placeUnit(at){
   commit();
@@ -1134,6 +1172,8 @@ function setTool(t){
   drawing?map.dragging.disable():map.dragging.enable();
   el.classList.toggle('draw',drawing||t==='unit');el.classList.toggle('unitmode',t==='unit');el.classList.remove('bend');el.classList.toggle('erase',t==='erase');
   $('unitOpts').classList.toggle('show',t==='unit');
+  el.classList.toggle('measure',t==='measure');t==='measure'?map.doubleClickZoom.disable():map.doubleClickZoom.enable();
+  if(t!=='measure')clearMeasure();
   $('hint').textContent=TOOLS.find(x=>x.id===t).hint;
   if(t!=='pan'&&selId){selId=null;renderAll()}
 }
@@ -1226,6 +1266,11 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('redo').click();return}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=TOOLS.find(x=>x.key.toLowerCase()===k);if(t){setTool(t.id);return}
+  if(tool==='measure'&&mPts.length){
+    if(k==='enter'){finishMeasure();return}
+    if(k==='escape'){clearMeasure();return}
+    if(k==='backspace'||k==='delete'){e.preventDefault();mPts.pop();mDone=false;drawMeasure();return}
+  }
   if(k==='d'){setDark(!dark);return}
   if(k==='p'){$('play').click();return}
   if(k==='enter'){$('exec').click();return}
