@@ -66,6 +66,32 @@ label.num{display:block;font-size:12.5px;color:var(--dim);margin-top:6px}label.n
 #roster h2 small{font:500 13px Inter,sans-serif;color:var(--dim);margin-left:4px}
 #rosterTog{min-height:32px;padding:2px 10px;font-size:13px}
 #rlist{overflow-y:auto;min-height:0;display:grid;gap:2px}
+#orders{top:12px;left:280px;width:256px;max-height:calc(100vh - 110px);display:flex;flex-direction:column;padding:10px 6px 6px}
+#orders>header{display:flex;align-items:center;gap:6px;padding:0 4px 6px}
+#orders h2{font:700 19px/1.1 'Saira Condensed',sans-serif;margin:0;flex:1;white-space:nowrap}
+#orders h2 small{font:500 13px Inter,sans-serif;color:var(--dim);margin-left:4px}
+#orders header button{min-height:32px;padding:2px 10px;font-size:13px}
+#orders.closed #olist{display:none}#orders.closed>header{padding-bottom:0}
+#olist{overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:6px}
+.og{border:1px solid #3a4433;border-radius:8px;padding:4px}
+.og.act{border-color:var(--sand);box-shadow:0 0 0 1px var(--sand) inset}
+.og.over{background:#3a4433;border-style:dashed;border-color:var(--sand)}
+.oghead{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:3px 2px 4px 6px;cursor:pointer;border-radius:6px}
+.oghead .ogbar{display:flex;align-items:center;gap:4px;flex:1 1 100%}
+.oghead .ogbar small{flex:1;font:400 12px Inter;color:var(--dim)}
+.oghead:hover{background:var(--hous2)}
+.oghead b{flex:1 1 100%;min-width:0;font:600 14.5px/1.25 Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oghead b small{font:400 12px Inter;color:var(--dim);margin-left:5px}
+.oghead button{min-height:28px;padding:1px 8px;font-size:12.5px}
+.oghead button:disabled{opacity:.4;cursor:default}
+.og.loose .oghead{cursor:default}.og.loose .oghead:hover{background:none}
+.og.loose .oghead b{color:var(--dim);font-weight:500}
+.orow{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:grab;color:var(--ink)}
+.orow:hover{background:var(--hous2)}.orow.on{background:#3a4433}
+.orow svg{width:34px;height:auto;display:block}
+.orow span{display:block;font:600 13.5px/1.2 Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orow i{display:block;font:400 12px/1.3 Inter;font-style:normal;color:var(--dim)}.orow i.go{color:var(--sand)}
+.ogempty{margin:2px 6px 4px;font-size:12px;color:var(--dim)}
 #roster.closed #rlist{display:none}#roster.closed>header{padding-bottom:0}
 .rside{font:600 12px Inter;color:var(--dim);padding:8px 6px 2px;display:flex;align-items:center;gap:6px}
 .rrow{all:unset;box-sizing:border-box;display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;gap:8px;padding:5px 6px;border-radius:7px;cursor:pointer;min-height:44px;color:var(--ink)}
@@ -124,7 +150,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .attach button{min-height:40px;justify-content:center}
 .note{font-size:13px;color:var(--dim);margin:0}
 .note .go-unit{all:unset;cursor:pointer;color:var(--sand);font-weight:600}.note .go-unit:hover{text-decoration:underline}
-@media(max-width:700px){#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
+@media(max-width:700px){#orders{display:none}#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -177,6 +203,10 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   </details>
 </div>
 
+<div class="panel" id="orders" aria-label="Orders">
+  <header><h2>Orders</h2><button id="ogNew" title="New order group: its orders execute together">+ Group</button><button id="ordersTog" aria-expanded="true">Hide</button></header>
+  <div id="olist"></div>
+</div>
 <div id="right">
 <div class="panel" id="view">
   <div class="lbl" style="margin-top:0">Map</div>
@@ -246,7 +276,7 @@ const ico=d=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke
 const TOOLS=[
   {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them. Drag a line to bend it (Shift = tight bend); drag an arrow\u2019s end to extend it. D toggles the dark map. Drag empty ground, or middle-drag anywhere, to pan.'},
   {id:'unit',name:'Unit',key:'U',icon:'<rect x="3" y="6" width="18" height="12"/><path d="M3 6l18 12M21 6L3 18"/>',hint:'Click empty ground to place a unit (type and size above). Drag a unit to move it.'},
-  {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Right-drag from a unit works in any tool.'},
+  {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Right-drag from a unit works in any tool. Click an order group first and the orders you draw join it.'},
   {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'A front is the edge of a side\u2019s ground. Drag a front to bend it (the ground between changes hands). Draw a loop to add ground for the side below, or inside its ground to cut some away. Right-click a front to split it.'},
   {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
   {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
@@ -299,6 +329,7 @@ const BASES={
 let clockH=0,epoch=null,running=false,rate=.1667,gains={blue:[],red:[]};
 let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true;
 const past=[],future=[];
+let ogroups=[],activeOg=null,odrag=null; // order groups; the one orders are drawn into; the unit being dragged into one
 const groups=new Map(),ugroups=new Map();
 const $=id=>document.getElementById(id);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -307,10 +338,10 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
-const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups});
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>80)past.shift();future.length=0};
-const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;marks=d.marks;claims=d.claims;resetGround();showClock();if(!getSel())selId=null;renderAll();save()};
+const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
 
 /* ---------- geometry ---------- */
@@ -500,13 +531,13 @@ function frontNear(p,side,maxD){
 }
 function loadScenario(sc,quiet){
   if(!quiet)commit();
-  useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};marks={tags:[],splits:[]};claims={blue:[],red:[]};
+  useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;
   feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(sc.units.map(u=>({...u})));selId=null;resetGround();
   map.setView([sc.view[0],sc.view[1]],sc.view[2]);renderAll();save();
   if(!quiet)flash(`Loaded: ${sc.name}. Ctrl+Z to undo.`);
 }
 function renderAll(){
-  nameFronts();cleanSectors();showClock();
+  nameFronts();cleanSectors();showClock();ordersPanel();
   drawGains();
   for(const g of groups.values())g.remove();groups.clear();
   for(const g of ugroups.values())g.remove();ugroups.clear();
@@ -588,10 +619,61 @@ function unitPanel(u){
   }
   $('upBody').innerHTML=h;
 }
+/* ---------- orders panel: order groups execute together ---------- */
+const ogName=id=>ogroups.find(g=>g.id===id)?.name||'';
+function ordersPanel(){
+  for(const u of units)if(u.og&&(!u.order||!ogroups.some(g=>g.id===u.og)))delete u.og; // finished or cancelled orders leave their group
+  if(odrag)return; // don't rebuild under a drag
+  const ord=units.filter(u=>u.order).sort(uSort);
+  const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${u.exec?'moving':'ready'} · ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km · ${eta(u)}</i></span></div>`;
+  let h='';
+  for(const g of ogroups){const us=ord.filter(u=>u.og===g.id),ready=us.filter(u=>!u.exec).length;
+    h+=`<section class="og${g.id===activeOg?' act':''}" data-og="${esc(g.id)}"><div class="oghead" data-ogsel="${esc(g.id)}" title="${g.id===activeOg?'Orders you draw join this group. Click to stop.':'Click, then draw orders with the Order tool to add them here'}"><b>${esc(g.name)}</b><div class="ogbar"><small>${us.length} order${us.length===1?'':'s'}${g.id===activeOg?' · drawing into':''}</small>`+
+      `<button data-ogexec="${esc(g.id)}" title="Start all of this group's orders at once"${ready?'':' disabled'}>Execute</button><button data-ogren="${esc(g.id)}" title="Rename">✎</button><button data-ogdel="${esc(g.id)}" title="Delete the group (its orders stay, ungrouped)">×</button></div></div>`+
+      (us.length?us.map(row).join(''):`<p class="ogempty">${g.id===activeOg?'Draw orders now: they join this group.':'Empty. Drag orders here, or click the group and draw orders.'}</p>`)+'</section>'}
+  const loose=ord.filter(u=>!u.og);
+  if(loose.length||ogroups.length)h+=`<section class="og loose" data-og=""><div class="oghead"><b>${ogroups.length?'Ungrouped':'All orders'}<small>${loose.length}</small></b></div>${loose.map(row).join('')||'<p class="ogempty">Drag orders here to take them out of a group.</p>'}</section>`;
+  $('olist').innerHTML=h||'<p class="ogempty">No orders yet. Draw one from a unit with the Order tool (O). Make a group to execute several at once.</p>';
+}
+function setOg(uid,og){
+  const u=byId(uid);if(!u)return;
+  if(!u.order){flash(`${uName(u)} has no order yet. Draw one with the Order tool first.`);return}
+  if((u.og||'')===og)return;
+  commit();if(og)u.og=og;else delete u.og;
+  renderAll();save();flash(og?`${uName(u)}\u2019s order is in ${ogName(og)}.`:`${uName(u)}\u2019s order is ungrouped.`);
+}
+$('ogNew').onclick=()=>{
+  commit();let n=1;while(ogroups.some(g=>g.name==='Group '+n))n++;
+  const g={id:newId(),name:'Group '+n};ogroups.push(g);activeOg=g.id;setTool('order');renderAll();save();
+  flash(`${g.name} made. Orders you draw now join it.`);
+};
+$('ordersTog').onclick=()=>{const c=$('orders').classList.toggle('closed');$('ordersTog').textContent=c?'Show':'Hide';$('ordersTog').setAttribute('aria-expanded',!c)};
+$('olist').addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(b?.dataset.ogexec){const g=b.dataset.ogexec;execute(units.filter(u=>u.order&&!u.exec&&u.og===g),ogName(g));return}
+  if(b?.dataset.ogren){const g=ogroups.find(x=>x.id===b.dataset.ogren),n=g&&prompt('Name this order group',g.name);if(n&&n.trim()){commit();g.name=n.trim().slice(0,40);ordersPanel();save()}return}
+  if(b?.dataset.ogdel){commit();ogroups=ogroups.filter(x=>x.id!==b.dataset.ogdel);if(activeOg===b.dataset.ogdel)activeOg=null;renderAll();save();return}
+  const hd=e.target.closest('[data-ogsel]');
+  if(hd){const g=hd.dataset.ogsel;
+    if(activeOg===g){activeOg=null;ordersPanel();flash('Orders you draw are no longer added to a group.');return}
+    activeOg=g;if(tool!=='order')setTool('order');ordersPanel();flash(`Orders you draw now join ${ogName(g)}.`);return}
+  const r=e.target.closest('[data-ou]');
+  if(r){const u=byId(r.dataset.ou);if(u){selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[560,60],paddingBottomRight:[300,60]})}}
+});
+// drag an order (from this panel, or a unit from In the field) onto a group
+document.addEventListener('dragstart',e=>{
+  const r=e.target.closest?.('[data-ou],.rrow[data-unit]');if(!r)return;
+  odrag=r.dataset.ou||r.dataset.unit;e.dataTransfer.setData('text/plain',odrag);e.dataTransfer.effectAllowed='move';
+});
+document.addEventListener('dragend',()=>{odrag=null;document.querySelectorAll('.og.over').forEach(x=>x.classList.remove('over'));ordersPanel()});
+$('olist').addEventListener('dragover',e=>{const sec=e.target.closest('[data-og]');if(!odrag||!sec)return;e.preventDefault();e.dataTransfer.dropEffect='move';
+  document.querySelectorAll('.og.over').forEach(x=>x!==sec&&x.classList.remove('over'));sec.classList.add('over')});
+$('olist').addEventListener('dragleave',e=>{const sec=e.target.closest('[data-og]');if(sec&&!sec.contains(e.relatedTarget))sec.classList.remove('over')});
+$('olist').addEventListener('drop',e=>{const sec=e.target.closest('[data-og]');if(!sec||!odrag)return;e.preventDefault();const id=odrag;odrag=null;sec.classList.remove('over');setOg(id,sec.dataset.og)});
 function roster(){
   $('rcount').textContent=units.length?`${units.length} unit${units.length===1?'':'s'}`:'';
   const row=(u,depth)=>{const n=kids(u).length;
-    return `<button class="rrow${u.id===selId?' on':''}" data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${u.order?`${u.exec?'moving':'ordered'} ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
+    return `<button class="rrow${u.id===selId?' on':''}"${u.order?' draggable="true"':''} data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${u.order?`${u.exec?'moving':'ordered'} ${pathKm([u.pos,...u.order.slice(1)]).toFixed(0)} km`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
       kids(u).sort(uSort).map(c=>row(c,depth+1)).join('')};
   const grp=s=>{const us=units.filter(u=>u.side===s);
     return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+us.filter(u=>!byId(u.parent)).sort(uSort).map(u=>row(u,0)).join(''):''};
@@ -989,7 +1071,7 @@ const finish=()=>{
       if(orderBtn===2&&u.order){commit();u.order=null;selId=u.id;renderAll();save();flash('Order cancelled.')}
       return;
     }
-    commit();u.order=chaikin(pts,false).map(toLL);u.order[0]=u.pos.slice();u.exec=false;selId=u.id;quietUntil=Date.now()+300;renderAll();save();
+    commit();u.order=chaikin(pts,false).map(toLL);u.order[0]=u.pos.slice();u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;renderAll();save();
     return;
   }
   if(tool==='front'){
@@ -1022,7 +1104,7 @@ $('kindBtns').innerHTML=Object.entries(KINDS).map(([k,n])=>`<button data-kind="$
 $('sizeBtns').innerHTML=Object.entries(SIZES).map(([k,n])=>`<button data-size="${k}" title="${n}">${k}</button>`).join('');
 
 function setTool(t){
-  tool=t;
+  tool=t;if(t!=='order'&&activeOg){activeOg=null;ordersPanel()}
   document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
   const drawing=['front','arrow','zone','order'].includes(t);
   drawing?map.dragging.disable():map.dragging.enable();
@@ -1090,7 +1172,7 @@ $('unitPanel').addEventListener('click',e=>{if(secClick(e))return;
 $('scenario').innerHTML='<option value="">Load a scenario…</option>'+SCENARIOS.map((sc,i)=>`<option value="${i}">${esc(sc.name)}</option>`).join('');
 $('scenario').onchange=e=>{const sc=SCENARIOS[e.target.value];if(sc)loadScenario(sc);e.target.value=''};
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
-$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,features:userFeats(),units,gains,clockH});$('dlg').showModal()};
+$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH});$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('copy').textContent='Copied'}catch(e){$('json').select();$('copy').textContent='Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy',1500)};
 const pair=p=>[+p[0],+p[1]];
@@ -1103,7 +1185,10 @@ $('load').onclick=()=>{
     feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair),...(typeof f.name==='string'?{name:f.name.slice(0,40)}:{})}));
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
       exec:!!u.exec,pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
-      sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null})));
+      sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null,
+      ...(u.stats&&typeof u.stats==='object'?{stats:Object.fromEntries(STATS.map(x=>[x.k,Math.max(0,Math.min(x.max,Math.round(+u.stats[x.k]||0)))]))}:{}),
+      ...(typeof u.og==='string'?{og:u.og}:{})})));
+    ogroups=(Array.isArray(d.ogroups)?d.ogroups:[]).filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,40)}));activeOg=null;
     gains=normGains(d.gains);useTheater(d.theater);terr={blue:d.terr.blue||{},red:d.terr.red||{}};marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
     selId=null;resetGround();renderAll();save();$('dlg').close();
     const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];
@@ -1169,20 +1254,20 @@ function tick(now){
   for(const s of consolidate())pushed.add(s);
   if(pushed.size)groundChanged([...pushed]);
   if(done.length){renderAll();flash(`${done.map(uName).join(', ')} reached ${done.length>1?'their objectives':'its objective'}.`)}
-  if(now-lastUi>500){lastUi=now;showClock();if(units.some(u=>u.exec)){roster();tally();const s=getSel();if(s&&s.kind)panel()}}
+  if(now-lastUi>500){lastUi=now;showClock();if(units.some(u=>u.exec)){roster();ordersPanel();tally();const s=getSel();if(s&&s.kind)panel()}}
   if(now-lastSave>2000){lastSave=now;save()}
   requestAnimationFrame(tick);
 }
 $('play').onclick=()=>{setRunning(!running);save()};
 $('rate').onchange=e=>{rate=+e.target.value;save()};
-$('exec').onclick=()=>{
-  const go=units.filter(u=>u.order&&!u.exec);
-  if(!go.length){flash('No new orders to execute. Draw one with the Order tool first.');return}
+function execute(go,what){
+  if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
   commit();
   for(const u of go){u.exec=true;u.sector=null} // a unit moving out leaves its sector
   flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(go.some(u=>u.kind==='inf')?' Infantry marches at 5 mph.':''));
   renderAll();save();if(!running)setRunning(true);else showClock();
-};
+}
+$('exec').onclick=()=>execute(units.filter(u=>u.order&&!u.exec));
 
 /* ---------- territory: who holds the ground ---------- */
 // Ground is owned, not drawn. Each side holds polygons in Web-Mercator metres (whole numbers), cut into square
@@ -1545,7 +1630,7 @@ $('optStand').onchange=e=>{STANDOFF_KM=Math.max(0,+e.target.value||0);save()};
 /* ---------- boot ---------- */
 let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
-  if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;
+  if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
     kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;
