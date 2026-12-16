@@ -31,6 +31,13 @@ body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
 .secrow .go-unit{all:unset;cursor:pointer;font:600 13px/1.25 Inter;color:var(--ink)}.secrow .go-unit:hover{text-decoration:underline}.secrow .go-unit:focus-visible{outline:2px solid var(--sand)}
 .secrow button.det,.secrow button[data-unsector]{min-height:32px;padding:2px 8px;font-size:12px}
 #darkTog{width:100%;justify-content:center;margin-top:6px}
+#roadsTog{width:100%;justify-content:center;margin-top:6px}
+#roadLegend{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;font-size:12px;color:var(--dim)}
+#roadLegend span{display:flex;align-items:center;gap:6px;color:var(--ink)}#roadLegend i{display:inline-block;width:18px;border-radius:2px}
+#roadLegend small{grid-column:1/-1;font-size:11px}
+#roadLegend[hidden],#avoidMwRow[hidden]{display:none}
+#omodes{position:absolute;z-index:1000;right:58px;bottom:14px;width:184px;padding:8px 10px}
+#omodes[hidden]{display:none}#omodes .row button{padding:6px 4px}#omodes .chk{margin-top:4px;font-size:12px;min-height:28px}
 #map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.erase{cursor:not-allowed}
 .panel{position:absolute;z-index:1000;background:var(--hous);border:1px solid #3a4433;border-radius:10px;box-shadow:0 6px 24px #0007;padding:10px}
 h1{font:700 26px/1.05 'Saira Condensed',sans-serif;margin:0 0 2px;letter-spacing:.02em}
@@ -246,6 +253,8 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <div class="lbl" style="margin-top:0">Map</div>
   <div class="grid" id="baseBtns" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
   <button id="darkTog" aria-pressed="true" title="Dark map (D)">Dark map: on</button>
+  <button id="roadsTog" aria-pressed="false" title="Show the major roads that road orders use">Major roads: off</button>
+  <div id="roadLegend" hidden></div>
   <div class="lbl">Jump to</div>
   <select id="jump"></select>
   <div class="lbl">Scenario</div>
@@ -271,6 +280,11 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 </div>
 
 <div id="hint"></div>
+<div class="panel" id="omodes" hidden aria-label="Order options">
+  <div class="lbl" style="margin:0 0 6px">Order mode</div>
+  <div class="row"><button data-omode="draw" title="Drag from a unit to draw its path">Draw</button><button data-omode="roads" title="Left-click a unit, right-click a target: it follows major roads">Roads</button></div>
+  <label class="chk" id="avoidMwRow" hidden title="Motorways did not exist in Normandy in 1944"><input type="checkbox" id="avoidMw"> Avoid motorways</label>
+</div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <pattern id="gzL" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
     <rect width="8" height="8" fill="#5f5f5f" fill-opacity=".2"/><path d="M0 0V8" stroke="#3f3f3f" stroke-opacity=".55" stroke-width="2"/></pattern>
@@ -366,7 +380,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,avoidMw,roadsOn,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
 const commit=()=>{past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -770,7 +784,7 @@ function placeUnit(at){
 }
 
 let hintTimer;
-function flash(msg){$('hint').textContent=msg;clearTimeout(hintTimer);hintTimer=setTimeout(()=>$('hint').textContent=TOOLS.find(x=>x.id===tool).hint,2200)}
+function flash(msg){$('hint').textContent=msg;clearTimeout(hintTimer);hintTimer=setTimeout(()=>$('hint').textContent=toolHint(),2200)}
 
 const el=map.getContainer();
 el.addEventListener('contextmenu',e=>e.preventDefault());
@@ -830,7 +844,7 @@ el.addEventListener('pointermove',e=>{
   if(!udrag||!udrag.moved)return;
   const u=udrag.u,p=map.mouseEventToLayerPoint(e),hit=frontNear(p,u.side,30);
   secPreview.clearLayers();udrag.target=null;
-  if(!hit){$('hint').textContent=TOOLS.find(x=>x.id===tool).hint;return}
+  if(!hit){$('hint').textContent=toolHint();return}
   const sec=sectorFor(u,hit.f,hit.pr.s);
   if(!sec){$('hint').textContent=`That stretch of ${frontName(hit.f)} is already held.`;return}
   udrag.target=sec;
@@ -1158,6 +1172,143 @@ document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.
 map.on('zoomstart',()=>{if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
 el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null});
 
+/* ---------- major roads: network, overlay and road-following orders ---------- */
+// Data: scenarios/roads_normandy.js, built from Overture Maps (OpenStreetMap, ODbL). Only motorway, trunk, primary and secondary roads.
+const RCLS=[ // cost multiplier: bigger roads are preferred
+  {n:'Motorway',c:'#4fa3ff',w:3.6,k:1},
+  {n:'Highway',c:'#ff7a3d',w:3.2,k:1},
+  {n:'Rural highway',c:'#ffd23f',w:2.6,k:1.15},
+  {n:'Main road',c:'#b8e07a',w:1.8,k:1.35}];
+const OFF_K=3,KX=111320*Math.cos(49.2*Math.PI/180),KY=110574,CELL=2000;
+let RD=null,rdLoad=null,omode='draw',avoidMw=false,roadsOn=false,roadsLayer=null,roadUnit=null;
+const mxy=p=>[p[1]*KX,p[0]*KY],mll=(x,y)=>[+(y/KY).toFixed(5),+(x/KX).toFixed(5)];
+function loadRoads(){
+  if(RD)return Promise.resolve(RD);
+  return rdLoad||(rdLoad=new Promise((ok,no)=>{
+    const s=document.createElement('script');s.src='scenarios/roads_normandy.js';
+    s.onload=()=>{try{RD=buildRoads(ROAD_DATA.normandy);ok(RD)}catch(e){no(e)}};
+    s.onerror=()=>{rdLoad=null;no(new Error('road data did not load'))};document.head.appendChild(s)}));
+}
+function buildRoads(d){
+  const n=d.nodes.length,X=new Float64Array(n),Y=new Float64Array(n),adj=Array.from({length:n},()=>[]),grid=new Map(),E=[];
+  d.nodes.forEach((p,i)=>{X[i]=p[0]/1e5*KX;Y[i]=p[1]/1e5*KY});
+  d.edges.forEach(([a,b,c,,fl],ei)=>{
+    const g=[X[a],Y[a]];let lx=d.nodes[a][0],ly=d.nodes[a][1];
+    for(let i=0;i<fl.length;i+=2){lx+=fl[i];ly+=fl[i+1];g.push(lx/1e5*KX,ly/1e5*KY)}
+    g.push(X[b],Y[b]);
+    const cum=[0];for(let i=2;i<g.length;i+=2)cum.push(cum[cum.length-1]+Math.hypot(g[i]-g[i-2],g[i+1]-g[i-1]));
+    E.push({a,b,c,g,cum,len:cum[cum.length-1]});adj[a].push(ei);adj[b].push(ei);
+    const seen=new Set();
+    for(let i=2;i<g.length;i+=2){
+      const x0=Math.floor(Math.min(g[i-2],g[i])/CELL),x1=Math.floor(Math.max(g[i-2],g[i])/CELL),y0=Math.floor(Math.min(g[i-1],g[i+1])/CELL),y1=Math.floor(Math.max(g[i-1],g[i+1])/CELL);
+      for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){const k=x+','+y;if(seen.has(k))continue;seen.add(k);let l=grid.get(k);if(!l)grid.set(k,l=[]);l.push(ei)}}
+  });
+  return {X,Y,adj,grid,E};
+}
+// closest points on roads near (x,y): one per road stretch, nearest first
+function nearRoads(x,y,R){
+  const {grid,E}=RD,out=[],seen=new Set(),r=Math.ceil(R/CELL),cx=Math.floor(x/CELL),cy=Math.floor(y/CELL);
+  for(let i=cx-r;i<=cx+r;i++)for(let j=cy-r;j<=cy+r;j++)for(const ei of grid.get(i+','+j)||[]){
+    if(seen.has(ei))continue;seen.add(ei);
+    const e=E[ei];if(avoidMw&&e.c===0)continue;const g=e.g;let best=null;
+    for(let k=2;k<g.length;k+=2){
+      const ax=g[k-2],ay=g[k-1],dx=g[k]-ax,dy=g[k+1]-ay,l2=dx*dx+dy*dy,t=l2?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/l2)):0,
+        px=ax+dx*t,py=ay+dy*t,d=Math.hypot(x-px,y-py);
+      if(!best||d<best.d)best={e:ei,d,px,py,s:e.cum[k/2-1]+t*Math.sqrt(l2)}}
+    if(best&&best.d<=R)out.push(best)}
+  return out.sort((p,q)=>p.d-q.d).slice(0,6);
+}
+// stretch of road e from distance s0 to s1 (either direction), as flat [x,y,...]
+function subRoad(e,s0,s1){
+  const {g,cum}=e,lo=Math.min(s0,s1),hi=Math.max(s0,s1),at=s=>{let i=1;while(i<cum.length-1&&cum[i]<s)i++;const t=(s-cum[i-1])/((cum[i]-cum[i-1])||1);return[g[2*i-2]+(g[2*i]-g[2*i-2])*t,g[2*i-1]+(g[2*i+1]-g[2*i-1])*t]};
+  const o=[...at(lo)];for(let i=0;i<cum.length;i++)if(cum[i]>lo&&cum[i]<hi)o.push(g[2*i],g[2*i+1]);o.push(...at(hi));
+  if(s0>s1){const r=[];for(let i=o.length-2;i>=0;i-=2)r.push(o[i],o[i+1]);return r}
+  return o;
+}
+function findRoute(from,to){
+  const {X,Y,adj,E}=RD,[sx,sy]=mxy(from),[tx,ty]=mxy(to),direct=Math.hypot(tx-sx,ty-sy);
+  let S=nearRoads(sx,sy,5000),T=nearRoads(tx,ty,5000);
+  if(!S.length)S=nearRoads(sx,sy,15000);if(!T.length)T=nearRoads(tx,ty,15000);
+  if(!S.length||!T.length)return null;
+  let best={cost:direct*OFF_K,path:[sx,sy,tx,ty],road:0};
+  // both ends on the same stretch of road
+  for(const s of S)for(const t of T)if(s.e===t.e){const e=E[s.e],c=(s.d+t.d)*OFF_K+Math.abs(s.s-t.s)*RCLS[e.c].k;
+    if(c<best.cost)best={cost:c,path:[sx,sy,...subRoad(e,s.s,t.s),tx,ty],road:Math.abs(s.s-t.s)}}
+  const n=X.length,g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),seed=new Array(n),goal=new Map(),heap=[];
+  const hpush=(f,v)=>{heap.push([f,v]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
+  const hpop=()=>{const top=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top};
+  const h=v=>Math.hypot(X[v]-tx,Y[v]-ty);
+  for(const s of S){const e=E[s.e],k=RCLS[e.c].k;
+    for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=s.d*OFF_K+dist*k;if(c<g[v]){g[v]=c;seed[v]={s,end:v===e.a?0:e.len,road:dist};hpush(c+h(v),v)}}}
+  for(const t of T){const e=E[t.e],k=RCLS[e.c].k;
+    for(const[v,dist]of[[e.a,t.s],[e.b,e.len-t.s]]){const c=t.d*OFF_K+dist*k,o=goal.get(v);if(!o||c<o.c)goal.set(v,{c,t,from:v===e.a?0:e.len,road:dist})}}
+  const done=new Uint8Array(n);let end=-1,endCost=best.cost;
+  while(heap.length){
+    const[f,v]=hpop();if(done[v])continue;done[v]=1;if(f>=endCost)break;
+    const gl=goal.get(v);if(gl&&g[v]+gl.c<endCost){endCost=g[v]+gl.c;end=v}
+    for(const ei of adj[v]){const e=E[ei];if(avoidMw&&e.c===0)continue;const w=e.a===v?e.b:e.a,c=g[v]+e.len*RCLS[e.c].k;
+      if(c<g[w]){g[w]=c;via[w]=ei;seed[w]=null;hpush(c+h(w),w)}}
+  }
+  if(end<0)return best.path.length?best:null;
+  // walk back: node chain from a seed node to end
+  const chain=[];let v=end,road=goal.get(end).road;
+  while(!seed[v]){const e=E[via[v]];chain.push([via[v],v]);road+=e.len;v=e.a===v?e.b:e.a}
+  const sd=seed[v],path=[sx,sy,...subRoad(E[sd.s.e],sd.s.s,sd.end)];road+=sd.road;
+  for(let i=chain.length-1;i>=0;i--){const[ei,w]=chain[i],e=E[ei];path.push(...(e.b===w?e.g:subRoad(e,e.len,0)))}
+  const gl=goal.get(end);path.push(...subRoad(E[gl.t.e],gl.from,gl.t.s),tx,ty);
+  return {cost:endCost,path,road};
+}
+function simplifyXY(f,tol){
+  const P=[];for(let i=0;i<f.length;i+=2)if(!P.length||Math.hypot(f[i]-P[P.length-1].x,f[i+1]-P[P.length-1].y)>.5)P.push(L.point(f[i],f[i+1]));
+  return L.LineUtil.simplify(P,tol);
+}
+function roadOrder(u,to){
+  loadRoads().then(()=>{
+    const r=findRoute(u.pos,to);
+    if(!r){flash('No major road near there. Road data covers Normandy only for now.');return}
+    const pts=simplifyXY(r.path,15).map(p=>mll(p.x,p.y));if(pts.length<2)return;
+    commit();u.order=[u.pos.slice(),...pts.slice(1)];u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;roadUnit=u;quietUntil=Date.now()+300;renderAll();save();
+    const km=pathKm(u.order);flash(r.road?`Road route: ${km.toFixed(1)} km, ${(r.road/1000).toFixed(1)} km of it on major roads.`:`No useful road: going cross-country, ${km.toFixed(1)} km.`);
+  },()=>flash('Could not load the road data.'));
+}
+// overlay: one canvas line per road class, drawn above the base map and below everything else
+map.createPane('roads').style.zIndex=350;map.getPane('roads').style.pointerEvents='none';
+const roadRenderer=L.canvas({pane:'roads',padding:.3});
+function drawRoads(){
+  if(roadsLayer){roadsLayer.remove();roadsLayer=null}
+  if(!roadsOn||!RD)return;
+  const by=RCLS.map(()=>[]);
+  for(const e of RD.E){const l=[];for(let i=0;i<e.g.length;i+=2)l.push(mll(e.g[i],e.g[i+1]));by[e.c].push(l)}
+  roadsLayer=L.layerGroup(by.map((ls,c)=>L.polyline(ls,{renderer:roadRenderer,pane:'roads',color:RCLS[c].c,weight:RCLS[c].w,opacity:.9,interactive:false,smoothFactor:1.2})).reverse()).addTo(map);
+}
+function setRoadsOn(on){
+  roadsOn=on;$('roadsTog').textContent='Major roads: '+(on?'on':'off');$('roadsTog').setAttribute('aria-pressed',on);$('roadsTog').classList.toggle('on',on);
+  $('roadLegend').hidden=!on;
+  if(on)loadRoads().then(drawRoads,()=>flash('Could not load the road data.'));else drawRoads();
+}
+$('roadLegend').innerHTML=RCLS.map(c=>`<span><i style="background:${c.c};height:${Math.max(2,c.w)}px"></i>${c.n}</span>`).join('')+'<small>Normandy only · modern roads · Overture Maps / © OpenStreetMap</small>';
+$('roadsTog').onclick=()=>{setRoadsOn(!roadsOn);save()};
+function setOmode(m){
+  omode=m;roadUnit=null;
+  document.querySelectorAll('[data-omode]').forEach(b=>b.classList.toggle('on',b.dataset.omode===m));
+  $('avoidMwRow').hidden=m!=='roads';
+  if(tool==='order'){m==='roads'?map.dragging.enable():map.dragging.disable();el.classList.toggle('draw',m!=='roads');$('hint').textContent=toolHint()}
+  if(m==='roads')loadRoads().catch(()=>flash('Could not load the road data.'));
+}
+document.querySelectorAll('[data-omode]').forEach(b=>b.onclick=()=>{setOmode(b.dataset.omode);save()});
+$('avoidMw').onchange=e=>{avoidMw=e.target.checked;save()};
+// Roads mode: left-click picks the unit, right-click sends it; runs before the drawing handlers
+el.addEventListener('pointerdown',e=>{
+  if(tool!=='order'||omode!=='roads'||(e.button!==0&&e.button!==2)||space||e.target.closest('.leaflet-control'))return;
+  const u=unitAt(e);
+  if(e.button===0){if(!u)return;e.stopImmediatePropagation();roadUnit=u;selId=u.id;renderAll();flash(`${uName(u)} selected. Right-click where it should go.`);return}
+  e.preventDefault();e.stopImmediatePropagation();
+  if(!roadUnit||!units.includes(roadUnit)){if(u){roadUnit=u;selId=u.id;renderAll();flash(`${uName(u)} selected. Right-click where it should go.`)}else flash('Left-click a unit first.');return}
+  if(u===roadUnit){if(u.order){commit();u.order=null;renderAll();save();flash('Order cancelled.')}return}
+  const q=map.mouseEventToLatLng(e);roadOrder(roadUnit,[+q.lat.toFixed(5),+q.lng.toFixed(5)]);
+},true);
+const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':TOOLS.find(x=>x.id===tool).hint;
+
 /* ---------- UI ---------- */
 $('toolBtns').innerHTML=TOOLS.map(t=>`<button data-tool="${t.id}" title="${t.name} (${t.key})">${ico(t.icon)}${t.name}<kbd>${t.key}</kbd></button>`).join('');
 $('baseBtns').innerHTML=Object.entries(BASES).map(([k,[n]])=>`<button data-base="${k}" style="justify-content:center;padding:6px 4px">${n}</button>`).join('');
@@ -1174,7 +1325,8 @@ function setTool(t){
   $('unitOpts').classList.toggle('show',t==='unit');
   el.classList.toggle('measure',t==='measure');t==='measure'?map.doubleClickZoom.disable():map.doubleClickZoom.enable();
   if(t!=='measure')clearMeasure();
-  $('hint').textContent=TOOLS.find(x=>x.id===t).hint;
+  $('hint').textContent=toolHint();
+  $('omodes').hidden=t!=='order';roadUnit=null;if(t==='order'&&omode==='roads'){map.dragging.enable();el.classList.remove('draw')}
   if(t!=='pan'&&selId){selId=null;renderAll()}
 }
 function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));save()}
@@ -1701,11 +1853,11 @@ let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
+    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';avoidMw=s.avoidMw===true;roadsOn=s.roadsOn===true;size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;
     resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true}
-$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setTool('pan');
+$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);$('avoidMw').checked=avoidMw;setOmode(omode);setRoadsOn(roadsOn);setTool('pan');
 if(fresh)loadScenario(SCENARIOS[0],true); // first visit (or a save from before territory): start on the default scenario
 else{resetGround();renderAll()}
 }
