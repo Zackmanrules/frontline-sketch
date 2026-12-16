@@ -118,7 +118,9 @@ dialog::backdrop{background:#0008}
 textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background:#11140f;color:var(--ink);border:1px solid #3a4433;border-radius:8px;padding:8px}
 .leaflet-control-attribution{font-size:11px}
 .unit-icon{background:none;border:0}
-#map.measure,#map.measure.leaflet-grab{cursor:crosshair}#map.measure.leaflet-dragging{cursor:grabbing}
+#map.measure,#map.measure.leaflet-grab{cursor:crosshair}
+.mlbl.ht{margin:-13px 0 0 14px;font:600 13px/1.25 Inter,sans-serif;color:#f6f2e2;background:rgba(14,16,13,.9);border:1px solid #7fd3c4;padding:4px 8px;border-radius:6px;white-space:nowrap;width:max-content}.mlbl.ht small{display:inline;color:#a9b09c;font-weight:400}
+.mlbl.pin i{display:block;margin:-6.5px 0 0 -6.5px;width:9px;height:9px;border-radius:50%;background:#7fd3c4;border:2px solid #0e100d}#map.measure.leaflet-dragging{cursor:grabbing}
 .mlbl{background:none;border:0;pointer-events:none}
 .mlbl>*{display:block}
 .mlbl.mid{transform:translate(9px,-50%);font:600 12px/1 Inter,sans-serif;color:#f6f2e2;background:rgba(14,16,13,.84);padding:3px 6px;border-radius:4px;white-space:nowrap;width:max-content}
@@ -316,6 +318,7 @@ const TOOLS=[
   {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
   {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
   {id:'measure',name:'Measure',key:'M',icon:'<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',hint:'Click to measure a path, point by point (drag to pan). Double-click or Enter finishes; Backspace removes the last point; Esc clears.'},
+  {id:'height',name:'Height',key:'H',icon:'<path d="M2 20l7-12 4 6 3-4 6 10z"/>',hint:'Hover to read the ground height under the mouse. Click to pin a reading (drag to pan); Backspace removes the last pin, Esc clears them.'},
   {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
 ];
 /* road-march speed off the line, km/h. Infantry walks ~5 mph; the others are placeholders for now */
@@ -746,6 +749,40 @@ map.on('click',e=>{
   if(tool==='pan'&&selId){selId=null;renderAll()}
 });
 map.on('zoomend',renderAll);
+/* ---------- ground height: AWS Terrain Tiles (Terrarium PNGs; EU-DEM over Europe, about 30 m), read in the browser ---------- */
+const ELEV_ATTR='Heights: AWS Terrain Tiles (EU-DEM, SRTM)',ELEV_URL='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/',elevCache=new Map();
+function elevTile(z,x,y){
+  const k=z+'/'+x+'/'+y;let t=elevCache.get(k);
+  if(t){elevCache.delete(k);elevCache.set(k,t);return t}
+  t=new Promise((ok,no)=>{const im=new Image();im.crossOrigin='anonymous';
+    im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);ok(g.getImageData(0,0,256,256).data)};
+    im.onerror=()=>{elevCache.delete(k);no(new Error('no elevation tile'))};im.src=ELEV_URL+k+'.png'});
+  elevCache.set(k,t);if(elevCache.size>60)elevCache.delete(elevCache.keys().next().value);
+  return t;
+}
+// metres above sea level at a point, bilinear between the tile's pixels
+async function heightAt(q){
+  const z=Math.min(13,Math.max(7,Math.round(map.getZoom())+2)),n=2**z,lat=q.lat*Math.PI/180;
+  const fx=(q.lng+180)/360*n*256-.5,fy=(1-Math.log(Math.tan(lat)+1/Math.cos(lat))/Math.PI)/2*n*256-.5;
+  const px=Math.floor(fx),py=Math.floor(fy),tx=fx-px,ty=fy-py,need=new Map();
+  const pix=[[px,py],[px+1,py],[px,py+1],[px+1,py+1]];
+  for(const[x,y]of pix){const k=Math.floor(x/256)+','+Math.floor(y/256);if(!need.has(k))need.set(k,elevTile(z,((Math.floor(x/256)%n)+n)%n,Math.floor(y/256)))}
+  const v=[];for(const[x,y]of pix){const d=await need.get(Math.floor(x/256)+','+Math.floor(y/256)),i=((y&255)*256+(x&255))*4;v.push(d[i]*256+d[i+1]+d[i+2]/256-32768)}
+  return (v[0]*(1-tx)+v[1]*tx)*(1-ty)+(v[2]*(1-tx)+v[3]*tx)*ty;
+}
+const fmtHeight=h=>h<.5?'sea level<small> · 0 m</small>':`${Math.round(h)} m<small> · ${Math.round(h*3.28084)} ft</small>`;
+const hLayer=L.layerGroup().addTo(map);let hHover=null,hSeq=0,hPins=[];
+const hLabel=(q,html,cls)=>L.marker(q,{icon:L.divIcon({className:'mlbl '+cls,html,iconSize:null}),interactive:false,keyboard:false,zIndexOffset:3000}).addTo(hLayer);
+function drawHeights(){hLayer.clearLayers();for(const p of hPins){hLabel(p.q,'<i></i>','pin');hLabel(p.q,fmtHeight(p.h),'ht')}if(hHover)hLabel(hHover.q,hHover.h==null?'…':fmtHeight(hHover.h),'ht')}
+function readHeight(q,pin){
+  const s=++hSeq;if(!pin){hHover={q,h:hHover&&hHover.h};drawHeights()}
+  heightAt(q).then(h=>{if(pin){hPins.push({q,h});drawHeights();return}if(s===hSeq&&tool==='height'){hHover={q,h};drawHeights()}},
+    ()=>{if(s===hSeq||pin)flash('Could not read the ground height here (no connection to the elevation data?).')});
+}
+function clearHeights(){hPins=[];hHover=null;hSeq++;drawHeights()}
+map.on('mousemove',e=>{if(tool==='height'&&!stroke)readHeight(e.latlng,false)});
+map.on('mouseout',()=>{if(hHover){hHover=null;hSeq++;drawHeights()}});
+map.on('click',e=>{if(tool==='height')readHeight(e.latlng,true)});
 /* ---------- measuring tool ---------- */
 const mLayer=L.layerGroup().addTo(map);let mPts=[],mDone=false,mHover=null;
 const fmtDist=m=>m<1000?`${Math.round(m)} m`:`${(m/1000).toFixed(m<10000?2:1)} km`;
@@ -1320,7 +1357,8 @@ function setTool(t){
   drawing?map.dragging.disable():map.dragging.enable();
   el.classList.toggle('draw',drawing||t==='unit');el.classList.toggle('unitmode',t==='unit');el.classList.remove('bend');el.classList.toggle('erase',t==='erase');
   $('unitOpts').classList.toggle('show',t==='unit');
-  el.classList.toggle('measure',t==='measure');t==='measure'?map.doubleClickZoom.disable():map.doubleClickZoom.enable();
+  el.classList.toggle('measure',t==='measure'||t==='height');if(t!=='height')clearHeights();
+  t==='height'?map.attributionControl.addAttribution(ELEV_ATTR):map.attributionControl.removeAttribution(ELEV_ATTR);t==='measure'?map.doubleClickZoom.disable():map.doubleClickZoom.enable();
   if(t!=='measure')clearMeasure();
   $('hint').textContent=toolHint();
   $('omodes').hidden=t!=='order';roadUnit=null;if(t==='order'&&omode==='roads'){map.dragging.enable();el.classList.remove('draw')}
@@ -1415,6 +1453,10 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('redo').click();return}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const t=TOOLS.find(x=>x.key.toLowerCase()===k);if(t){setTool(t.id);return}
+  if(tool==='height'&&hPins.length){
+    if(k==='escape'){clearHeights();return}
+    if(k==='backspace'||k==='delete'){e.preventDefault();hPins.pop();drawHeights();return}
+  }
   if(tool==='measure'&&mPts.length){
     if(k==='enter'){finishMeasure();return}
     if(k==='escape'){clearMeasure();return}
