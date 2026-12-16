@@ -126,24 +126,37 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .grid3 button,.grid4 button{justify-content:center;padding:6px 4px}
-#unitPanel{display:none;left:50%;transform:translateX(-50%);bottom:52px;width:min(760px,calc(100vw - 580px));max-height:min(46vh,440px);overflow-y:auto;padding:14px 16px}
-.upcols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;border-top:1px solid #3a4433;padding-top:10px}
-.upcol>.up-sec:first-child,.upcol>#upBody>.up-sec:first-child{border-top:0;margin-top:0;padding-top:0}
-#unitPanel .note{font-size:14px;line-height:1.45}
-#unitPanel .lbl{font-size:12.5px}
-.up-acts{display:flex;flex-wrap:wrap;gap:6px}.up-acts button{flex:1 1 auto;min-height:36px}
+#unitPanel{display:none;z-index:1002;left:50%;transform:translateX(-50%);bottom:52px;width:min(1000px,calc(100vw - 560px));padding:10px 14px 12px}
+#unitPanel .note{font-size:13.5px;line-height:1.4;margin:0}
+#unitPanel .lbl{font-size:12px;margin-top:0}
+.up-acts{display:flex;gap:6px}.up-acts button{min-height:34px;padding:2px 12px}
+#upBody{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px 18px;max-height:132px;overflow-y:auto;border-top:1px solid #3a4433;padding-top:8px;margin-top:10px}
+#upBody>.up-sec{border-top:0;margin-top:0;padding-top:0}
+/* unit stats: one row of value tiles */
+.stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.stat{position:relative;background:#ffffff0a;border:1px solid #3a4433;border-radius:8px;padding:6px 10px 7px}
+.stat>span{display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat>b{display:block;font:700 20px/1.2 Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.stat>b small{font-size:13px;font-weight:500;color:var(--dim);margin-left:2px}
+.stat.hov{cursor:help;border-color:#5a6650}.stat.hov:hover,.stat.hov:focus-within{border-color:var(--sand)}
+.stat.hov>span::after{content:' \24D8';color:var(--sand)}
+/* hover panel: opens above its stat, bigger than the value */
+.hovp{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);z-index:5;width:300px;background:#20261c;border:1px solid var(--sand);border-radius:10px;box-shadow:0 8px 28px #000a;padding:12px 14px}
+.stat.hov:hover .hovp,.stat.hov:focus-within .hovp{display:block}
+.stats>.stat:nth-last-child(-n+2) .hovp{left:auto;right:0;transform:none} /* tiles at the right edge open leftward */
+.hovp h3{margin:0 0 8px;font:700 17px/1.1 'Saira Condensed',sans-serif;color:var(--ink)}
+.hovp div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 0;border-top:1px solid #3a4433;font-size:14px;color:var(--dim)}
+.hovp div b{font:600 16px Inter,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hovp div b small{font-size:12px;font-weight:500;color:var(--dim);margin-left:3px}
+.hovp div.ph b{color:var(--dim);font-weight:500}
+.hovp p{margin:8px 0 0;font-size:12px;color:var(--dim);line-height:1.35}
 #unitPanel.show{display:block}
-.uph{display:grid;grid-template-columns:56px minmax(0,1fr) 36px;gap:12px;align-items:center;margin-bottom:10px}
-.uph svg{width:56px;height:auto;display:block}
-.uph h2{font:700 26px/1.05 'Saira Condensed',sans-serif;margin:0}
+.uph{display:grid;grid-template-columns:48px minmax(0,1fr) auto 36px;gap:12px;align-items:center;margin-bottom:8px}
+.uph svg{width:48px;height:auto;display:block}
+.uph h2{font:700 24px/1.05 'Saira Condensed',sans-serif;margin:0}
 .uph p{margin:3px 0 0;font-size:14px;color:var(--dim)}
 #upClose{min-height:36px;width:36px;padding:0;justify-content:center;font-size:20px;line-height:1}
 .up-sec{border-top:1px solid #3a4433;padding-top:8px;margin-top:8px}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;margin-top:6px}
-.stats label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--dim)}
-.stats .in{display:flex;align-items:center;gap:4px}
-.stats input{width:100%;min-width:0;font:inherit;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;padding:5px 8px;background:transparent;color:var(--ink);border:1px solid #4a5442;border-radius:4px}
-.stats small{color:var(--dim);font-size:14px}
 .up-sec .lbl{margin:0 0 6px}
 .subu{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:6px;padding:2px 0}
 .subu svg{width:28px;height:auto;display:block}
@@ -155,7 +168,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .attach button{min-height:40px;justify-content:center}
 .note{font-size:13px;color:var(--dim);margin:0}
 .note .go-unit{all:unset;cursor:pointer;color:var(--sand);font-weight:600}.note .go-unit:hover{text-decoration:underline}
-@media(max-width:700px){#orders{display:none}#unitPanel{left:12px;right:12px;transform:none;width:auto;bottom:12px}.upcols{grid-template-columns:1fr}#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
+@media(max-width:700px){#orders{display:none}#unitPanel{left:12px;right:12px;transform:none;width:auto;bottom:12px}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}#right{top:auto;bottom:12px;left:12px;width:auto}#roster{max-height:30vh}#view{display:none}#tools{width:auto;right:12px}#tools .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#view{top:auto;bottom:70px}#hint{display:none}.sub{display:none}#tally{display:none}button kbd{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -213,18 +226,11 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <div id="olist"></div>
 </div>
 <div class="panel" id="unitPanel" aria-label="Unit information">
-  <header class="uph"><div id="upSym"></div><div><h2 id="upName"></h2><p id="upMeta"></p></div><button id="upClose" aria-label="Close unit panel" title="Close (Esc)">×</button></header>
-  <div class="upcols">
-    <div class="upcol" id="upStats"></div>
-    <div class="upcol">
-      <div id="upBody"></div>
-      <div class="up-sec up-acts">
-        <button id="upOrder" title="Cancel this unit's order (or right-click the unit)">Cancel order</button>
-        <button id="upSwap" title="Give to the other side (X)">Swap side</button>
-        <button id="upDel">Delete unit</button>
-      </div>
-    </div>
-  </div>
+  <header class="uph"><div id="upSym"></div><div><h2 id="upName"></h2><p id="upMeta"></p></div>
+    <div class="up-acts"><button id="upOrder" title="Cancel this unit's order (or right-click the unit)">Cancel order</button><button id="upDel">Delete unit</button></div>
+    <button id="upClose" aria-label="Close unit panel" title="Close (Esc)">×</button></header>
+  <div id="upStats"></div>
+  <div id="upBody"></div>
 </div>
 <div id="right">
 <div class="panel" id="view">
@@ -291,6 +297,10 @@ const TOOLS=[
 ];
 /* road-march speed off the line, km/h. Infantry walks ~5 mph; the others are placeholders for now */
 const SPEED={inf:8,mech:16,arm:16};
+// off friendly ground (no-man's land or enemy territory) units slow down: armour and mechanised to 0.9x, infantry to 0.75x
+const ENEMY_F={inf:.75,mech:.9,arm:.9};
+const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
+const speedNow=u=>SPEED[u.kind]*(friendlyAt(u)?1:ENEMY_F[u.kind]);
 const KINDS={inf:'Infantry',arm:'Armor',mech:'Mech'},KIND_ADJ={inf:'infantry',arm:'armored',mech:'mechanized'};
 const SIZES={X:'brigade',XX:'division',XXX:'corps'},RANK={X:1,XX:2,XXX:3};
 const KIND_NAME={inf:'Infantry',arm:'Armored',mech:'Mechanized'},KIND_SHORT={inf:'Inf',arm:'Arm',mech:'Mech'};
@@ -584,23 +594,29 @@ function frontPanel(f,who){
       :`<p class="note">No units hold this front yet. Drag a ${sideName(f.side)} unit onto the line to give it a sector.</p>`)+'</div>';
 }
 const goUnit=u=>`<button class="go-unit" data-goto="${esc(u.id)}">${esc(uName(u))}</button>`;
-/* unit stats: shown and edited in the unit panel; not used by the simulation yet */
-const STATS=[{k:'manpower',l:'Manpower',max:1e7},{k:'strength',l:'Unit strength',unit:'%',max:100},{k:'width',l:'Frontline width',max:1e4},
-  {k:'breakthrough',l:'Breakthrough',max:1e4},{k:'defense',l:'Defense',max:1e4},{k:'speed',l:'Speed',max:1e4}];
+/* unit stats, shown in the unit panel (fixed for now). Speed is the real march speed; hover it for the breakdown. */
+const STATS=[{k:'manpower',l:'Manpower'},{k:'strength',l:'Unit strength',unit:'%'},{k:'width',l:'Frontline width'},
+  {k:'breakthrough',l:'Breakthrough'},{k:'defense',l:'Defense'},{k:'speed',l:'Speed',max:1e4}];
+STATS.forEach(x=>x.max=x.unit==='%'?100:1e7);
 const stat=(u,k)=>(u.stats&&+u.stats[k])||0;
-function statsPanel(u){
-  const box=$('upStats');
-  if(box.dataset.u===u.id&&box.contains(document.activeElement))return; // don't rebuild under the cursor while typing
-  box.dataset.u=u.id;
-  box.innerHTML='<div class="lbl">Stats</div><div class="stats">'+STATS.map(x=>`<label>${x.l}<span class="in"><input type="number" min="0" max="${x.max}" step="1" inputmode="numeric" data-stat="${x.k}" value="${stat(u,x.k)}">${x.unit?`<small>${x.unit}</small>`:''}</span></label>`).join('')+'</div>';
+const kmh=v=>`${v%1?v.toFixed(1):v}<small>km/h</small>`;
+function speedHover(u){
+  const f=SPEED[u.kind],e=f*ENEMY_F[u.kind],here=friendlyAt(u);
+  return `<div class="hovp" role="tooltip"><h3>Speed</h3>`+
+    `<div><span>Friendly territory${here?' · here':''}</span><b>${kmh(f)}</b></div>`+
+    `<div><span>Enemy territory${here?'':' · here'}</span><b>${kmh(e)}<small>×${ENEMY_F[u.kind]}</small></b></div>`+
+    `<div class="ph"><span>Water crossing</span><b>—<small>km/h</small></b></div>`+
+    `<div class="ph"><span>Road speed bonus</span><b>—<small>%</small></b></div>`+
+    `<p>Enemy territory covers no-man\u2019s land too. Water crossings and roads don\u2019t affect movement yet.</p></div>`;
 }
-$('upStats').addEventListener('change',e=>{
-  const k=e.target.dataset.stat,u=byId(selId);if(!k||!u)return;
-  const x=STATS.find(x=>x.k===k),v=Math.max(0,Math.min(x.max,Math.round(+e.target.value||0)));
-  e.target.value=v;if(stat(u,k)===v)return;
-  commit();u.stats={...(u.stats||{}),[k]:v};save();
-});
-$('upStats').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.blur();e.stopPropagation()}); // typing digits shouldn't trigger tool shortcuts
+function statsPanel(u){
+  const box=$('upStats'),key=u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+STATS.map(x=>stat(u,x.k)).join(',');
+  if(box.dataset.k===key)return; // unchanged: keep the DOM (and any open hover) as it is
+  box.dataset.k=key;
+  box.innerHTML='<div class="stats">'+STATS.map(x=>x.k==='speed'
+    ?`<div class="stat hov" tabindex="0" aria-label="Speed breakdown"><span>Speed</span><b>${kmh(speedNow(u))}</b>${speedHover(u)}</div>`
+    :`<div class="stat"><span>${x.l}</span><b>${stat(u,x.k).toLocaleString()}${x.unit?`<small>${x.unit}</small>`:''}</b></div>`).join('')+'</div>';
+}
 function unitPanel(u){
   statsPanel(u);
   $('upSym').innerHTML=unitSVG(u.kind,u.size,u.side);
@@ -1151,11 +1167,11 @@ $('undo').onclick=()=>{if(past.length){future.push(snap());restore(past.pop())}}
 $('redo').onclick=()=>{if(future.length){past.push(snap());restore(future.pop())}};
 $('clear').onclick=()=>loadScenario(SCENARIOS[0]); // Clear starts over from the default scenario
 $('flip').onclick=()=>edit(f=>f.flip=!f.flip);
-const swapSel=()=>getSel()?.type==='front'?null:edit(o=>{o.side=o.side==='blue'?'red':'blue';
+const swapSel=()=>getSel()?.type==='front'||getSel()?.kind?null:edit(o=>{o.side=o.side==='blue'?'red':'blue';
   if(!o.type){o.parent=null;for(const c of units)if(c.parent===o.id)c.parent=null;
     o.num=units.filter(x=>x!==o&&x.side===o.side&&x.kind===o.kind&&x.size===o.size).reduce((m,x)=>Math.max(m,x.num),0)+1}});
 const delSel=()=>{if(!selId||getSel()?.type==='front')return;commit();feats=feats.filter(f=>f.id!==selId);removeUnit(selId);selId=null;renderAll();save()};
-$('swap').onclick=swapSel;$('upSwap').onclick=swapSel;
+$('swap').onclick=swapSel;
 $('del').onclick=delSel;$('upDel').onclick=delSel;
 $('upOrder').onclick=()=>edit(u=>u.order=null);
 $('upClose').onclick=()=>{selId=null;renderAll()};
@@ -1232,7 +1248,7 @@ function showClock(){
   $('exec').textContent=n?`Execute orders (${n})`:'Execute orders';
 }
 const kmLeft=u=>u.order?pathKm([u.pos,...u.order.slice(1)]):0;
-function eta(u){const h=kmLeft(u)/SPEED[u.kind];return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
+function eta(u){const h=kmLeft(u)/speedNow(u);return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
 function setRunning(on){running=on;last=0;showClock();if(on)requestAnimationFrame(tick)}
 /* walk a unit d metres along its order; returns true when it arrives */
 function advance(u,d){
@@ -1254,7 +1270,7 @@ function tick(now){
   for(const u of units){
     if(!u.exec||!u.order||(udrag&&udrag.u===u))continue;
     const prev=u.pos;
-    if(advance(u,SPEED[u.kind]*1000*dh))done.push(u);
+    if(advance(u,speedNow(u)*1000*dh))done.push(u);
     if(push(u,prev))pushed.add(other(u.side));
     moveUnit(u);
   }
