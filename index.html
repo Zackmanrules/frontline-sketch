@@ -153,11 +153,12 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 @media(min-width:1700px){.stats{grid-template-columns:repeat(9,minmax(0,1fr))}}
 .stat{position:relative;background:#ffffff0a;border:1px solid #3a4433;border-radius:8px;padding:5px 8px 6px}
-.brow{display:grid;grid-template-columns:1fr auto;gap:0 8px;font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid #2e3629}.brow b{color:var(--ink);font-weight:600;grid-row:span 2;align-self:center}.brow span{text-align:right}
+.brow{display:grid;grid-template-columns:1fr auto auto;gap:0 8px;align-items:center;font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid #2e3629}.brow b{color:var(--ink);font-weight:600;grid-row:span 2}.brow span{text-align:right;grid-column:2}.brow .det{grid-column:3;grid-row:1/span 2;min-height:26px;padding:2px 9px;font-size:12px}
+#upBody>.up-sec.wide{grid-column:span 2}
 #clog{flex:0 1 auto!important;min-height:0;display:flex;flex-direction:column;padding:10px 6px 6px}#clog>header{display:flex;align-items:center;gap:6px;padding:0 4px 6px}#clog h2{font:700 19px/1.1 'Saira Condensed',sans-serif;margin:0;flex:1}#clogTog{min-height:32px;padding:2px 10px;font-size:13px}#cloglist{overflow-y:auto;min-height:0;font-size:12.5px;color:var(--dim);padding:0 4px}#clog.closed #cloglist{display:none}#clog.closed>header{padding-bottom:0}
 .stat>span{display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stat>b{display:block;font:700 18px/1.2 Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
-.stat>b small{font-size:13px;font-weight:500;color:var(--dim);margin-left:2px}
+.stat>b small{font-size:13px;font-weight:500;color:var(--dim);margin-left:2px}.stat>b small.pc{display:block;margin:0;font-size:12px;line-height:1.15}
 .stat.hov{cursor:help;border-color:#5a6650}.stat.hov:hover,.stat.hov:focus-within{border-color:var(--sand)}
 .stat.hov>span::after{content:' \24D8';color:var(--sand)}
 /* hover panel: opens above its stat, bigger than the value */
@@ -334,7 +335,9 @@ const SPEED={inf:8,mech:16,arm:16};
 // off friendly ground (no-man's land or enemy territory) units slow down: armour and mechanised to 0.9x, infantry to 0.75x
 const ENEMY_F={inf:.75,mech:.9,arm:.9};
 const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
-const speedNow=u=>SPEED[u.kind]*(friendlyAt(u)?1:ENEMY_F[u.kind]);
+// a unit moves at the pace of its slowest brigade
+const mkind=u=>{const B=u.brigs||[];let k=B.length?B[0].kind:u.kind;for(const b of B)if(SPEED[b.kind]<SPEED[k])k=b.kind;return k};
+const speedNow=u=>{const k=mkind(u);return SPEED[k]*(friendlyAt(u)?1:ENEMY_F[k])};
 const KINDS={inf:'Infantry',arm:'Armor',mech:'Mech'},KIND_ADJ={inf:'infantry',arm:'armored',mech:'mechanized'};
 const SIZES={X:'brigade',XX:'division',XXX:'corps'},RANK={X:1,XX:2,XXX:3};
 const KIND_NAME={inf:'Infantry',arm:'Armored',mech:'Mechanized'},KIND_SHORT={inf:'Inf',arm:'Arm',mech:'Mech'};
@@ -348,9 +351,9 @@ const kids=u=>units.filter(c=>c.parent===u.id);
    a corps is a headquarters with none, commanding divisions and brigades. Values are per brigade at full establishment:
    mp manpower, sup supply, use supply used per combat update, atk attack, def defense, brk breakthrough, w front width (km). */
 const BRIG={
-  inf:{mp:4400,sup:300,use:4,atk:100,def:100,brk:10,w:8},
-  mech:{mp:3800,sup:400,use:6,atk:110,def:100,brk:25,w:8},
-  arm:{mp:3000,sup:500,use:8,atk:120,def:90,brk:40,w:8}};
+  inf:{mp:4400,sup:300,use:4,atk:100,def:100,brk:10,w:6},
+  mech:{mp:3800,sup:400,use:6,atk:110,def:100,brk:25,w:6},
+  arm:{mp:3000,sup:500,use:8,atk:120,def:90,brk:40,w:6}};
 const BRIGS_PER={X:1,XX:3,XXX:0};
 const FRONT_DEF=.15;          // defense bonus for holding a sector of a front
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
@@ -359,7 +362,7 @@ const brigStr=b=>STR_MP*b.mp/BRIG[b.kind].mp+STR_SUP*b.sup/BRIG[b.kind].sup;
 // below 65% strength a brigade covers less front, down to half its width at 30%
 const widthF=st=>st>=.65?1:st<=.3?.5:.5+.5*(st-.3)/.35;
 // the brigades a unit's numbers come from: its own, or for a headquarters everything it commands
-const brigsOf=u=>RANK[u.size]===3&&!(u.brigs||[]).length?kids(u).flatMap(brigsOf):(u.brigs||[]);
+const brigsOf=u=>RANK[u.size]>1&&!(u.brigs||[]).length?kids(u).flatMap(brigsOf):(u.brigs||[]);
 function agg(u){
   const B=brigsOf(u),o={n:B.length,mp:0,mpM:0,sup:0,supM:0,use:0,org:0,str:0,atk:0,def:0,brk:0,w:0,ws:[]};
   if(!B.length)return o;
@@ -543,6 +546,26 @@ function buildUnit(u){
   return g;
 }
 const cmdLayer=L.layerGroup().addTo(map);
+/* ---------- splitting a division into its brigades, and merging them back ---------- */
+const MAX_BRIGS=4;
+function detachBrig(d,bid){
+  const b=(d.brigs||[]).find(x=>x.id===bid);if(!b)return;
+  commit();d.brigs=d.brigs.filter(x=>x!==b);
+  const n=units.filter(u=>u.side===d.side&&u.kind===b.kind&&u.size==='X').reduce((m,u)=>Math.max(m,u.num),0)+1;
+  // set it down beside the division, on the first spot that isn't on top of another unit
+  const c=lp(d.pos),spots=[[52,0],[-52,0],[0,58],[52,58],[-52,58],[0,-58],[104,0],[-104,0]];
+  const free=spots.map(([x,y])=>c.add(L.point(x,y))).find(q=>units.every(o=>lp(o.pos).distanceTo(q)>40))||c.add(L.point(52,0));
+  const nu={id:newId(),side:d.side,kind:b.kind,size:'X',num:n,parent:d.id,pos:toLL(free),order:null,brigs:[{...b,i:1}]};
+  units.push(nu);selId=nu.id;renderAll();save();
+  flash(`${uName(nu)} detached from ${uName(d)}. Drag it back onto the division to merge it.`);
+}
+function mergeInto(bu,d){
+  if((d.brigs||[]).length>=MAX_BRIGS){flash(`${uName(d)} already has ${MAX_BRIGS} brigades.`);return false}
+  const b={...bu.brigs[0]},used=new Set(d.brigs.map(x=>x.i));let i=1;while(used.has(i))i++;b.i=i;
+  d.brigs=[...d.brigs,b].sort((x,y)=>x.i-y.i);
+  removeUnit(bu.id);selId=d.id;
+  flash(`${uName(bu)} merged into ${uName(d)}.`);return true;
+}
 function removeUnit(id){units=units.filter(x=>x.id!==id);for(const c of units)if(c.parent===id)c.parent=null;if(selId===id)selId=null}
 function drawUnit(u){ugroups.get(u.id)?.remove();ugroups.set(u.id,buildUnit(u).addTo(map))}
 /* while a unit is on the move: shift its existing marker and redraw only its arrow (rebuilding the icon every frame flickers) */
@@ -667,8 +690,8 @@ const pct=(a,b)=>b?Math.round(a/b*100):0,num=v=>Math.round(v).toLocaleString();
 const hrow=(l,v,cls)=>`<div${cls?` class="${cls}"`:''}><span>${l}</span><b>${v}</b></div>`;
 const tile=(l,v,hov)=>hov?`<div class="stat hov" tabindex="0" aria-label="${l} breakdown"><span>${l}</span><b>${v}</b><div class="hovp" role="tooltip"><h3>${l}</h3>${hov}</div></div>`:`<div class="stat"><span>${l}</span><b>${v}</b></div>`;
 function speedHover(u){
-  const f=SPEED[u.kind],e=f*ENEMY_F[u.kind],here=friendlyAt(u);
-  return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[u.kind]}</small>`)+
+  const k=mkind(u),f=SPEED[k],e=f*ENEMY_F[k],here=friendlyAt(u);
+  return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
     hrow('Water crossing','—<small>km/h</small>','ph')+hrow('Road speed bonus','—<small>%</small>','ph')+
     `<p>Enemy territory covers no-man\u2019s land too. Water crossings and roads don\u2019t affect movement yet.</p>`;
 }
@@ -680,9 +703,9 @@ function statsPanel(u){
   box.dataset.k=key;
   if(!a.n){box.innerHTML=`<p class="note">Headquarters: no troops of its own, and nothing under its command yet.</p>`;return}
   const per=f=>a.ws.map(([b,wb,st])=>hrow(brigName(u,b),f(b,wb,st))).join('');
-  const P=v=>`<small>${v}%</small>`,str=Math.round(a.str*100);
+  const P=v=>`<small class="pc">${v}%</small>`,str=Math.round(a.str*100);
   const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
-  box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:'')+'<div class="stats">'+[
+  box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+'<div class="stats">'+[
     tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(BRIG[b.kind].mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
     tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(BRIG[b.kind].sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+`<p>Supply isn\u2019t used or resupplied yet: that comes with supply over the roads.</p>`),
     tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),
@@ -707,10 +730,10 @@ function unitPanel(u){
     (sf?`Holds <b style="color:var(--ink)">${sectorKm(u,sf).toFixed(1)} km</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
        :'No sector. Drag it onto a front to assign one.')+'</p></div>';
   if(RANK[u.size]===2){const B=u.brigs||[];
-    h+=`<div class="up-sec"><div class="lbl">Brigades · ${B.length}</div>`+(B.length?B.map(b=>{const t=BRIG[b.kind];
-      return `<div class="brow"><b>${brigName(u,b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span></div>`}).join(''):'<p class="note">None left.</p>')+'</div>'}
+    h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}</div>`+(B.length?B.map(b=>{const t=BRIG[b.kind];
+      return `<div class="brow"><b>${brigName(u,b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
   const p=byId(u.parent);
-  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}</p></div>`;
+  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1?`<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to merge it in.</small>`:''}</p></div>`;
   if(RANK[u.size]>1){
     const ks=kids(u).sort(uSort);
     const elig=units.filter(c=>c.side===u.side&&RANK[c.size]<RANK[u.size]&&c.parent!==u.id).sort(uSort);
@@ -948,8 +971,11 @@ const secPreview=L.layerGroup().addTo(map);
 el.addEventListener('pointermove',e=>{
   // while dragging a unit over one of its side's fronts, preview the sector it would hold
   if(!udrag||!udrag.moved)return;
-  const u=udrag.u,p=map.mouseEventToLayerPoint(e),hit=frontNear(p,u.side,30);
-  secPreview.clearLayers();udrag.target=null;
+  const u=udrag.u,p=map.mouseEventToLayerPoint(e);
+  secPreview.clearLayers();udrag.target=null;udrag.merge=null;
+  if(u.size==='X'){const d=units.find(o=>o!==u&&o.side===u.side&&o.size==='XX'&&lp(o.pos).distanceTo(p)<28);
+    if(d){udrag.merge=d;$('hint').textContent=(d.brigs||[]).length>=MAX_BRIGS?`${uName(d)} is full (${MAX_BRIGS} brigades).`:`Release to merge ${uName(u)} into ${uName(d)}.`;return}}
+  const hit=frontNear(p,u.side,30);
   if(!hit){$('hint').textContent=toolHint();return}
   const sec=sectorFor(u,hit.f,hit.pr.s);
   if(!sec){$('hint').textContent=`That stretch of ${frontName(hit.f)} is already held.`;return}
@@ -976,7 +1002,8 @@ function joinOrder(o,S){
 }
 const endUdrag=()=>{
   if(!udrag)return;
-  const {u,o,moved,target}=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
+  const {u,o,moved,target,merge}=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
+  if(moved&&merge&&mergeInto(u,merge)){quietUntil=Date.now()+300;renderAll();save();return}
   if(moved){
     if(target){
       // assign the sector and park the unit just behind the middle of it
@@ -1488,6 +1515,7 @@ $('unitPanel').addEventListener('click',e=>{if(secClick(e))return;
   const g=e.target.closest('[data-goto]'),d=e.target.closest('[data-detach]');
   if(g){const u=byId(g.dataset.goto);if(u){selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[300,60]})}}
   if(d){const c=byId(d.dataset.detach);if(c){commit();c.parent=null;renderAll();save()}}
+  const db=e.target.closest('[data-detbrig]');if(db){const d=getSel();if(d)detachBrig(d,db.dataset.detbrig);return}
   if(e.target.id==='upAttach'){const c=byId($('upPick').value);if(c){commit();c.parent=selId;renderAll();save()}}
 });
 $('scenario').innerHTML='<option value="">Load a scenario…</option>'+SCENARIOS.map((sc,i)=>`<option value="${i}">${esc(sc.name)}</option>`).join('');
