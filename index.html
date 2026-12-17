@@ -1472,7 +1472,7 @@ function roadOrder(u,to){
   const n=++routing;flash('Finding a road route\u2026');
   findRoute(u.pos,to).then(r=>{
     if(n!==routing)return;
-    if(!r){flash('No major road near there. Road data covers France and its neighbours so far.');return}
+    if(!r){flash('No major road near there. Road data covers western Europe and the lower 48 US states so far.');return}
     const pts=thinPath(r.path);if(pts.length<2)return;
     commit();u.order=[u.pos.slice(),...pts.slice(1)];u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;roadUnit=u;quietUntil=Date.now()+300;renderAll();save();
     const km=pathKm(u.order);flash(r.road?`Road route: ${km.toFixed(1)} km, ${Math.min(km,r.road/1000).toFixed(1)} km of it on major roads.`:`No useful road: going cross-country, ${km.toFixed(1)} km.`);
@@ -1504,7 +1504,7 @@ function setRoadsOn(on){
   roadsOn=on;$('roadsTog').textContent='Major roads: '+(on?'on':'off');$('roadsTog').setAttribute('aria-pressed',on);$('roadsTog').classList.toggle('on',on);
   $('roadLegend').hidden=!on;drawRoads();
 }
-$('roadLegend').innerHTML=RCLS.map(c=>`<span><i style="background:${c.c};height:${Math.max(2,c.w)}px"></i>${c.n}</span>`).join('')+'<small>Zoom in to see main roads. France and neighbours so far · Overture Maps / © OpenStreetMap</small>';
+$('roadLegend').innerHTML=RCLS.map(c=>`<span><i style="background:${c.c};height:${Math.max(2,c.w)}px"></i>${c.n}</span>`).join('')+'<small>Zoom in to see main roads. Western Europe and the US so far · Overture Maps / © OpenStreetMap</small>';
 $('roadsTog').onclick=()=>{setRoadsOn(!roadsOn);save()};
 function setOmode(m){
   omode=m;roadUnit=null;

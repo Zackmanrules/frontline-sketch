@@ -7,6 +7,7 @@ import pyarrow.parquet as pq, shapely, numpy as np, sys, os, gzip, json, math, t
 from collections import defaultdict
 t0=time.time()
 src,out=sys.argv[1],sys.argv[2]
+CLIP=tuple(map(float,sys.argv[3].split(','))) if len(sys.argv)>3 else None  # only write tiles whose centre lies in xmin,ymin,xmax,ymax
 CLS={'motorway':0,'trunk':1,'primary':2,'secondary':3}
 T=pq.read_table(src,columns=['class','connectors','geometry'])
 cls=T.column('class').to_pylist();cons=T.column('connectors').to_pylist();geo=shapely.from_wkb(np.array(T.column('geometry').to_pylist(),dtype=object))
@@ -70,33 +71,41 @@ def level(name,maxcls,deg,tol):
     km=defaultdict(float)
     for a,b,_,g in M:km[find(a)]+=np.hypot(np.diff(g[:,0])*0.66,np.diff(g[:,1])).sum()*111
     M=[m for m in M if km[find(m[0])]>=3]
-    # simplify, quantise, cut at grid lines
+    # cut at grid lines first (on the raw geometry, so neighbouring runs agree exactly), then simplify each piece
     S=int(deg*1e5);tiles=defaultdict(lambda:{'nodes':{},'edges':[]})
     def node(t,p):
         d=t['nodes']
         if p not in d:d[p]=len(d)
         return d[p]
-    def emit(cl,pts):
-        if len(pts)<2 or pts[0]==pts[-1] and len(pts)<3:return
-        mx=sum(p[0] for p in pts[:2])/2 if len(pts)==2 else pts[len(pts)//2][0];my=sum(p[1] for p in pts[:2])/2 if len(pts)==2 else pts[len(pts)//2][1]
-        if len(pts)>2:mx=(pts[0][0]+pts[1][0])/2;my=(pts[0][1]+pts[1][1])/2
-        key=(math.floor(mx/S),math.floor(my/S));t=tiles[key]
-        t['edges'].append((node(t,pts[0]),node(t,pts[-1]),cl,pts[1:-1]))
+    def keep(key):
+        if not CLIP:return True
+        cx=(key[0]+.5)*deg;return CLIP[0]<=cx<CLIP[2]
+    def emit(cl,piece):
+        if len(piece)<2:return
+        ls=shapely.LineString(piece)
+        if ls.length==0:return
+        s=shapely.simplify(ls,tol*1e5,preserve_topology=False)
+        pts=[(int(round(x)),int(round(y))) for x,y in s.coords]
+        pts[0]=(int(round(piece[0][0])),int(round(piece[0][1])));pts[-1]=(int(round(piece[-1][0])),int(round(piece[-1][1])))
+        q=[pts[0]]
+        for p in pts[1:]:
+            if p!=q[-1]:q.append(p)
+        if len(q)<2:return
+        mx=(piece[0][0]+piece[1][0])/2;my=(piece[0][1]+piece[1][1])/2
+        key=(math.floor(mx/S),math.floor(my/S))
+        if not keep(key):return
+        t=tiles[key];t['edges'].append((node(t,q[0]),node(t,q[-1]),cl,q[1:-1]))
     for a,b,cl,g in M:
-        s=shapely.simplify(shapely.LineString(g),tol,preserve_topology=False)
-        P=[(Q(x),Q(y)) for x,y in s.coords];P[0]=(Q(pos[a][0]),Q(pos[a][1]));P[-1]=(Q(pos[b][0]),Q(pos[b][1]))
+        P=[(float(x)*1e5,float(y)*1e5) for x,y in g];P[0]=(pos[a][0]*1e5,pos[a][1]*1e5);P[-1]=(pos[b][0]*1e5,pos[b][1]*1e5)
         cur=[P[0]]
         for i in range(1,len(P)):
-            p0,p1=P[i-1],P[i]
-            # grid lines crossed between p0 and p1, in order along the segment
-            cr=[]
+            p0,p1=P[i-1],P[i];cr=[]
             for ax in (0,1):
-                lo,hi=sorted((p0[ax],p1[ax]))
-                k=math.floor(lo/S)+1
+                lo,hi=sorted((p0[ax],p1[ax]));k=math.floor(lo/S)+1
                 while k*S<hi:
-                    t=(k*S-p0[ax])/(p1[ax]-p0[ax]);cr.append((t,ax,k*S));k+=1
+                    cr.append(((k*S-p0[ax])/(p1[ax]-p0[ax]),ax,k*S));k+=1
             for t,ax,v in sorted(cr):
-                q=[0,0];q[ax]=v;q[1-ax]=int(round(p0[1-ax]+(p1[1-ax]-p0[1-ax])*t));q=tuple(q)
+                q=[0.,0.];q[ax]=float(v);q[1-ax]=float(round(p0[1-ax]+(p1[1-ax]-p0[1-ax])*t));q=tuple(q)
                 if q!=cur[-1]:cur.append(q)
                 emit(cl,cur);cur=[q]
             if p1!=cur[-1]:cur.append(p1)
