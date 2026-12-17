@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=60;
+const BUILD=61;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -1091,7 +1091,12 @@ const endUdrag=()=>{
       if(!f||project(f.pts.map(lp),arcs(f.pts.map(lp)),lp(u.pos)).d>60){flash(`${uName(u)} left its sector on ${f?frontName(f):'the front'}.`);u.sector=null}
     }
   }
-  if(moved&&o)u.order=L.LineUtil.simplify(o.cur,.8).map(toLL);
+  if(moved&&o){u.order=L.LineUtil.simplify(o.cur,.8).map(toLL);
+    // bending the order may have pulled it over water: plan the crossings again
+    const was=u.order;routeOrderOverWater(was).then(r=>{if(u.order!==was||(!r.bridges&&!r.stopped))return;
+      const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);P[0]=u.pos.slice();
+      if(P.length<2||pathKm(P)<.2){u.order=null;flash('Order cancelled: water in the way.')}else u.order=P;
+      if(r.stopped)flash('Order stops at the shore: no bridge nearby.');renderAll();save()},()=>{})}
   selId=u.id;quietUntil=Date.now()+300;renderAll();if(moved)save();
 };
 el.addEventListener('pointerup',endUdrag);
@@ -2387,7 +2392,9 @@ function wetLine(a,b,spare=0,spare0=0){
   return false;
 }
 map.on('moveend',()=>{if(map.getZoom()>=7){const b=map.getBounds().pad(.2);ensureWater(b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).catch(()=>{})}});
-/* an order drawn across water: each crossing goes over the nearest bridge instead; one that can't stops at the shore */
+/* an order drawn across water: each crossing goes over the nearest bridge instead; one that can't stops at the shore.
+   The unit keeps to land: it heads for the bridge from as early on the drawn line as it can without touching water,
+   crosses, and from the far end makes for the furthest point on the line it can reach without touching water. */
 async function routeOrderOverWater(ptsLL){
   await ensureWaterLL(ptsLL);
   // sample the drawn line about every 80 m, marking where it's over water
@@ -2396,25 +2403,35 @@ async function routeOrderOverWater(ptsLL){
     for(let j=1;j<=n;j++)S.push([p[0]+(a[0]-p[0])*j/n,p[1]+(a[1]-p[1])*j/n])}
   const wet=S.map(wetLL);
   if(!wet.some(Boolean))return{pts:ptsLL,bridges:0};
-  const out=[];let i=0,bridges=0;
-  while(i<S.length){
-    if(!wet[i]){out.push(S[i]);i++;continue}
-    // a crossing: from the last dry point to the next dry one
-    // (the road search starts and ends ~500 m back from the shore, where links to the roads don't clip the water)
-    // water patches under ~2.4 km apart (a cove, then the lake) are one crossing
-    let j=i;for(;;){while(j<S.length&&wet[j])j++;let g=j;while(g<S.length&&g-j<30&&!wet[g])g++;if(g<S.length&&wet[g]&&g-j<30)j=g;else break}
-    if(j>=S.length)return{pts:out,stopped:'ends',bridges};
-    let r=null,back=0,fwd=j;
+  // the crossings: runs of water, those under ~2.4 km apart (a cove, then the lake) taken as one; [first wet, first dry after]
+  const X=[];for(let i=0;i<S.length;){if(!wet[i]){i++;continue}let j=i;
+    for(;;){while(j<S.length&&wet[j])j++;let g=j;while(g<S.length&&g-j<30&&!wet[g])g++;if(g<S.length&&wet[g]&&g-j<30)j=g;else break}
+    X.push([i,j]);i=j}
+  const out=[S[0]],take=(from,to)=>{for(let k=from;k<=to;k++)out.push(S[k])};
+  let a=0,bridges=0;
+  for(let c=0;c<X.length;c++){
+    const[i,j]=X[c],lim=c+1<X.length?X[c+1][0]-1:S.length-1;
+    if(j>=S.length){take(a+1,i-1);return{pts:out,stopped:'ends',bridges}}
+    // a road across, searched from a little way back on each side (where links to the roads don't clip the water)
+    let r=null,ia=a,jb=j;
     for(const off of[6,15,30]){
-      back=0;while(back<off&&out.length-back>1&&!wet[i-back-1])back++;
-      fwd=j;while(fwd<j+off&&fwd<S.length-1&&!wet[fwd+1])fwd++;
-      r=await findRoute(out[out.length-1-back],S[fwd],true);if(r&&r.road)break;
+      ia=Math.max(a,i-1-off);while(ia<i-1&&wet[ia])ia++;jb=Math.min(lim,j+off);while(jb>j&&wet[jb])jb--;
+      r=await findRoute(S[ia],S[jb],true);if(r&&r.road)break;
     }
-    if(!r||!r.road)return{pts:out,stopped:'nobridge',bridges};
-    out.length-=back;
-    for(let k=2;k<r.path.length-2;k+=2)out.push([r.path[k+1],r.path[k]]);
-    bridges++;i=fwd;
+    if(!r||!r.road){take(a+1,i-1);return{pts:out,stopped:'nobridge',bridges}}
+    const R=[];for(let k=2;k<r.path.length-2;k+=2)R.push([r.path[k+1],r.path[k]]);
+    // the bridge: the first to the last stretch of that road over water
+    let sw=-1,ew=-1;for(let k=0;k+1<R.length;k++)if(wetLine(R[k],R[k+1])){if(sw<0)sw=k;ew=k}
+    if(sw<0){take(a+1,ia);out.push(...R);a=jb;bridges++;continue} // round the water by road
+    const Bs=R[sw],Be=R[ew+1];
+    let d=-1;for(let k=a;k<=ia;k++)if(!wet[k]&&!wetLine(S[k],Bs,120)){d=k;break}
+    if(d<0){take(a+1,ia);out.push(...R.slice(0,sw+1))}else{take(a+1,d);out.push(Bs)}
+    out.push(...R.slice(sw+1,ew+2));
+    let e=-1;for(let k=lim;k>j;k--)if(!wet[k]&&!wetLine(Be,S[k],0,120)){e=k;break}
+    if(e<0){out.push(...R.slice(ew+2));a=jb}else{out.push(S[e]);a=e}
+    bridges++;
   }
+  take(a+1,S.length-1);
   return{pts:out,bridges};
 }
 // the point at arc position s along P (binary search: fronts can be thousands of points long)
