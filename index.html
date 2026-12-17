@@ -273,7 +273,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
     <label class="num">and stops short of the enemy by <input type="number" id="optStand" min="0" max="20" step="0.5"> <span class="du">km</span></label>
     </div>
     <label class="num">Attacks break through after <input type="number" id="optBreak" min="0.5" max="30" step="0.5"> <span class="du">mi</span></label>
-    <label class="num">Units <select id="optUnits"><option value="imp">Imperial (mi)</option><option value="met">Metric (km)</option></select></label>
+    <label class="num">Units <select id="optUnits"><option value="met">Metric (km)</option><option value="imp">Imperial (mi)</option></select></label>
   </details>
 </div>
 
@@ -455,7 +455,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=74;
+const BUILD=75;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -481,7 +481,7 @@ const BASES={
 };
 
 // units shown: miles (mph, square miles, feet) or kilometres; everything is kept in metric underneath
-let imperial=true;
+let imperial=false;
 const KM_MI=1.609344,dk=(km,dp=1)=>(imperial?km/KM_MI:km).toFixed(dp),DU=()=>imperial?'mi':'km',dkm=(km,dp=1)=>`${dk(km,dp)} ${DU()}`,
   dArea=km2=>`${Math.round(imperial?km2/2.589988:km2).toLocaleString()} ${imperial?'mi²':'km²'}`;
 let clockH=0,epoch=null,running=false,rate=.1667,gains={blue:[],red:[]};
@@ -498,7 +498,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,optJump,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
+const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -2596,7 +2596,8 @@ const RESUP_NEAR=20,RESUP_FAR=10,RESUP_NEAR_MI=1.5,RESUP_MAX_MI=5;
 function resupRate(u){
   const R=supRes[u.side],r=R&&R.units.get(u.id);if(!r||!r.ok)return 0;
   const mi=L.latLng(r.conn[0]).distanceTo(r.conn[1])/1609.34;if(mi>RESUP_MAX_MI)return 0;
-  const base=mi<=RESUP_NEAR_MI?RESUP_NEAR:RESUP_NEAR-(mi-RESUP_NEAR_MI)/(RESUP_MAX_MI-RESUP_NEAR_MI)*(RESUP_NEAR-RESUP_FAR);
+  // holding a sector: the whole stretch is supplied, so the full rate
+  const base=mi<=RESUP_NEAR_MI||(u.sector&&!u.going)?RESUP_NEAR:RESUP_NEAR-(mi-RESUP_NEAR_MI)/(RESUP_MAX_MI-RESUP_NEAR_MI)*(RESUP_NEAR-RESUP_FAR);
   return base*(r.need?r.got/r.need:1);
 }
 function resupply(dh,busy){
@@ -2611,6 +2612,12 @@ const supCol=left=>`hsl(${Math.round(120*Math.max(0,Math.min(1,left)))},80%,${da
 function heldTest(side){
   const G=(gains[side]||[]).map(poly=>{let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const[x,y]of poly[0]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return{mp:[poly],x0,y0,x1,y1}});
   return(lon,lat)=>{const q=toW([lat,lon]);if(holds(side,q))return true;for(const g of G)if(q[0]>=g.x0&&q[0]<=g.x1&&q[1]>=g.y0&&q[1]<=g.y1&&inMP(q,g.mp))return true;return false};
+}
+// the points a unit can link to the roads from: where it stands, and for one holding a sector, all along that stretch
+// of front (every 2 km or so)
+function linkPts(u){
+  if(!u.sector||u.going)return[u.pos];const a=u.sector.a,b=u.sector.b,n=Math.max(1,Math.ceil(map.distance(a,b)/2000)),o=[u.pos];
+  for(let i=0;i<=n;i++)o.push([a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n]);return o;
 }
 async function computeSupply(side){
   const D=depots.find(d=>d.side===side),us=units.filter(u=>u.side===side);
@@ -2700,15 +2707,18 @@ async function computeSupply(side){
     rest.push({g:w.first.g});return{live,rest};
   }
   for(const u of us){
-    let C=nearRoads(u.pos[1],u.pos[0],5000);if(!C.length)C=nearRoads(u.pos[1],u.pos[0],RESUP_MAX_MI*1609.34);
-    if(!C.length){res.set(u.id,{ok:false,why:`No road within ${dkm(RESUP_MAX_MI*KM_MI,0)}.`});continue}
-    C=C.filter(c=>!dupe(c.e));if(!C.length){res.set(u.id,{ok:false,why:`No road within ${dkm(RESUP_MAX_MI*KM_MI,0)}.`});continue}
+    // where it links to the roads from: itself, or, holding a sector, the point of its stretch of front nearest a road
+    const Q=linkPts(u),friendly=c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])};
+    const near=(R,ok)=>{let best=null;for(const q of Q){const c=nearRoads(q[1],q[0],R).filter(c=>!dupe(c.e)&&ok(c));if(c.length&&(!best||c[0].d<best.C[0].d))best={q,C:c}}return best};
+    const any=()=>true,lk=near(5000,friendly)||near(RESUP_MAX_MI*1609.34,friendly)||near(5000,any)||near(RESUP_MAX_MI*1609.34,any);
+    if(!lk){res.set(u.id,{ok:false,why:`No road within ${dkm(RESUP_MAX_MI*KM_MI,0)}.`});continue}
+    let C=lk.C;const from=lk.q;
     const C0=C[0];C=C.filter(c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])});
-    if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[u.pos,[t[1],t[0]]]});continue}
+    if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[from,[t[1],t[0]]]});continue}
     const w=wayHome(C,T0,all),at=subRoad(E[C[0].e],C[0].s,C[0].s);
     if(!w){const tu=takenAt(u.pos[1],u.pos[0]);
-      res.set(u.id,{ok:false,wait:tu!==null&&tu>-Infinity?waiting(C):null,why:tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${dkm(OCC_KMH*24,0)} a day along the roads).`):'Cut off: no road back to the depot.',conn:[u.pos,[at[1],at[0]]]});continue}
-    const r={ok:true,conn:[u.pos,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
+      res.set(u.id,{ok:false,wait:tu!==null&&tu>-Infinity?waiting(C):null,why:tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${dkm(OCC_KMH*24,0)} a day along the roads).`):'Cut off: no road back to the depot.',conn:[from,[at[1],at[0]]]});continue}
+    const r={ok:true,conn:[from,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
     res.set(u.id,r);W.push({r,C,w});
   }
   // supply flows out from the depot, nearest units first: each takes what's left on the tightest road of its way, and
@@ -2808,7 +2818,7 @@ let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);if(s.terrD)terr=terrFromDiff(s.theater,s.terrD);else{terr=s.terr;markAllMod(s.theater)}marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;supplyOn=s.supplyOn===true;imperial=s.imperial!==false;optJump=s.optJump===true;depots=Array.isArray(s.depots)?s.depots:structuredClone(SCENARIOS.find(x=>x.data===s.theater)?.depots||[]);size=s.sizeV===2&&SIZES[s.size]?s.size:size;
+    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;supplyOn=s.supplyOn===true;imperial=s.unitsV===2&&s.imperial===true;optJump=s.optJump===true;depots=Array.isArray(s.depots)?s.depots:structuredClone(SCENARIOS.find(x=>x.data===s.theater)?.depots||[]);size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;if(typeof s.breakMi==='number')BREAK_MI=s.breakMi;if(Array.isArray(s.battles))battles=s.battles;if(typeof s.rng==='number')rng=s.rng;nextCombatH=typeof s.nextCombatH==='number'?s.nextCombatH:null;if(s.bal)for(const k in BAL)if(typeof s.bal[k]==='number')BAL[k]=s.bal[k];
     resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true;console.error(e)}
