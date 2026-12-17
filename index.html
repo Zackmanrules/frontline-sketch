@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=69;
+const BUILD=70;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -1746,7 +1746,7 @@ function tick(now){
   const dh=Math.min(.25,(now-last)/1000)*rate;last=now;
   const done=simulate(dh);
   if(done.length){renderAll();flash(`${done.map(uName).join(', ')} reached ${done.length>1?'their objectives':'its objective'}.`)}
-  if(now-lastUi>500){lastUi=now;showClock();if(units.some(u=>u.exec)){roster();ordersPanel();tally();const s=getSel();if(s&&s.kind)panel()}if(activeB().length)battlesUi()}
+  if(now-lastUi>500){lastUi=now;showClock();if(units.some(u=>u.exec)){roster();ordersPanel();tally();const s=getSel();if(s&&s.kind)panel()}if(activeB().length)battlesUi();supplyTick()}
   if(now-lastSave>2000){lastSave=now;save()}
   requestAnimationFrame(tick);
 }
