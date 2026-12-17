@@ -20,6 +20,9 @@ body.dark.sat .leaflet-tile{filter:brightness(.72) saturate(.85)}
 body.dark .leaflet-control-attribution{background:#1c2118cc;color:#a9ab9a}body.dark .leaflet-control-attribution a{color:#cfc9a8}
 body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
 /* gray zone between facing fronts: hatched, readable on light and dark maps */
+/* Terrain colours the land itself (strongly when zoomed out), which drowns a light tint: there each side's ground
+   recolours the relief instead, so the hills still show through. Stronger zoomed out, where the colouring is strongest */
+body.topo.dark .leaflet-ground-pane{mix-blend-mode:color}body.topo .leaflet-ground-pane path{fill-opacity:var(--topoTint,.35)}
 .gz{fill:url(#gzL)}body.dark .gz{fill:url(#gzD)}
 #sel{overflow-y:auto;flex:0 1 auto!important;min-height:100px}
 #fname{width:100%;font:700 19px 'Saira Condensed',sans-serif;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:7px;padding:4px 6px;margin:0 0 4px -6px;min-height:40px}
@@ -428,6 +431,7 @@ const map=L.map('map',{zoomControl:false,boxZoom:false,renderer:L.svg({padding:1
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2));map.on('zoom zoomend',z);setTimeout(z)}
+{const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
 // captured ground: shapes are solid, the pane itself is see-through, so overlapping gains don't stack darker
 {const gp=map.createPane('ground');gp.style.zIndex=345;gp.style.pointerEvents='none'}
@@ -1554,7 +1558,7 @@ function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b
 function setBase(b){
   for(const[k,[,layer]]of Object.entries(BASES))k===b?layer.addTo(map):layer.remove();
   base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));
-  document.body.classList.toggle('sat',b==='sat');save();
+  document.body.classList.toggle('sat',b==='sat');document.body.classList.toggle('topo',b==='topo');save();
 }
 function setDark(on){dark=on;document.body.classList.toggle('dark',on);$('darkTog').textContent='Dark map: '+(on?'on':'off');$('darkTog').setAttribute('aria-pressed',on);$('darkTog').classList.toggle('on',on);save();renderAll()}
 $('darkTog').onclick=()=>setDark(!dark);
