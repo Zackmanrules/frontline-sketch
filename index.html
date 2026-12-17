@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=62;
+const BUILD=63;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -2426,12 +2426,23 @@ async function landPath(A,B){
         for(let k=0;k+1<X.length;k+=2){const a=Math.max(0,Math.floor(X[k])),b=Math.min(W-1,Math.floor(X[k+1]));for(let q=a;q<=b;q++)G[r*W+q]=1}}
     }
     // bridges: roads open the water cells they run over (2)
+    // open the water cells on a line, stepping only side to side or up and down (so no water corner gets in the way)
+    const openLine=(ax,ay,bx,by)=>{const n=Math.ceil(Math.hypot(bx-ax,by-ay)*3);let px=-1,py=-1;
+      const mk=(x,y)=>{if(x>=0&&y>=0&&x<W&&y<H&&G[y*W+x])G[y*W+x]=2};
+      for(let s=0;s<=n;s++){const x=Math.floor(ax+(bx-ax)*s/Math.max(1,n)),y=Math.floor(ay+(by-ay)*s/Math.max(1,n));
+        if(px>=0&&x!==px&&y!==py)mk(x,py);mk(x,y);px=x;py=y}};
     const seen=new Set();
     for(let i=Math.floor(x0/RCELL);i<=Math.floor(x1/RCELL);i++)for(let j=Math.floor(y0/RCELL);j<=Math.floor(y1/RCELL);j++)for(const ei of RG.grid.get(i+','+j)||[]){
       if(seen.has(ei))continue;seen.add(ei);const g=RG.E[ei].g;
-      for(let k=2;k<g.length;k+=2){const ax=cx(g[k-2]),ay=cy(g[k-1]),bx=cx(g[k]),by=cy(g[k+1]),n=Math.ceil(Math.hypot(bx-ax,by-ay)*3);
-        for(let s=0;s<=n;s++){const x=Math.floor(ax+(bx-ax)*s/Math.max(1,n)),y=Math.floor(ay+(by-ay)*s/Math.max(1,n));
-          if(x>=0&&y>=0&&x<W&&y<H&&G[y*W+x])G[y*W+x]=2}}}
+      for(let k=2;k<g.length;k+=2)openLine(cx(g[k-2]),cy(g[k-1]),cx(g[k]),cy(g[k+1]));
+      // a road that stops on the water (it carries on as a smaller road we don't have): the bridge runs on to the
+      // nearest shore within 300 m
+      for(const nd of[RG.E[ei].a,RG.E[ei].b]){if(RG.adj[nd].length!==1)continue;
+        const ex=Math.floor(cx(RG.X[nd])),ey=Math.floor(cy(RG.Y[nd]));if(ex<0||ey<0||ex>=W||ey>=H||!G[ey*W+ex])continue;
+        const rr=Math.ceil(300/c);let best=null,bd=Infinity;
+        for(let dy=-rr;dy<=rr;dy++)for(let dx=-rr;dx<=rr;dx++){const X=ex+dx,Y=ey+dy,d=dx*dx+dy*dy;if(X<0||Y<0||X>=W||Y>=H||d>rr*rr||d>=bd||G[Y*W+X])continue;bd=d;best=[X,Y]}
+        if(best)openLine(ex+.5,ey+.5,best[0]+.5,best[1]+.5)}
+    }
     const cell=q=>{const x=Math.min(W-1,Math.max(0,Math.floor(cx(q[1])))),y=Math.min(H-1,Math.max(0,Math.floor(cy(q[0]))));return y*W+x};
     // ends on water (a shore point): the nearest open cell
     const open=s=>{if(G[s]!==1)return s;const Q=[s],v=new Uint8Array(W*H);v[s]=1;
