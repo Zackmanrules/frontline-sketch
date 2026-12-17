@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=59;
+const BUILD=60;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -663,9 +663,17 @@ function sectorFor(u,f,s){
     order.forEach((x,k)=>{const p={u:x.u,s1:A+k*w,s2:A+(k+1)*w};if(x.me)mine=p;else others.push(p)});
     return{f,P,arc,s1:mine.s1,s2:mine.s2,others};
   }
+  const want=frontageKm(u)*1000/mppAt(project(P,arc,P[0]).q);
+  // water on the front can't be held: dropped on it, go to the land on whichever side of its middle the mouse is
+  const mpp=mppAt(P[0]),pad=Math.max(.5,120/mpp)+60/mpp,run=wetRunAt(P,arc,s);let dir=0;
+  if(run){dir=s<(run[0]+run[1])/2?-1:1;s=dir<0?run[0]-pad:run[1]+pad;if(s<0||s>tot)return null}
+  const W=wetStretches(P,arc,s-want*1.6,s+want*1.6).map(([a,b])=>[a-pad,b+pad]);
+  // still within reach of water: step off it, the same way (or to the nearer side)
+  for(let k=0;k<6;k++){const w=W.find(([a,b])=>s>a&&s<b);if(!w)break;const d=dir||(s-w[0]<w[1]-s?-1:1);s=d<0?w[0]-.01:w[1]+.01}
+  if(s<0||s>tot||W.some(([a,b])=>s>a&&s<b))return null;
+  taken.push(...W);
   let lo=0,hi=tot;
   for(const[a,b]of taken){if(b<=s)lo=Math.max(lo,b);if(a>=s)hi=Math.min(hi,a)}
-  const want=frontageKm(u)*1000/mppAt(project(P,arc,P[0]).q);
   let s1=s-want/2,s2=s+want/2;
   if(s1<lo){s2+=lo-s1;s1=lo}if(s2>hi){s1-=s2-hi;s2=hi}s1=Math.max(lo,s1);
   if(s2-s1<3)return null;
@@ -959,6 +967,10 @@ map.on('dblclick',()=>{if(tool!=='measure'||!mPts.length)return;
   finishMeasure()});
 let saveT=0;map.on('moveend',()=>{clearTimeout(saveT);saveT=setTimeout(save,600)}); // not in the same frame the map redraws
 function placeUnit(at){
+  const q=[at.lat,at.lng],go=()=>{if(wetLL(q)){flash('Units can\u2019t be placed on water.');return}placeUnitNow(at)};
+  ensureWaterLL([q],0).then(go,go);
+}
+function placeUnitNow(at){
   commit();
   const n=units.filter(u=>u.side===side&&u.kind===kind&&u.size===size).reduce((m,u)=>Math.max(m,u.num),0)+1;
   const u={id:newId(),side,kind,size,num:n,parent:null,pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null,brigs:Array.from({length:BRIGS_PER[size]},(_,i)=>newBrig(kind,i+1))};
@@ -1006,7 +1018,7 @@ el.addEventListener('pointerdown',e=>{
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
   let o=null;
   if(u.order){const raw=[lp(u.pos),...u.order.slice(1).map(lp)],orig=resample(raw,stepFor(raw,false),false),arc=arcs(orig);o={orig,arc,total:arc[arc.length-1]}}
-  udrag={u,p0:map.mouseEventToLayerPoint(e),start:lp(u.pos),o,moved:false};
+  udrag={u,p0:map.mouseEventToLayerPoint(e),start:lp(u.pos),o,moved:false,was:{pos:u.pos.slice(),order:u.order&&u.order.map(q=>q.slice()),sector:u.sector}};
 },true);
 el.addEventListener('pointermove',e=>{
   if(!udrag)return;
@@ -1055,8 +1067,11 @@ function joinOrder(o,S){
 }
 const endUdrag=()=>{
   if(!udrag)return;
-  const {u,o,moved,target,merge}=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
+  const {u,o,moved,target,merge}=udrag,udrag0=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
   if(moved&&merge&&mergeInto(u,merge)){quietUntil=Date.now()+300;renderAll();save();return}
+  if(moved&&!target&&wetLL(u.pos)){
+    const w=udrag0.was;u.pos=w.pos;u.order=w.order;u.sector=w.sector;past.pop();
+    flash('Units can\u2019t stand on water.');quietUntil=Date.now()+300;renderAll();return}
   if(moved){
     if(target){
       // assign the sector and park the unit just behind the middle of it
@@ -1067,7 +1082,8 @@ const endUdrag=()=>{
         const R=subPath(P,arc,o.s1,o.s2);o.u.pos=toLL(behind([R[0],subPath(P,arc,(o.s1+o.s2)/2,(o.s1+o.s2)/2)[0],R[R.length-1]],f,38)[1]);
         if(o.u.order)o.u.order[0]=o.u.pos;drawUnit(o.u)}
       const Q=subPath(P,arc,s1,s2),mid=subPath(P,arc,(s1+s2)/2,(s1+s2)/2)[0];
-      const S=behind([Q[0],mid,Q[Q.length-1]],f,38)[1];
+      let S=behind([Q[0],mid,Q[Q.length-1]],f,38)[1];
+      for(const d of[24,56,80,110]){if(!wetLL(toLL(S)))break;S=behind([Q[0],mid,Q[Q.length-1]],f,d)[1]}
       u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);
       flash(`${uName(u)} now holds ${pathKm(Q.map(ll)).toFixed(1)} km of ${frontName(f)}`+(others.length?`, sharing it with ${others.map(o=>uName(o.u)).join(', ')}.`:'.'));
     }else if(u.sector){
@@ -1322,6 +1338,7 @@ el.addEventListener('pointermove',e=>{
   const p=map.mouseEventToLayerPoint(e);
   if(p.distanceTo(stroke[stroke.length-1])<3)return;
   pushGuarded(stroke,p,orderUnit?null:strokeOb,q=>temp.addLatLng(ll(q)));
+  if(orderUnit&&wetLL(toLL(p)))$('hint').textContent='Over water: carry on to the far shore and the order will cross by the nearest bridge.';
 });
 const finish=()=>{
   if(!stroke||mpan)return;
@@ -1333,7 +1350,16 @@ const finish=()=>{
       if(orderBtn===2&&u.order){commit();u.order=null;selId=u.id;renderAll();save();flash('Order cancelled.')}
       return;
     }
-    commit();u.order=chaikin(pts,false).map(toLL);u.order[0]=u.pos.slice();u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;renderAll();save();
+    const raw=chaikin(pts,false).map(toLL);raw[0]=u.pos.slice();
+    const set=(P,msg)=>{commit();u.order=P;u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;renderAll();save();if(msg)flash(msg)};
+    routeOrderOverWater(raw).then(r=>{
+      if(r.bridges===0&&!r.stopped){set(raw);return}
+      const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);
+      const why=r.stopped==='ends'?'it ends on water':'there\u2019s no bridge nearby';
+      if(P.length<2||pathKm(P)<.2){flash(`Water in the way, and ${why}.`);return}
+      P[0]=u.pos.slice();
+      set(P,r.stopped?`Order stops at the shore: ${why}.`:`Order crosses the water by ${r.bridges>1?r.bridges+' bridges':'a bridge'}.`);
+    },()=>set(raw));
     return;
   }
   if(tool==='front'){
@@ -1449,14 +1475,16 @@ async function loadFor(sx,sy,tx,ty){
   else jobs.push(...tilesIn('c',...bx).map(k=>loadTile('c',k)));
   await Promise.all(jobs);
 }
-async function findRoute(from,to){
+// dry: the links between the route's ends and the roads may not cross water (roads may: that's a bridge)
+async function findRoute(from,to,dry){
   const sx=from[1],sy=from[0],tx=to[1],ty=to[0];
-  await loadFor(sx,sy,tx,ty);
+  await loadFor(sx,sy,tx,ty);if(dry)await ensureWaterLL([from,to],.3);
   const {X,Y,adj,E}=RG,kx=MLAT*Math.cos((sy+ty)/2*D2M),direct=Math.hypot((tx-sx)*kx,(ty-sy)*MLAT);
   let S=nearRoads(sx,sy,5000),T=nearRoads(tx,ty,5000);
   if(!S.length)S=nearRoads(sx,sy,15000);if(!T.length)T=nearRoads(tx,ty,15000);
+  if(dry){const ok=(x,y)=>c=>{const q=subRoad(E[c.e],c.s,c.s);return!wetLine([y,x],[q[1],q[0]],40,150)};S=S.filter(ok(sx,sy));T=T.filter(ok(tx,ty))}
   if(!S.length||!T.length)return null;
-  let best={cost:direct*OFF_K,path:[sx,sy,tx,ty],road:0};
+  let best={cost:dry&&wetLine(from,to)?Infinity:direct*OFF_K,path:[sx,sy,tx,ty],road:0};
   for(const s of S)for(const t of T)if(s.e===t.e){const e=E[s.e],c=(s.d+t.d)*OFF_K+Math.abs(s.s-t.s)*RCLS[e.c].k;
     if(c<best.cost)best={cost:c,path:[sx,sy,...subRoad(e,s.s,t.s),tx,ty],road:Math.abs(s.s-t.s)}}
   const n=X.length,g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),seed=new Array(n),goal=new Map(),heap=[];
@@ -1474,7 +1502,7 @@ async function findRoute(from,to){
     for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a,c=g[v]+e.len*RCLS[e.c].k;
       if(c<g[w]){g[w]=c;via[w]=ei;seed[w]=null;hpush(c+h(w),w)}}
   }
-  if(end<0)return best;
+  if(end<0)return best.cost<Infinity?best:null;
   const chain=[];let v=end,road=goal.get(end).road;
   while(!seed[v]){const e=E[via[v]];chain.push([via[v],v]);road+=e.len;v=e.a===v?e.b:e.a}
   const sd=seed[v],path=[sx,sy,...subRoad(E[sd.s.e],sd.s.s,sd.end)];road+=sd.road;
@@ -1491,9 +1519,10 @@ function thinPath(f){
 let routing=0;
 function roadOrder(u,to){
   const n=++routing;flash('Finding a road route\u2026');
-  findRoute(u.pos,to).then(r=>{
+  if(wetLL(to)){flash('That\u2019s water: pick a spot on land.');return}
+  findRoute(u.pos,to,true).then(r=>{
     if(n!==routing)return;
-    if(!r){flash('No major road near there. Road data covers western Europe and the lower 48 US states so far.');return}
+    if(!r){flash('No way there: no major road nearby, or water in the way with no bridge. Road data covers western Europe and the lower 48 US states so far.');return}
     const pts=thinPath(r.path);if(pts.length<2)return;
     commit();u.order=[u.pos.slice(),...pts.slice(1)];u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;roadUnit=u;quietUntil=Date.now()+300;renderAll();save();
     const km=pathKm(u.order);flash(r.road?`Road route: ${km.toFixed(1)} km, ${Math.min(km,r.road/1000).toFixed(1)} km of it on major roads.`:`No useful road: going cross-country, ${km.toFixed(1)} km.`);
@@ -2313,6 +2342,98 @@ $('optCatchOn').onchange=e=>{CATCHUP_ON=e.target.checked;$('catchOpts').style.op
 $('optCatch').onchange=e=>{CATCHUP_H=Math.max(0,+e.target.value||0);save()};
 $('optStand').onchange=e=>{STANDOFF_KM=Math.max(0,+e.target.value||0);save()};
 $('optBreak').onchange=e=>{BREAK_MI=Math.max(.5,+e.target.value||2);e.target.value=BREAK_MI;save()};
+
+/* ---------- water: lakes, reservoirs and ponds (anything narrower than ~200 m is left out) ----------
+   water/index.json lists 1-degree tiles; each holds that tile's lakes as polygons (lon/lat). Built from Overture Maps
+   (OpenStreetMap, ODbL). Units can't stand on water, orders cross it only by a bridge (a road over it), and no part
+   of a front over water can be held as a sector. */
+let WIDX=null,widxP=null;const wtiles=new Map(),wdata=new Map();
+function waterIndex(){return widxP||(widxP=fetch('water/index.json').then(r=>{if(!r.ok)throw new Error('no water index');return r.json()}).then(j=>WIDX=j).catch(e=>{widxP=null;throw e}))}
+function loadWater(k){
+  if(wtiles.has(k))return wtiles.get(k);
+  const p=!WIDX.tiles[k]?Promise.resolve(wdata.set(k,[])):fetch(`water/t/${k}.bin.gz`).then(r=>{if(!r.ok)throw new Error('water tile '+k);return gunzip(r)}).then(B=>{
+    let i=0;const v=()=>{let r=0,s=1,b;do{b=B[i++];r+=(b&127)*s;s*=128}while(b&128);return r},z=()=>{const u=v();return u%2?-(u+1)/2:u/2};
+    const[tx,ty]=k.split('_').map(Number);let px=tx*1e5,py=ty*1e5;const polys=[];
+    for(let n=v();n--;){const rings=[];let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+      for(let m=v();m--;){const c=v(),R=new Float64Array(2*c);for(let j=0;j<c;j++){px+=z();py+=z();const x=px/1e5,y=py/1e5;R[2*j]=x;R[2*j+1]=y;
+          if(!rings.length){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}rings.push(R)}
+      polys.push({x0,y0,x1,y1,rings})}
+    wdata.set(k,polys)}).catch(e=>{wtiles.delete(k);throw e});
+  wtiles.set(k,p);return p;
+}
+// load the lakes in a lon/lat box (skipped when the box is huge)
+async function ensureWater(x0,y0,x1,y1){
+  await waterIndex();const ks=[];
+  for(let x=Math.floor(x0);x<=Math.floor(x1);x++)for(let y=Math.floor(y0);y<=Math.floor(y1);y++)ks.push(x+'_'+y);
+  if(ks.length>400)return;
+  await Promise.all(ks.map(k=>loadWater(k).catch(()=>null)));
+}
+const ensureWaterLL=(pts,m=.05)=>{const la=pts.map(p=>p[0]),lo=pts.map(p=>p[1]);return ensureWater(Math.min(...lo)-m,Math.min(...la)-m,Math.max(...lo)+m,Math.max(...la)+m)};
+// is this spot on a lake? (false where the lakes aren't loaded yet)
+function wetAt(lat,lon){
+  const P=wdata.get(Math.floor(lon)+'_'+Math.floor(lat));if(!P)return false;
+  for(const p of P){if(lon<p.x0||lon>p.x1||lat<p.y0||lat>p.y1)continue;let inside=false;
+    for(const R of p.rings)for(let i=0,j=R.length-2;i<R.length;j=i,i+=2){const yi=R[i+1],yj=R[j+1];
+      if((yi>lat)!==(yj>lat)&&lon<(R[j]-R[i])*(lat-yi)/(yj-yi)+R[i])inside=!inside}
+    if(inside)return true}
+  return false;
+}
+const wetLL=q=>wetAt(q[0],q[1]);
+// does the straight line a->b cross water? (checked about every 60 m; skip the first `spare0` metres, e.g. from a
+// spot on the shore, and the last `spare`, e.g. a bridge it lands on)
+function wetLine(a,b,spare=0,spare0=0){
+  const d=Math.hypot((b[1]-a[1])*MLAT*Math.cos(a[0]*D2M),(b[0]-a[0])*MLAT),n=Math.ceil(d/60);
+  for(let i=0;i<=n;i++){const t=i/Math.max(1,n);if(d*(1-t)<spare)break;if(d*t<spare0)continue;if(wetAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t))return true}
+  return false;
+}
+map.on('moveend',()=>{if(map.getZoom()>=7){const b=map.getBounds().pad(.2);ensureWater(b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).catch(()=>{})}});
+/* an order drawn across water: each crossing goes over the nearest bridge instead; one that can't stops at the shore */
+async function routeOrderOverWater(ptsLL){
+  await ensureWaterLL(ptsLL);
+  // sample the drawn line about every 80 m, marking where it's over water
+  const S=[];
+  for(let i=0;i<ptsLL.length;i++){const a=ptsLL[i];if(!i){S.push(a);continue}const p=ptsLL[i-1],d=Math.hypot((a[1]-p[1])*MLAT*Math.cos(a[0]*D2M),(a[0]-p[0])*MLAT),n=Math.max(1,Math.ceil(d/80));
+    for(let j=1;j<=n;j++)S.push([p[0]+(a[0]-p[0])*j/n,p[1]+(a[1]-p[1])*j/n])}
+  const wet=S.map(wetLL);
+  if(!wet.some(Boolean))return{pts:ptsLL,bridges:0};
+  const out=[];let i=0,bridges=0;
+  while(i<S.length){
+    if(!wet[i]){out.push(S[i]);i++;continue}
+    // a crossing: from the last dry point to the next dry one
+    // (the road search starts and ends ~500 m back from the shore, where links to the roads don't clip the water)
+    // water patches under ~2.4 km apart (a cove, then the lake) are one crossing
+    let j=i;for(;;){while(j<S.length&&wet[j])j++;let g=j;while(g<S.length&&g-j<30&&!wet[g])g++;if(g<S.length&&wet[g]&&g-j<30)j=g;else break}
+    if(j>=S.length)return{pts:out,stopped:'ends',bridges};
+    let r=null,back=0,fwd=j;
+    for(const off of[6,15,30]){
+      back=0;while(back<off&&out.length-back>1&&!wet[i-back-1])back++;
+      fwd=j;while(fwd<j+off&&fwd<S.length-1&&!wet[fwd+1])fwd++;
+      r=await findRoute(out[out.length-1-back],S[fwd],true);if(r&&r.road)break;
+    }
+    if(!r||!r.road)return{pts:out,stopped:'nobridge',bridges};
+    out.length-=back;
+    for(let k=2;k<r.path.length-2;k+=2)out.push([r.path[k+1],r.path[k]]);
+    bridges++;i=fwd;
+  }
+  return{pts:out,bridges};
+}
+// the point at arc position s along P (binary search: fronts can be thousands of points long)
+function arcPoint(P,arc,s){let lo=1,hi=P.length-1;while(lo<hi){const m=(lo+hi)>>1;if(arc[m]<s)lo=m+1;else hi=m}
+  const t=Math.max(0,Math.min(1,(s-arc[lo-1])/((arc[lo]-arc[lo-1])||1)));return L.point(P[lo-1].x+(P[lo].x-P[lo-1].x)*t,P[lo-1].y+(P[lo].y-P[lo-1].y)*t)}
+/* sectors: where the front runs over water, as stretches of its arc [a,b] (layer px), near arc position s */
+function wetStretches(P,arc,s0,s1){
+  const tot=arc[arc.length-1],mpp=mppAt(P[0]),step=Math.max(.5,120/mpp),out=[];let run=null;
+  for(let s=Math.max(0,s0);s<=Math.min(tot,s1);s+=step){const w=wetLL(toLL(arcPoint(P,arc,s)));
+    if(w&&!run)run=[s,s];else if(w)run[1]=s;else if(run){out.push(run);run=null}}
+  if(run)out.push(run);return out;
+}
+// the whole stretch of water the front crosses at s (up to 150 km each way), or null on land
+function wetRunAt(P,arc,s){
+  const mpp=mppAt(P[0]),step=Math.max(.5,120/mpp),tot=arc[arc.length-1],w=x=>wetLL(toLL(arcPoint(P,arc,x)));
+  if(!w(s))return null;let a=s,b=s;const lim=150000/mpp;
+  while(a-step>=0&&s-a<lim&&w(a-step))a-=step;while(b+step<=tot&&b-s<lim&&w(b+step))b+=step;
+  return[a,b];
+}
 
 /* ---------- supply: depots feed units over the roads ----------
    Each unit links to its nearest road (a thick line); from there supply comes back along the roads to its side's depot,
