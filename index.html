@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=66;
+const BUILD=67;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -2530,7 +2530,7 @@ function wetRunAt(P,arc,s){
    first, and every road on their way carries less on to the units further out. A unit gets what is left on the
    tightest road of its route, up to its needs (its brigades' use).
    The supply map mode shows each side's network: thickness by road class, green to red by what the road has left. */
-const SUP_BRIG=6; // a brigade's use, give or take (infantry 4, mechanised 6, armour 8)
+const SUP_BRIG=BRIG.inf.use; // road capacity is counted in basic infantry brigades (mechanised use 1.5 times as much, armour twice)
 const SUP_BRIGS=[30,12,6,6]; // brigades each class of road can keep supplied: motorway, highway, rural highway, main road
 const SUPCAP=SUP_BRIGS.map(n=>n*SUP_BRIG);
 const SUP_K=[1,1.1,1.5,2]; // supply keeps to the big roads more than orders do: per km, by class
@@ -2694,14 +2694,14 @@ function supplyLine(u){
   const f=r.need?r.got/r.need:1,amt=`<b style="color:${supCol(f)}">${Math.round(f*100)}%</b> of its needs (${+r.got.toFixed(1)} of ${r.need} a combat update)`;
   return`Supplied from <b style="color:var(--ink)">${esc(R.depot.name)}</b>, ${Math.round(r.km)} km by road: gets ${amt}`+
     (r.extra&&r.extra.length?`, over ${r.extra.length+1} routes`:'')+
-    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${SUP_BRIGS[RG.E[r.tight].c]} brigades) is used up by units nearer the depot, and no other road has room.`:'.');
+    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${SUP_BRIGS[RG.E[r.tight].c]} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.');
 }
 function setSupplyOn(on){
   supplyOn=on;$('supplyTog').textContent='Supply: '+(on?'on':'off');$('supplyTog').setAttribute('aria-pressed',on);$('supplyTog').classList.toggle('on',on);
   $('supLegend').hidden=!on;supplyTick();
 }
 $('supLegend').innerHTML=`<div class="sup-grad"></div><div class="sup-ends"><span>Plenty left</span><span>None left</span></div>`+
-  RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${SUP_BRIGS[i]} brigades</span>`).join('')+
+  RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${SUP_BRIGS[i]} inf. brigades</span>`).join('')+
   '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: how much more could still get through to that road from the depot.</small>';
 $('supplyTog').onclick=()=>{setSupplyOn(!supplyOn);save()};
 
