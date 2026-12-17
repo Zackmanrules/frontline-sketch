@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=67;
+const BUILD=68;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -2269,6 +2269,7 @@ function push(u,prev){
     (marks.breaches||(marks.breaches=[])).push({side:other(u.side),unit:u.id,mp:[[capsule(A,U,h+700*k)]]});
     flash(`${uName(u)} broke through the enemy line.`);
   }
+  noteTaken(u.side,took);
   gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
   if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
   return true;
@@ -2283,6 +2284,7 @@ function exploit(u,U,h,k){
   let b=B.findLast(x=>x.unit===u.id);if(!b)B.push(b={side:other(u.side),unit:u.id,mp:[]});
   b.mp=pc('union',b.mp,[[capsule(A,U,h+700*k)]])||b.mp;
   if(!took.length)return false;
+  noteTaken(u.side,took);
   gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
   if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
   return true;
@@ -2301,6 +2303,7 @@ function fillGaps(movers){
     // if either is already through the line, the enemy front stays cut across the joined stretch too
     for(const u of[a.u,b.u])if(u.broke){const br=(marks.breaches||[]).findLast(x=>x.unit===u.id);if(br)br.mp=pc('union',br.mp,ring(h+700*k))||br.mp}
     if(!took.length)continue;
+    noteTaken(a.u.side,took);
     gains[a.u.side]=pc('union',gains[a.u.side],took)||gains[a.u.side];
     if(gains[en].length)gains[en]=pc('difference',gains[en],took)||gains[en];
     out.add(en);
@@ -2321,6 +2324,13 @@ function groundChanged(sides){
   refreshFronts();redrawFronts();drawGray(false);drawGround();drawGains();tally();
 }
 const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',padding:1.5});
+// when each piece of ground was taken in battle (marks.taken[side]: {t: clock hours, mp}), for supply into it; pieces
+// taken in the same hour go together (timed by the latest), and ones supply has long since reached everywhere are dropped
+function noteTaken(side,took){
+  if(!took||!took.length)return;const T=(marks.taken||(marks.taken={blue:[],red:[]}))[side];
+  const last=T[T.length-1];if(last&&Math.floor(last.t)===Math.floor(clockH)){last.mp=pc('union',last.mp,took)||last.mp;last.t=clockH}else T.push({t:clockH,mp:took});
+  for(const sd of['blue','red'])marks.taken[sd]=marks.taken[sd].filter(e=>(clockH-e.t-OCC_DELAY)*OCC_KMH<500);
+}
 const normGains=g=>g&&!Array.isArray(g)&&Array.isArray(g.blue)&&Array.isArray(g.red)?{blue:g.blue,red:g.red}:{blue:[],red:[]};
 function drawGains(){
   gainLayer.clearLayers();
@@ -2533,7 +2543,10 @@ function wetRunAt(P,arc,s){
 const SUP_BRIG=BRIG.inf.use; // road capacity is counted in basic infantry brigades (mechanised use 1.5 times as much, armour twice)
 const SUP_BRIGS=[30,12,6,6]; // brigades each class of road can keep supplied: motorway, highway, rural highway, main road
 const SUPCAP=SUP_BRIGS.map(n=>n*SUP_BRIG);
-const SUP_K=[1,1.1,1.5,2]; // supply keeps to the big roads more than orders do: per km, by class
+const SUP_K=[1,1.1,1.5,2];
+// ground taken in battle: supply follows a day after the fighting, then pushes into it along the roads about OCC_KMH km
+// an hour from where it was held before; units standing on it get only OCC_SHARE of what they draw
+const OCC_DELAY=24,OCC_KMH=1,OCC_SHARE=.75; // supply keeps to the big roads more than orders do: per km, by class
 const SUP_W=[7,6,4.5,3.5];
 let depots=[],supplyOn=false,supRes={blue:null,red:null},supSig='',supSeq=0,supTimer=null,supLast=0,terrVer=0;
 const supNeed=u=>(u.brigs||[]).reduce((t,b)=>t+BRIG[b.kind].use,0);
@@ -2565,6 +2578,13 @@ async function computeSupply(side){
       for(let j=1;j<m;j++)if(foe(f[i]+dx*j/m,f[i+1]+dy*j/m))return true}return false};
   const badEdge=ei=>{let b=edgeBad.get(ei);if(b===undefined)edgeBad.set(ei,b=dupe(ei)||lineFoe(E[ei].g));return b};
   const inBox=v=>X[v]>=bx[0]&&X[v]<=bx[2]&&Y[v]>=bx[1]&&Y[v]<=bx[3];
+  // ground this side took in battle: how far (m by road) supply has pushed into it by now (-1: not taken ground)
+  const bb=mp=>{let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const poly of mp)for(const[x,y]of poly[0]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return{mp,x0,y0,x1,y1}};
+  const mineG=(gains[side]||[]).map(poly=>bb([poly])),tk=((marks.taken&&marks.taken[side])||[]).map(e=>({t:e.t,...bb(e.mp)}));
+  const inB=(q,g)=>q[0]>=g.x0&&q[0]<=g.x1&&q[1]>=g.y0&&q[1]<=g.y1&&inMP(q,g.mp);
+  const takenAt=(lon,lat)=>{const q=toW([lat,lon]);if(!mineG.some(g=>inB(q,g)))return null;let t=-Infinity;for(const e of tk)if(e.t>t&&inB(q,e))t=e.t;return t};
+  const reachOf=t=>t===null?-1:t===-Infinity?Infinity:Math.max(0,clockH-t-OCC_DELAY)*OCC_KMH*1000;
+  const nodeReach=new Float64Array(n).fill(NaN),reachAt=v=>{if(Number.isNaN(nodeReach[v]))nodeReach[v]=reachOf(takenAt(X[v],Y[v]));return nodeReach[v]};
   let S=nearRoads(D.pos[1],D.pos[0],5000);if(!S.length)S=nearRoads(D.pos[1],D.pos[0],15000);
   if(!S.length)return{side,depot:D,units:new Map(us.map(u=>[u.id,{ok:false,why:'Its depot is not near a road.'}])),load:new Map()};
   // roads within 3 km of the depot are its own yard: they don't run short
@@ -2584,20 +2604,23 @@ async function computeSupply(side){
     twinsOf.set(ei,T);return T};
   // from the depot out along the roads `open` allows: the cheapest way to every junction
   function grow(open){
-    const g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),heap=[],dSeed=new Map(); // dSeed: node -> the stretch of road from the depot to it
+    const g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),heap=[],dSeed=new Map(),occ=new Float64Array(n); // occ: metres of taken ground on the way // dSeed: node -> the stretch of road from the depot to it
     const hpush=(f,v)=>{heap.push([f,v]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
     const hpop=()=>{const top=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top};
     for(const s of S){if(!open(s.e)||dupe(s.e))continue;const e=E[s.e];for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=dist*SUP_K[e.c];if(c<g[v]&&!badNode(v)&&!lineFoe(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;dSeed.set(v,{s,end:v===e.a?0:e.len});hpush(c,v)}}}
     const done=new Uint8Array(n);
     while(heap.length){const[c,v]=hpop();if(done[v])continue;done[v]=1;
       for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a;if(!inBox(w)||badNode(w)||badEdge(ei)||!open(ei))continue;const cw=c+e.len*SUP_K[e.c];
-        if(cw<g[w]){g[w]=cw;via[w]=ei;dSeed.delete(w);hpush(cw,w)}}}
-    return{g,via,dSeed};
+        if(cw>=g[w])continue;const rw=reachAt(w),ow=rw<0?0:occ[v]+e.len;if(ow>rw&&rw>=0)continue;
+        g[w]=cw;via[w]=ei;occ[w]=ow;dSeed.delete(w);hpush(cw,w)}}
+    return{g,via,dSeed,occ};
   }
   // a unit's way home on such a network, from the nearest of its roads that leads there
   function wayHome(C,T,open){
     let best=null;
-    for(const c of C){if(!open(c.e))continue;const e=E[c.e];for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(T.g[v]===Infinity||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
+    for(const c of C){if(!open(c.e))continue;const e=E[c.e],at=subRoad(e,c.s,c.s),ra=reachOf(takenAt(at[0],at[1]));
+      for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(T.g[v]===Infinity||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
+        if(ra>=0&&T.occ[v]+dist>ra)continue;
       const tot=T.g[v]+dist*SUP_K[e.c];if(!best||c.d<best.c.d-1||(Math.abs(c.d-best.c.d)<=1&&tot<best.tot))best={c,v,tot,end:v===e.a?0:e.len}}}
     if(!best)return null;
     const chain=[];let v=best.v,km=0;
@@ -2615,8 +2638,9 @@ async function computeSupply(side){
     const C0=C[0];C=C.filter(c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])});
     if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[u.pos,[t[1],t[0]]]});continue}
     const w=wayHome(C,T0,all),at=subRoad(E[C[0].e],C[0].s,C[0].s);
-    if(!w){res.set(u.id,{ok:false,why:'Cut off: no road back to the depot.',conn:[u.pos,[at[1],at[0]]]});continue}
-    const r={ok:true,conn:[u.pos,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[]};
+    if(!w){const tu=takenAt(u.pos[1],u.pos[0]);
+      res.set(u.id,{ok:false,why:tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${OCC_KMH*24} km a day along the roads).`):'Cut off: no road back to the depot.',conn:[u.pos,[at[1],at[0]]]});continue}
+    const r={ok:true,conn:[u.pos,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
     res.set(u.id,r);W.push({r,C,w});
   }
   // supply flows out from the depot, nearest units first: each takes what's left on the tightest road of its way, and
@@ -2634,7 +2658,7 @@ async function computeSupply(side){
     for(const x of short){if(!T){if(grows++>=16)break;T=grow(open)}
       const w2=wayHome(x.C,T,open);if(!w2)continue;const t2=take(w2.path,x.want);
       if(t2.room>0){x.want-=t2.room;x.r.extra.push(w2)}if(t2.tight!=null||t2.room<=0)T=null}}
-  for(const x of W){x.r.got=x.r.need-x.want;if(x.want<=1e-6)x.r.tight=null}
+  for(const x of W){x.r.drawn=x.r.need-x.want;x.r.got=x.r.drawn*(x.r.occ?OCC_SHARE:1);if(x.want<=1e-6)x.r.tight=null}
   // what more could still get through to each road along the routes drawn: the room on the tightest road between it and
   // the depot (supply has to come through everything upstream, so this never grows going outward)
   const avail=new Map();
@@ -2646,7 +2670,8 @@ async function computeSupply(side){
 function supplySig(){
   const live=supplyOn||!!(byId(selId)&&!getSel().type);
   if(!live)return'';
-  return JSON.stringify([terrVer,depots,units.map(u=>[u.id,u.side,Math.round(u.pos[0]*500),Math.round(u.pos[1]*500),supNeed(u)])]);
+  const pushing=['blue','red'].some(sd=>((marks.taken&&marks.taken[sd])||[]).length);
+  return JSON.stringify([terrVer,pushing?Math.floor(clockH):0,depots,units.map(u=>[u.id,u.side,Math.round(u.pos[0]*500),Math.round(u.pos[1]*500),supNeed(u)])]);
 }
 function supplyTick(){
   const sig=supplySig();drawSupply();
@@ -2694,6 +2719,7 @@ function supplyLine(u){
   const f=r.need?r.got/r.need:1,amt=`<b style="color:${supCol(f)}">${Math.round(f*100)}%</b> of its needs (${+r.got.toFixed(1)} of ${r.need} a combat update)`;
   return`Supplied from <b style="color:var(--ink)">${esc(R.depot.name)}</b>, ${Math.round(r.km)} km by road: gets ${amt}`+
     (r.extra&&r.extra.length?`, over ${r.extra.length+1} routes`:'')+
+    (r.occ?`. It stands on taken ground, so only ${Math.round(OCC_SHARE*100)}% of what it draws (${+r.drawn.toFixed(1)}) reaches it`:'')+
     (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${SUP_BRIGS[RG.E[r.tight].c]} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.');
 }
 function setSupplyOn(on){
