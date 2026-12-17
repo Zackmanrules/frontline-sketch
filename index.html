@@ -2338,11 +2338,11 @@ async function computeSupply(side){
   const {X,Y,adj,E}=RG,n=X.length,nodeBad=new Int8Array(n),edgeBad=new Map(),foe=heldTest(other(side)),own=(lon,lat)=>!foe(lon,lat),enemyAt=(sd,lon,lat)=>foe(lon,lat);
   // supply never runs through ground the enemy holds, including what it has taken in attacks (no-man's land is open)
   const badNode=v=>{if(!nodeBad[v])nodeBad[v]=own(X[v],Y[v])?1:2;return nodeBad[v]===2};
-  const badEdge=ei=>{let b=edgeBad.get(ei);if(b===undefined){const e=E[ei];b=false;
-      // every 2 km along the road (its ends are checked as nodes)
-      for(let d=2000,i=1;d<e.len&&!b;d+=2000){while(i<e.cum.length-1&&e.cum[i]<d)i++;const t=(d-e.cum[i-1])/((e.cum[i]-e.cum[i-1])||1);
-        if(!own(e.g[2*i-2]+(e.g[2*i]-e.g[2*i-2])*t,e.g[2*i-1]+(e.g[2*i+1]-e.g[2*i-1])*t))b=true}
-      edgeBad.set(ei,b)}return b};
+  // a stretch of road touches enemy ground: checked at every bend and every 500 m between
+  const lineFoe=f=>{for(let i=0;i<f.length;i+=2){if(foe(f[i],f[i+1]))return true;if(i+2>=f.length)break;
+      const dx=f[i+2]-f[i],dy=f[i+3]-f[i+1],m=Math.hypot(dx*MLAT*Math.cos(f[i+1]*D2M),dy*MLAT)/500;
+      for(let j=1;j<m;j++)if(foe(f[i]+dx*j/m,f[i+1]+dy*j/m))return true}return false};
+  const badEdge=ei=>{let b=edgeBad.get(ei);if(b===undefined)edgeBad.set(ei,b=lineFoe(E[ei].g));return b};
   const inBox=v=>X[v]>=bx[0]&&X[v]<=bx[2]&&Y[v]>=bx[1]&&Y[v]<=bx[3];
   // from the depot out along the roads
   const g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),heap=[];
@@ -2351,7 +2351,7 @@ async function computeSupply(side){
   let S=nearRoads(D.pos[1],D.pos[0],5000);if(!S.length)S=nearRoads(D.pos[1],D.pos[0],15000);
   if(!S.length)return{side,depot:D,units:new Map(us.map(u=>[u.id,{ok:false,why:'Its depot is not near a road.'}])),load:new Map()};
   const dSeed=new Map(); // node -> the stretch of road from the depot to it
-  for(const s of S){const e=E[s.e];for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=dist*RCLS[e.c].k;if(c<g[v]){g[v]=c;dSeed.set(v,{s,end:v===e.a?0:e.len});hpush(c,v)}}}
+  for(const s of S){const e=E[s.e];for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=dist*RCLS[e.c].k;if(c<g[v]&&!badNode(v)&&!lineFoe(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;dSeed.set(v,{s,end:v===e.a?0:e.len});hpush(c,v)}}}
   const done=new Uint8Array(n);
   while(heap.length){const[c,v]=hpop();if(done[v])continue;done[v]=1;
     for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a;if(!inBox(w)||badNode(w)||badEdge(ei))continue;const cw=c+e.len*RCLS[e.c].k;
@@ -2366,7 +2366,7 @@ async function computeSupply(side){
     const C0=C[0];C=C.filter(c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])});
     if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[u.pos,[t[1],t[0]]]});continue}
     let best=null;
-    for(const c of C){const e=E[c.e];for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(g[v]===Infinity)continue;
+    for(const c of C){const e=E[c.e];for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(g[v]===Infinity||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
       const tot=g[v]+dist*RCLS[e.c].k;if(!best||c.d<best.c.d-1||(Math.abs(c.d-best.c.d)<=1&&tot<best.tot))best={c,v,tot,end:v===e.a?0:e.len}}}
     const at=subRoad(E[C[0].e],C[0].s,C[0].s);
     if(!best){res.set(u.id,{ok:false,why:'Cut off: no road back to the depot.',conn:[u.pos,[at[1],at[0]]]});continue}
