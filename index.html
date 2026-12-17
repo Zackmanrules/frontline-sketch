@@ -266,6 +266,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <details id="debug">
     <summary>Testing options</summary>
     <label class="chk"><input type="checkbox" id="optJoin" checked> Split fronts stay joined</label>
+    <label class="chk"><input type="checkbox" id="optJump"> Units jump straight to their sector</label>
     <label class="chk"><input type="checkbox" id="optCatchOn"> Own front catches up to the advance</label>
     <div id="catchOpts">
     <label class="num">Catches up after <input type="number" id="optCatch" min="0" max="48" step="0.5"> h</label>
@@ -374,7 +375,19 @@ const ENEMY_F={inf:.75,mech:.9,arm:.9};
 const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
 // a unit moves at the pace of its slowest brigade
 const mkind=u=>{const B=u.brigs||[];let k=B.length?B[0].kind:u.kind;for(const b of B)if(SPEED[b.kind]<SPEED[k])k=b.kind;return k};
-const speedNow=u=>{const k=mkind(u);return SPEED[k]*(friendlyAt(u)?1:ENEMY_F[k])*(u.retreat?.6:1)}; // retreating: 0.6x
+const speedNow=u=>{const k=mkind(u);return SPEED[k]*(friendlyAt(u)?1:ENEMY_F[k])*(u.retreat?.6:1)*roadF(u)}; // retreating: 0.6x
+// on a road: motorways and highways 1.5x, rural highways and main roads 1.25x (the road within 40 m of the unit;
+// worked out again every 50 m or so it moves)
+const ROAD_F=[1.5,1.5,1.25,1.25],roadAt=new WeakMap();
+function roadsNearMovers(){
+  roadIndex().then(()=>{for(const u of units)if(u.exec)for(const k of tilesIn('d',u.pos[1]-.2,u.pos[0]-.2,u.pos[1]+.2,u.pos[0]+.2))loadTile('d',k).catch(()=>{})}).catch(()=>{});
+}
+function roadF(u){
+  if(!RG.E.length)return 1;
+  const c=roadAt.get(u);if(c&&Math.abs(c.lat-u.pos[0])<.0004&&Math.abs(c.lon-u.pos[1])<.0005)return c.f;
+  let f=1,cl=null;for(const r of nearRoads(u.pos[1],u.pos[0],40))if(ROAD_F[RG.E[r.e].c]>f){f=ROAD_F[RG.E[r.e].c];cl=RG.E[r.e].c}
+  roadAt.set(u,{lat:u.pos[0],lon:u.pos[1],f,cl});return f;
+}
 const KINDS={inf:'Infantry',arm:'Armor',mech:'Mech'},KIND_ADJ={inf:'infantry',arm:'armored',mech:'mechanized'};
 const SIZES={X:'brigade',XX:'division',XXX:'corps'},RANK={X:1,XX:2,XXX:3};
 const KIND_NAME={inf:'Infantry',arm:'Armored',mech:'Mechanized'},KIND_SHORT={inf:'Inf',arm:'Arm',mech:'Mech'};
@@ -409,7 +422,7 @@ function agg(u){
     o.mp+=b.mp;o.mpM+=t.mp;o.sup+=b.sup;o.supM+=t.sup;o.use+=t.use;o.org+=b.org*t.mp;o.str+=st*t.mp;
     o.atk+=t.atk*t.mp;o.def+=t.def*t.mp;o.brk+=t.brk*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
   for(const k of['org','str','atk','def','brk'])o[k]/=o.mpM; // weighted by establishment
-  o.onFront=!!(u.sector&&feats.some(f=>f.id===u.sector.front));
+  o.onFront=!!(u.sector&&!u.going&&feats.some(f=>f.id===u.sector.front));
   o.atkE=o.atk*o.str;o.brkE=o.brk*o.str;o.defE=o.def*o.str*(o.onFront?1+BAL.frontDef/100:1);
   return o;
 }
@@ -442,7 +455,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=73;
+const BUILD=74;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -472,7 +485,7 @@ let imperial=true;
 const KM_MI=1.609344,dk=(km,dp=1)=>(imperial?km/KM_MI:km).toFixed(dp),DU=()=>imperial?'mi':'km',dkm=(km,dp=1)=>`${dk(km,dp)} ${DU()}`,
   dArea=km2=>`${Math.round(imperial?km2/2.589988:km2).toLocaleString()} ${imperial?'mi²':'km²'}`;
 let clockH=0,epoch=null,running=false,rate=.1667,gains={blue:[],red:[]};
-let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true;
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true,optJump=false;
 const past=[],future=[];
 let ogroups=[],activeOg=null,odrag=null; // order groups; the one orders are drawn into; the unit being dragged into one
 const groups=new Map(),ugroups=new Map();
@@ -485,7 +498,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
+const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,optJump,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -712,6 +725,8 @@ function loadScenario(sc,quiet){
   if(!quiet)flash(`Loaded: ${sc.name}. Ctrl+Z to undo.`);
 }
 function renderAll(){
+  // a unit that stopped on its way to a sector (order cancelled or cut short) doesn't hold it
+  for(const u of units)if(u.going&&!(u.exec&&u.order)){delete u.going;u.sector=null}
   nameFronts();cleanSectors();showClock();ordersPanel();
   drawGains();
   for(const g of groups.values())g.remove();groups.clear();
@@ -760,8 +775,9 @@ const tile=(l,v,hov)=>hov?`<div class="stat hov" tabindex="0" aria-label="${l} b
 function speedHover(u){
   const k=mkind(u),f=SPEED[k],e=f*ENEMY_F[k],here=friendlyAt(u);
   return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
-    hrow('Water crossing',`—<small>${imperial?'mph':'km/h'}</small>`,'ph')+hrow('Road speed bonus','—<small>%</small>','ph')+
-    `<p>Enemy territory covers no-man\u2019s land too. Water crossings and roads don\u2019t affect movement yet.</p>`;
+    hrow('Water crossing',`—<small>${imperial?'mph':'km/h'}</small>`,'ph')+
+    hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
+    `<p>Enemy territory covers no-man\u2019s land too. Water crossings don\u2019t affect movement yet.</p>`;
 }
 const brigName=(u,b)=>RANK[u.size]===1?uName(u):`${ord(b.i)} ${KIND_SHORT[b.kind]} Brigade`;
 function statsPanel(u){
@@ -797,7 +813,7 @@ function unitPanel(u){
   let h='';
   const sf=u.sector&&feats.find(x=>x.id===u.sector.front);
   h+=`<div class="up-sec"><p class="note">Frontage: <b style="color:var(--ink)">${dkm(frontageKm(u))}</b><br>`+
-    (sf?`Holds <b style="color:var(--ink)">${dkm(sectorKm(u,sf))}</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
+    (sf?`${u.going?'Heading for':'Holds'} <b style="color:var(--ink)">${dkm(sectorKm(u,sf))}</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
        :'No sector. Drag it onto a front to assign one.')+'<br>'+supplyLine(u)+'</p></div>';
   if(RANK[u.size]===2){const B=u.brigs||[];
     h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}</div>`+(B.length?B.map(b=>{const t=BRIG[b.kind];
@@ -1063,6 +1079,16 @@ el.addEventListener('pointermove',e=>{
   const km=pathKm(Q.map(ll)),full=frontageKm(u);
   $('hint').textContent=`${uName(u)} → ${frontName(hit.f)}: ${dkm(km)} sector`+(sec.others.length?`, sharing the stretch with ${sec.others.map(o=>uName(o.u)).join(', ')}`:km<full-.3?` (frontage ${dkm(full)}, squeezed by neighbours)`:'');
 });
+// a unit given a sector goes there itself: back where it was dragged from, with an order to the middle of the sector
+// (by road where that's quicker, the planned road route found in the background), executed straight away
+function toSector(u,from,to){
+  u.pos=from.slice();const direct=[from.slice(),to];u.order=direct;u.exec=true;u.going=true;
+  findRoute(from,to,true).then(r=>{
+    if(u.order!==direct)return;
+    if(r&&r.road){const pts=thinPath(r.path);if(pts.length>=2){u.order=[u.pos.slice(),...pts.slice(1,-1),to];renderAll();save();return}}
+    routeOrderOverWater(direct).then(w=>{if(u.order!==direct||(!w.bridges&&!w.round))return;const P=L.LineUtil.simplify(w.pts.map(lp),.8).map(toLL);P[0]=u.pos.slice();u.order=P;renderAll();save()},()=>{});
+  },()=>{});
+}
 function joinOrder(o,S){
   let best=Infinity,bi=1,bq=o.orig[0],bs=0;
   for(let i=1;i<o.orig.length;i++){
@@ -1076,7 +1102,7 @@ function joinOrder(o,S){
 }
 const endUdrag=()=>{
   if(!udrag)return;
-  const {u,o,moved,target,merge}=udrag,udrag0=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
+  let {u,o,moved,target,merge}=udrag;const udrag0=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
   if(moved&&merge&&mergeInto(u,merge)){quietUntil=Date.now()+300;renderAll();save();return}
   if(moved&&!target&&wetLL(u.pos)){
     const w=udrag0.was;u.pos=w.pos;u.order=w.order;u.sector=w.sector;past.pop();
@@ -1093,8 +1119,9 @@ const endUdrag=()=>{
       const Q=subPath(P,arc,s1,s2),mid=subPath(P,arc,(s1+s2)/2,(s1+s2)/2)[0];
       let S=behind([Q[0],mid,Q[Q.length-1]],f,38)[1];
       for(const d of[24,56,80,110]){if(!wetLL(toLL(S)))break;S=behind([Q[0],mid,Q[Q.length-1]],f,d)[1]}
-      u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);
-      flash(`${uName(u)} now holds ${dkm(pathKm(Q.map(ll)))} of ${frontName(f)}`+(others.length?`, sharing it with ${others.map(o=>uName(o.u)).join(', ')}.`:'.'));
+      const msg=`${dkm(pathKm(Q.map(ll)))} of ${frontName(f)}`+(others.length?`, sharing it with ${others.map(o=>uName(o.u)).join(', ')}`:'');
+      if(optJump){delete u.going;u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);flash(`${uName(u)} now holds ${msg}.`)}
+      else{toSector(u,udrag0.was.pos,toLL(S));o=null;flash(`${uName(u)} is heading for its sector: ${msg}.`)}
     }else if(u.sector){
       const f=feats.find(x=>x.id===u.sector.front);
       if(!f||project(f.pts.map(lp),arcs(f.pts.map(lp)),lp(u.pos)).d>60){flash(`${uName(u)} left its sector on ${f?frontName(f):'the front'}.`);u.sector=null}
@@ -1619,6 +1646,7 @@ function setBase(b){
 function setDark(on){dark=on;document.body.classList.toggle('dark',on);$('darkTog').textContent='Dark map: '+(on?'on':'off');$('darkTog').setAttribute('aria-pressed',on);$('darkTog').classList.toggle('on',on);save();renderAll()}
 $('darkTog').onclick=()=>setDark(!dark);
 $('optJoin').onchange=e=>{optJoin=e.target.checked;save()};
+$('optJump').onchange=e=>{optJump=e.target.checked;save()};
 function setKind(k){kind=k;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));save()}
 function setSize(z){size=z;document.querySelectorAll('[data-size]').forEach(b=>b.classList.toggle('on',b.dataset.size===z));$('sizeLbl').textContent='Size: '+SIZES[z];save()}
 const edit=fn=>{const o=getSel();if(!o)return;commit();fn(o);renderAll();save()};
@@ -1753,7 +1781,7 @@ function tick(now){
   const dh=Math.min(.25,(now-last)/1000)*rate;last=now;
   const done=simulate(dh);
   if(done.length){renderAll();flash(`${done.map(uName).join(', ')} reached ${done.length>1?'their objectives':'its objective'}.`)}
-  if(now-lastUi>500){lastUi=now;showClock();if(units.some(u=>u.exec)){roster();ordersPanel();tally()}{const s=getSel();if(s&&s.kind)panel()}if(activeB().length)battlesUi();supplyTick()}
+  if(now-lastUi>500){lastUi=now;showClock();if(units.some(u=>u.exec)){roster();ordersPanel();tally();roadsNearMovers()}{const s=getSel();if(s&&s.kind)panel()}if(activeB().length)battlesUi();supplyTick()}
   if(now-lastSave>2000){lastSave=now;save()}
   requestAnimationFrame(tick);
 }
@@ -1764,7 +1792,7 @@ function simulate(dh){
   for(const u of units){
     if(!u.exec||!u.order||(udrag&&udrag.u===u)||busy.has(u.id))continue;
     const prev=u.pos;
-    if(advance(u,speedNow(u)*1000*dh)){done.push(u);delete u.retreat}
+    if(advance(u,speedNow(u)*1000*dh)){done.push(u);delete u.retreat;delete u.going}
     if(!u.retreat){if(push(u,prev))pushed.add(other(u.side));movers.push({u,prev})}
     moveUnit(u);
   }
@@ -1781,7 +1809,7 @@ $('rate').onchange=e=>{rate=+e.target.value;save()};
 function execute(go,what){
   if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
   commit();
-  for(const u of go){u.exec=true;u.sector=null;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
+  for(const u of go){u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
   flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'5 mph':'8 km/h'}.`:''));
   renderAll();save();if(!running)setRunning(true);else showClock();
 }
@@ -1799,7 +1827,7 @@ const activeB=()=>battles.filter(b=>!b.done);
 const RETREAT_KM=10;
 // a unit's line, as [a,b] in mercator metres: its sector, or its front width across the way to `from`
 function lineOf(d,from){
-  const f=d.sector&&feats.find(x=>x.id===d.sector.front);
+  const f=d.sector&&!d.going&&feats.find(x=>x.id===d.sector.front);
   if(f)return{a:toW(d.sector.a),b:toW(d.sector.b),f};
   const W=toW(d.pos),v=unit(sub(toW(from),W)),n=[-v[1],v[0]],h=frontageKm(d)*500*kAt(W);
   return{a:add(W,n,-h),b:add(W,n,h),f:null};
@@ -1832,7 +1860,7 @@ function resolve(b){
   const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>x.c.dist<=BAL.contact*1000*1.5):[];
   if(!D||!C.length){b.done={t:clockH,result:!D?'The defender is gone.':'The attackers moved off.'};return}
   b.att=C.map(x=>x.A.id);
-  const dA=agg(D),sf=D.sector&&feats.find(x=>x.id===D.sector.front),onFront=!!sf;
+  const dA=agg(D),sf=D.sector&&!D.going&&feats.find(x=>x.id===D.sector.front),onFront=!!sf;
   const held=sf?sectorKm(D,sf):0,over=sf&&held>dA.w*1.03?dA.w/held:1; // a sector longer than its front width thins the defense
   const defP=dA.def*dA.str*(onFront?1+BAL.frontDef/100:1)*over;
   // the defender's brigades stand side by side along its line: each is engaged where an attack covers its stretch
@@ -2780,14 +2808,14 @@ let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);if(s.terrD)terr=terrFromDiff(s.theater,s.terrD);else{terr=s.terr;markAllMod(s.theater)}marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;supplyOn=s.supplyOn===true;imperial=s.imperial!==false;depots=Array.isArray(s.depots)?s.depots:structuredClone(SCENARIOS.find(x=>x.data===s.theater)?.depots||[]);size=s.sizeV===2&&SIZES[s.size]?s.size:size;
+    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;supplyOn=s.supplyOn===true;imperial=s.imperial!==false;optJump=s.optJump===true;depots=Array.isArray(s.depots)?s.depots:structuredClone(SCENARIOS.find(x=>x.data===s.theater)?.depots||[]);size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;if(typeof s.breakMi==='number')BREAK_MI=s.breakMi;if(Array.isArray(s.battles))battles=s.battles;if(typeof s.rng==='number')rng=s.rng;nextCombatH=typeof s.nextCombatH==='number'?s.nextCombatH:null;if(s.bal)for(const k in BAL)if(typeof s.bal[k]==='number')BAL[k]=s.bal[k];
     resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true;console.error(e)}
 // a save we couldn't use (its map data didn't load, or it's broken): keep a copy rather than overwrite it
 if(fresh&&localStorage.getItem(KEY)){holdSave=true;try{localStorage.setItem(KEY+'.backup',localStorage.getItem(KEY))}catch(e){}
   setTimeout(()=>flash('Your last game could not be restored, so a new one started. It is kept until you change something: reload to try again.'),800)}
-$('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;unitsUi();balShow();battlesUi();$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setSupplyOn(supplyOn);drawDepots();setTool('pan');
+$('optJoin').checked=optJoin;$('optJump').checked=optJump;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;unitsUi();balShow();battlesUi();$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setSupplyOn(supplyOn);drawDepots();setTool('pan');
 if(fresh)loadScenario(SCENARIOS.find(x=>x.data===DEFAULT_SCEN)||SCENARIOS[0],true); // first visit (or a save we can't use): start on the default scenario
 else{resetGround();renderAll()}
 }
