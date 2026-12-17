@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=68;
+const BUILD=69;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -2603,7 +2603,7 @@ async function computeSupply(side){
         const[sh,lo]=f.len<e.len?[f,e]:[e,f];if(along(sh).filter(q=>distTo(q[0],q[1],lo.g)<80).length>=2)T.push(ej)}}
     twinsOf.set(ei,T);return T};
   // from the depot out along the roads `open` allows: the cheapest way to every junction
-  function grow(open){
+  function grow(open,free){ // free: as if all taken ground were already open to supply
     const g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),heap=[],dSeed=new Map(),occ=new Float64Array(n); // occ: metres of taken ground on the way // dSeed: node -> the stretch of road from the depot to it
     const hpush=(f,v)=>{heap.push([f,v]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
     const hpop=()=>{const top=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top};
@@ -2611,26 +2611,38 @@ async function computeSupply(side){
     const done=new Uint8Array(n);
     while(heap.length){const[c,v]=hpop();if(done[v])continue;done[v]=1;
       for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a;if(!inBox(w)||badNode(w)||badEdge(ei)||!open(ei))continue;const cw=c+e.len*SUP_K[e.c];
-        if(cw>=g[w])continue;const rw=reachAt(w),ow=rw<0?0:occ[v]+e.len;if(ow>rw&&rw>=0)continue;
+        if(cw>=g[w])continue;const rw=reachAt(w),ow=rw<0?0:occ[v]+e.len;if(ow>rw&&rw>=0&&!free)continue;
         g[w]=cw;via[w]=ei;occ[w]=ow;dSeed.delete(w);hpush(cw,w)}}
     return{g,via,dSeed,occ};
   }
   // a unit's way home on such a network, from the nearest of its roads that leads there
-  function wayHome(C,T,open){
+  function wayHome(C,T,open,free){
     let best=null;
     for(const c of C){if(!open(c.e))continue;const e=E[c.e],at=subRoad(e,c.s,c.s),ra=reachOf(takenAt(at[0],at[1]));
       for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(T.g[v]===Infinity||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
-        if(ra>=0&&T.occ[v]+dist>ra)continue;
+        if(ra>=0&&T.occ[v]+dist>ra&&!free)continue;
       const tot=T.g[v]+dist*SUP_K[e.c];if(!best||c.d<best.c.d-1||(Math.abs(c.d-best.c.d)<=1&&tot<best.tot))best={c,v,tot,end:v===e.a?0:e.len}}}
     if(!best)return null;
     const chain=[];let v=best.v,km=0;
     while(T.via[v]>=0){chain.push(T.via[v]);const e=E[T.via[v]];km+=e.len;v=e.a===v?e.b:e.a}
     const ds=T.dSeed.get(v),first=subRoad(E[best.c.e],best.c.s,best.end);
     km+=Math.abs(best.c.s-best.end)+(ds?Math.abs(ds.s.s-ds.end):0);
-    return{c:best.c,tot:best.tot,chain,first:{e:best.c.e,g:first},dep:ds&&{e:ds.s.e,g:subRoad(E[ds.s.e],ds.end,ds.s.s)},km:km/1000,
+    return{root:v,c:best.c,tot:best.tot,chain,first:{e:best.c.e,g:first},dep:ds&&{e:ds.s.e,g:subRoad(E[ds.s.e],ds.end,ds.s.s)},km:km/1000,
       path:[...new Set([best.c.e,...chain,...(ds?[ds.s.e]:[])])]};
   }
-  const all=()=>true,T0=grow(all),res=new Map(),W=[];
+  const all=()=>true,T0=grow(all),res=new Map(),W=[];let Tfree=null;
+  // a unit waiting on taken ground: its way home as if the ground were open, split where supply has got to so far
+  function waiting(C){
+    const w=wayHome(C,Tfree||(Tfree=grow(all,true)),all,true);if(!w)return null;
+    const live=[],rest=[];if(w.dep)live.push(w.dep);let cur=w.root,d=0,stop=false;
+    for(const ei of[...w.chain].reverse()){const e=E[ei],nx=e.a===cur?e.b:e.a,from=e.a===cur?0:e.len,to=e.len-from;
+      if(stop){rest.push({g:e.g});cur=nx;continue}
+      const r=reachAt(nx);d=r<0?0:d+e.len;
+      if(r<0||d<=r)live.push({e:ei,g:e.g});
+      else{const ok=Math.max(0,r-(d-e.len)),cut=from+(to>from?ok:-ok);if(ok>0)live.push({e:ei,g:subRoad(e,from,cut)});rest.push({g:subRoad(e,cut,to)});stop=true}
+      cur=nx}
+    rest.push({g:w.first.g});return{live,rest};
+  }
   for(const u of us){
     let C=nearRoads(u.pos[1],u.pos[0],5000);if(!C.length)C=nearRoads(u.pos[1],u.pos[0],15000);
     if(!C.length){res.set(u.id,{ok:false,why:'No road within 15 km.'});continue}
@@ -2639,7 +2651,7 @@ async function computeSupply(side){
     if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[u.pos,[t[1],t[0]]]});continue}
     const w=wayHome(C,T0,all),at=subRoad(E[C[0].e],C[0].s,C[0].s);
     if(!w){const tu=takenAt(u.pos[1],u.pos[0]);
-      res.set(u.id,{ok:false,why:tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${OCC_KMH*24} km a day along the roads).`):'Cut off: no road back to the depot.',conn:[u.pos,[at[1],at[0]]]});continue}
+      res.set(u.id,{ok:false,wait:tu!==null&&tu>-Infinity?waiting(C):null,why:tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${OCC_KMH*24} km a day along the roads).`):'Cut off: no road back to the depot.',conn:[u.pos,[at[1],at[0]]]});continue}
     const r={ok:true,conn:[u.pos,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
     res.set(u.id,r);W.push({r,C,w});
   }
@@ -2699,6 +2711,10 @@ function drawSupply(){
     const shown=new Set(),uu=only?[only]:units.filter(u=>u.side===side);
     for(const u of uu){const r=R.units.get(u.id);if(!r)continue;
       if(r.ok)for(const w of[r,...(r.extra||[])]){for(const ei of w.chain)if(!shown.has(ei)){shown.add(ei);road(RG.E[ei].g,ei)}road(w.first.g,w.first.e);if(w.dep)road(w.dep.g,w.dep.e)}}
+    // waiting to push into taken ground: supply's way so far, then dashed on to the unit
+    for(const u of uu){const r=R.units.get(u.id);if(!r||r.ok||!r.wait)continue;
+      for(const x of r.wait.live)if(!shown.has(x.e)||x.g!==RG.E[x.e].g){shown.add(x.e);road(x.g,x.e)}
+      for(const x of r.wait.rest)L.polyline(llOf(x.g),{renderer:supRenderer,color:'#9a9a9a',weight:3,dashArray:'6 7',opacity:.9,lineCap:'round',interactive:false}).addTo(supLayer)}
     for(const u of uu){const r=R.units.get(u.id);if(!r||!r.conn)continue;
       L.polyline(r.conn,{renderer:supRenderer,color:halo,weight:9,opacity:.8,lineCap:'round',interactive:false}).addTo(supLayer);
       L.polyline(r.conn,{renderer:supRenderer,color:r.ok?COL[side]:'#9a9a9a',weight:5.5,dashArray:r.ok?null:'6 7',lineCap:'round',interactive:false}).addTo(supLayer)}
