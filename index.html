@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=65;
+const BUILD=66;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -2533,6 +2533,7 @@ function wetRunAt(P,arc,s){
 const SUP_BRIG=6; // a brigade's use, give or take (infantry 4, mechanised 6, armour 8)
 const SUP_BRIGS=[30,12,6,6]; // brigades each class of road can keep supplied: motorway, highway, rural highway, main road
 const SUPCAP=SUP_BRIGS.map(n=>n*SUP_BRIG);
+const SUP_K=[1,1.1,1.5,2]; // supply keeps to the big roads more than orders do: per km, by class
 const SUP_W=[7,6,4.5,3.5];
 let depots=[],supplyOn=false,supRes={blue:null,red:null},supSig='',supSeq=0,supTimer=null,supLast=0,terrVer=0;
 const supNeed=u=>(u.brigs||[]).reduce((t,b)=>t+BRIG[b.kind].use,0);
@@ -2586,10 +2587,10 @@ async function computeSupply(side){
     const g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),heap=[],dSeed=new Map(); // dSeed: node -> the stretch of road from the depot to it
     const hpush=(f,v)=>{heap.push([f,v]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
     const hpop=()=>{const top=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top};
-    for(const s of S){if(!open(s.e)||dupe(s.e))continue;const e=E[s.e];for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=dist*RCLS[e.c].k;if(c<g[v]&&!badNode(v)&&!lineFoe(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;dSeed.set(v,{s,end:v===e.a?0:e.len});hpush(c,v)}}}
+    for(const s of S){if(!open(s.e)||dupe(s.e))continue;const e=E[s.e];for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=dist*SUP_K[e.c];if(c<g[v]&&!badNode(v)&&!lineFoe(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;dSeed.set(v,{s,end:v===e.a?0:e.len});hpush(c,v)}}}
     const done=new Uint8Array(n);
     while(heap.length){const[c,v]=hpop();if(done[v])continue;done[v]=1;
-      for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a;if(!inBox(w)||badNode(w)||badEdge(ei)||!open(ei))continue;const cw=c+e.len*RCLS[e.c].k;
+      for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a;if(!inBox(w)||badNode(w)||badEdge(ei)||!open(ei))continue;const cw=c+e.len*SUP_K[e.c];
         if(cw<g[w]){g[w]=cw;via[w]=ei;dSeed.delete(w);hpush(cw,w)}}}
     return{g,via,dSeed};
   }
@@ -2597,7 +2598,7 @@ async function computeSupply(side){
   function wayHome(C,T,open){
     let best=null;
     for(const c of C){if(!open(c.e))continue;const e=E[c.e];for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(T.g[v]===Infinity||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
-      const tot=T.g[v]+dist*RCLS[e.c].k;if(!best||c.d<best.c.d-1||(Math.abs(c.d-best.c.d)<=1&&tot<best.tot))best={c,v,tot,end:v===e.a?0:e.len}}}
+      const tot=T.g[v]+dist*SUP_K[e.c];if(!best||c.d<best.c.d-1||(Math.abs(c.d-best.c.d)<=1&&tot<best.tot))best={c,v,tot,end:v===e.a?0:e.len}}}
     if(!best)return null;
     const chain=[];let v=best.v,km=0;
     while(T.via[v]>=0){chain.push(T.via[v]);const e=E[T.via[v]];km+=e.len;v=e.a===v?e.b:e.a}
@@ -2634,7 +2635,12 @@ async function computeSupply(side){
       const w2=wayHome(x.C,T,open);if(!w2)continue;const t2=take(w2.path,x.want);
       if(t2.room>0){x.want-=t2.room;x.r.extra.push(w2)}if(t2.tight!=null||t2.room<=0)T=null}}
   for(const x of W){x.r.got=x.r.need-x.want;if(x.want<=1e-6)x.r.tight=null}
-  return{side,depot:D,units:res,load};
+  // what more could still get through to each road along the routes drawn: the room on the tightest road between it and
+  // the depot (supply has to come through everything upstream, so this never grows going outward)
+  const avail=new Map();
+  for(const{r}of W)for(const w of[r,...r.extra]){let m=Infinity;
+    for(const ei of[...(w.dep?[w.dep.e]:[]),...[...w.chain].reverse(),w.first.e]){m=Math.min(m,Math.max(0,left(ei)));avail.set(ei,Math.max(avail.get(ei)??-1,m))}}
+  return{side,depot:D,units:res,load,avail};
 }
 // recompute when something that matters changed (units moved, ground changed, depots), at most about once a second
 function supplySig(){
@@ -2663,7 +2669,7 @@ function drawSupply(){
   for(const side of['blue','red']){
     const R=supRes[side];if(!R)continue;
     if(only&&only.side!==side)continue;
-    const left=ei=>1-(R.load.get(ei)||0)/SUPCAP[RG.E[ei].c];
+    const left=ei=>{const a=R.avail&&R.avail.get(ei);return a===undefined?1-(R.load.get(ei)||0)/SUPCAP[RG.E[ei].c]:Math.min(1,a/SUPCAP[RG.E[ei].c])};
     const road=(f,ei)=>{const c=RG.E[ei].c;L.polyline(llOf(f),{renderer:supRenderer,color:supCol(left(ei)),weight:SUP_W[c],opacity:.95,lineCap:'round',interactive:false}).addTo(supLayer)};
     const shown=new Set(),uu=only?[only]:units.filter(u=>u.side===side);
     for(const u of uu){const r=R.units.get(u.id);if(!r)continue;
@@ -2696,7 +2702,7 @@ function setSupplyOn(on){
 }
 $('supLegend').innerHTML=`<div class="sup-grad"></div><div class="sup-ends"><span>Plenty left</span><span>None left</span></div>`+
   RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${SUP_BRIGS[i]} brigades</span>`).join('')+
-  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them.</small>';
+  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: how much more could still get through to that road from the depot.</small>';
 $('supplyTog').onclick=()=>{setSupplyOn(!supplyOn);save()};
 
 /* ---------- boot ---------- */
