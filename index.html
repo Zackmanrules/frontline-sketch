@@ -269,7 +269,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 </div>
 <div class="panel" id="battle" aria-label="Battle">
   <header class="bhead"><h2>Battle</h2><select id="bSel" aria-label="Which battle"></select><button id="bClose" aria-label="Close battle panel">×</button></header>
-  <div class="bctl"><button id="bStep" title="Run the game 30 minutes: one combat update">Step 30 min</button><button id="bStep2">Step 2 h</button><button id="bPlay">Run</button></div>
+  <div class="bctl"><button id="bStep" title="Run the game one hour: one combat update">Step 1 h</button><button id="bStep2">Step 4 h</button><button id="bPlay">Run</button></div>
   <div id="bBody"></div>
   <details id="bBalD"><summary>Balance</summary><div id="bBal"></div></details>
 </div>
@@ -307,7 +307,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 
 <div class="panel closed" id="clog">
   <header><h2>Combat log</h2><button id="clogTog" aria-expanded="false">Show</button></header>
-  <div id="cloglist"><p class="rempty">No combat yet. Once combat is in, every engagement is listed here each 30 minutes of game time, with its rolls.</p></div>
+  <div id="cloglist"><p class="rempty">No combat yet. Once combat is in, every engagement is listed here each hour of game time, with its rolls.</p></div>
 </div>
 <div class="panel" id="roster">
   <header><h2>In the field<small id="rcount"></small></h2><button id="rosterTog" aria-expanded="true">Hide</button></header>
@@ -1683,19 +1683,20 @@ function tick(now){
   if(now-lastSave>2000){lastSave=now;save()}
   requestAnimationFrame(tick);
 }
-/* one slice of game time: units move (not those in a battle), ground changes, contacts, combat on the half hour */
+/* one slice of game time: units move (not those in a battle), ground changes, contacts, combat on the hour */
 function simulate(dh){
-  clockH+=dh;if(nextCombatH==null||nextCombatH>clockH+.5)nextCombatH=Math.floor(clockH*2+1)/2;
-  const done=[],pushed=new Set(),busy=inBattle();
+  clockH+=dh;if(nextCombatH==null||nextCombatH>clockH+1)nextCombatH=Math.floor(clockH)+1;
+  const done=[],pushed=new Set(),busy=inBattle(),movers=[];
   for(const u of units){
     if(!u.exec||!u.order||(udrag&&udrag.u===u)||busy.has(u.id))continue;
     const prev=u.pos;
     if(advance(u,speedNow(u)*1000*dh)){done.push(u);delete u.retreat}
-    if(!u.retreat&&push(u,prev))pushed.add(other(u.side));
+    if(!u.retreat){if(push(u,prev))pushed.add(other(u.side));movers.push({u,prev})}
     moveUnit(u);
   }
+  for(const s of fillGaps(movers))pushed.add(s);
   detectContacts();
-  while(nextCombatH<=clockH){combatUpdate();nextCombatH+=.5}
+  while(nextCombatH<=clockH){combatUpdate();nextCombatH+=1}
   for(const s of consolidate())pushed.add(s);
   if(pushed.size)groundChanged([...pushed]);
   return done;
@@ -1710,7 +1711,7 @@ function execute(go,what){
   renderAll();save();if(!running)setRunning(true);else showClock();
 }
 $('exec').onclick=()=>execute(units.filter(u=>u.order&&!u.exec));
-/* ---------- combat: engagements, resolved every 30 minutes of game time ----------
+/* ---------- combat: engagements, resolved every hour of game time ----------
    A moving unit that comes within BAL.contact km of an enemy unit's line (its sector, or a line as wide as its
    front width facing the attacker) stops and attacks it. Units in a battle don't move. Each update:
    odds = attack power / defense power × √(engaged manpower ratio); losses and organisation drain scale with
@@ -1801,7 +1802,7 @@ function battlesUi(){
   const ends=battles.filter(b=>b.done);
   $('cloglist').innerHTML=ent.length||ends.length?[...ends.map(b=>({b,t:b.done.t,end:1})),...ent.map(e=>({b:e.b,t:e.l.t,l:e.l}))].sort((x,y)=>y.t-x.t||(y.end||0)-(x.end||0)).slice(0,80).map(e=>
     `<button class="clrow" data-battle="${e.b.id}"><b>${hhmm(e.t)}</b> ${esc(bName(e.b,e.b.att[0]))} vs ${esc(bName(e.b,e.b.def))}: `+(e.end?esc(e.b.done.result):`odds ${e.l.odds.toFixed(2)}, lost ${e.l.lossA} / ${e.l.lossD}, org ${e.l.orgA} / ${e.l.orgD}`)+'</button>').join('')
-    :'<p class="rempty">No combat yet. Each battle update is listed here, every 30 minutes of game time.</p>';
+    :'<p class="rempty">No combat yet. Each battle update is listed here, every hour of game time.</p>';
   const n=activeB().length;$('battlesBtn').textContent=`Battles${battles.length?` (${n} on${battles.length>n?`, ${battles.length-n} over`:''})`:''}`;
   if(!$('battle').classList.contains('show'))return;
   const sel=$('bSel'),b=battles.find(x=>x.id===battleSel)||activeB()[0]||battles[battles.length-1];
@@ -1811,7 +1812,7 @@ function battlesUi(){
   const D=byId(b.def),last=b.log[b.log.length-1],dur=((b.done?b.done.t:clockH)-b.start);
   const totA=b.log.reduce((t,l)=>t+l.lossA,0),totD=b.log.reduce((t,l)=>t+l.lossD,0);
   const oA=last?last.orgA:100,oD=last?last.orgD:100,share=oA+oD?oA/(oA+oD)*100:50,cA=COL[b.side],cD=COL[other(b.side)];
-  const status=b.done?b.done.result:!last?'Contact made: the first update comes at the next half hour.':last.orgD<35?'The defender is wavering.':last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
+  const status=b.done?b.done.result:!last?'Contact made: the first update comes on the next full hour.':last.orgD<35?'The defender is wavering.':last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
   const card=(u,rows,c)=>!u?'<p class="note">Gone.</p>':`<div class="bcard"><div class="bch">${unitSVG(u.kind,u.size,u.side)}<b>${esc(uName(u))}</b></div>`+
     rows.map(([br,f])=>{const t=BRIG[br.kind];return `<div class="bbr"><span>${esc(brigName(u,br))}${f!=null?`<em>${Math.round(f*100)}% engaged</em>`:''}</span><span>${num(br.mp)} <small>${pct(br.mp,t.mp)}%</small></span><span class="bar"><i style="width:${br.org}%;background:${c}"></i></span><span>Org ${br.org} · Sup ${pct(br.sup,t.sup)}%</span></div>`}).join('')+'</div>';
   const atkCards=b.att.map(id=>{const A=byId(id);if(!A)return '';const p=last&&last.atk.find(x=>x.u===id);return card(A,(A.brigs.length?A.brigs:brigsOf(A)).map(br=>[br,p?p.eng:null]),cA)}).join('');
@@ -1846,7 +1847,7 @@ function stepSim(h){
   renderAll();showClock();battlesUi();save();
   flash(`Stepped ${h<1?h*60+' min':h+' h'} to ${hhmm(clockH)}.`+(done.length?` ${done.map(uName).join(', ')} arrived.`:''));
 }
-$('bStep').onclick=()=>stepSim(.5);$('bStep2').onclick=()=>stepSim(2);
+$('bStep').onclick=()=>stepSim(1);$('bStep2').onclick=()=>stepSim(4);
 $('bPlay').onclick=()=>{$('play').click();$('bPlay').textContent=running?'Pause':'Run'};
 // balance: tune while watching
 const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1],['org','Organisation drain at even odds','/ update',0,50,1],['frontDef','Defense bonus holding a front','%',0,100,1],
@@ -2210,6 +2211,26 @@ function exploit(u,U,h,k){
   gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
   if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
   return true;
+}
+/* two attacks advancing side by side, their corridors GAP_KM or less apart, move as one front:
+   the enemy ground between them goes too (the hull of both units' sweeps this step) */
+const GAP_KM=2;
+function fillGaps(movers){
+  const out=new Set();
+  for(let i=0;i<movers.length;i++)for(let j=i+1;j<movers.length;j++){
+    const a=movers[i],b=movers[j];if(a.u.side!==b.u.side)continue;
+    const A=toW(a.u.pos),B=toW(b.u.pos),k=kAt(A),h=BREACH_KM*500*k;
+    if(len(sub(A,B))-2*h>GAP_KM*1000*k)continue;
+    const ring=r=>{const pts=[];for(const c of[toW(a.prev),A,toW(b.prev),B])for(let t=0;t<16;t++){const q=t/16*2*Math.PI;pts.push([c[0]+Math.cos(q)*r,c[1]+Math.sin(q)*r])}return[[close(hull(pts).map(rnd))]]};
+    const en=other(a.u.side),took=removeFrom(en,ring(h));
+    // if either is already through the line, the enemy front stays cut across the joined stretch too
+    for(const u of[a.u,b.u])if(u.broke){const br=(marks.breaches||[]).findLast(x=>x.unit===u.id);if(br)br.mp=pc('union',br.mp,ring(h+700*k))||br.mp}
+    if(!took.length)continue;
+    gains[a.u.side]=pc('union',gains[a.u.side],took)||gains[a.u.side];
+    if(gains[en].length)gains[en]=pc('difference',gains[en],took)||gains[en];
+    out.add(en);
+  }
+  return out;
 }
 /* claims old enough become ground (never the enemy's) */
 function consolidate(){
