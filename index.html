@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=71;
+const BUILD=72;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -761,7 +761,9 @@ function speedHover(u){
 const brigName=(u,b)=>RANK[u.size]===1?uName(u):`${ord(b.i)} ${KIND_SHORT[b.kind]} Brigade`;
 function statsPanel(u){
   const box=$('upStats'),a=agg(u),sf=u.sector&&feats.find(x=>x.id===u.sector.front);
-  const key=u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,b.sup,b.org].join()).join(';');
+  const sr=supRes[u.side]&&supRes[u.side].units.get(u.id),supMi=sr&&sr.conn?L.latLng(sr.conn[0]).distanceTo(sr.conn[1])/1609.34:null,
+    resup=inBattle().has(u.id)?'none in battle':sr&&sr.ok?`${+resupRate(u).toFixed(1)}<small>a brigade an hour</small>`:'none';
+  const key=resup+'|'+(supMi==null?'':supMi.toFixed(1))+'|'+u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,b.sup,b.org].join()).join(';');
   if(box.dataset.k===key)return; // unchanged: keep the DOM (and any open hover) as it is
   box.dataset.k=key;
   if(!a.n){box.innerHTML=`<p class="note">Headquarters: no troops of its own, and nothing under its command yet.</p>`;return}
@@ -770,7 +772,7 @@ function statsPanel(u){
   const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
   box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+'<div class="stats">'+[
     tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(BRIG[b.kind].mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
-    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(BRIG[b.kind].sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+`<p>Used in battle, every combat update. Out of battle, each brigade is resupplied ${RESUP_NEAR} an hour within ${RESUP_NEAR_MI} miles of its supply road, falling to ${RESUP_FAR} at ${RESUP_MAX_MI} miles, times the share of its needs the roads get to it.</p>`),
+    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(BRIG[b.kind].sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${supMi.toFixed(1)}<small>mi</small>`)),
     tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),
     tile('Organisation',`${Math.round(a.org)}`,per(b=>`${b.org}`)+`<p>Drains in combat and refills out of it. At 0 the unit retreats.</p>`),
     tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atk))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${attackKm(u)}<small>km</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
@@ -2746,13 +2748,11 @@ function supplyLine(u){
   if(!depots.some(d=>d.side===u.side))return'No supply depot on this side.';
   if(!r)return'Working out its supply route\u2026';
   if(!r.ok)return`<b style="color:#e06a5a">${r.why}</b>`;
-  const mi=L.latLng(r.conn[0]).distanceTo(r.conn[1])/1609.34,rs=resupRate(u),busy=inBattle().has(u.id);
-  const res=`<br>${busy?'In battle: no resupply.':`Resupplied ${+rs.toFixed(1)} a brigade an hour out of battle`+(rs<RESUP_NEAR-.05?` (${mi.toFixed(1)} mi from its road${r.got<r.need-1e-6?', and short of supply':''})`:'')+'.'}`;
   const f=r.need?r.got/r.need:1,amt=`<b style="color:${supCol(f)}">${Math.round(f*100)}%</b> of its needs (${+r.got.toFixed(1)} of ${r.need} a combat update)`;
   return`Supplied from <b style="color:var(--ink)">${esc(R.depot.name)}</b>, ${Math.round(r.km)} km by road: gets ${amt}`+
     (r.extra&&r.extra.length?`, over ${r.extra.length+1} routes`:'')+
     (r.occ?`. It stands on taken ground, so only ${Math.round(OCC_SHARE*100)}% of what it draws (${+r.drawn.toFixed(1)}) reaches it`:'')+
-    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${SUP_BRIGS[RG.E[r.tight].c]} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.')+res;
+    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${SUP_BRIGS[RG.E[r.tight].c]} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.');
 }
 function setSupplyOn(on){
   supplyOn=on;$('supplyTog').textContent='Supply: '+(on?'on':'off');$('supplyTog').setAttribute('aria-pressed',on);$('supplyTog').classList.toggle('on',on);
