@@ -441,7 +441,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=61;
+const BUILD=62;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -453,6 +453,7 @@ const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"
   {name:"United States today: the South secedes, Virginia stays",start:"2026-06-01T06:00",view:[36.2,-86.5,6],data:"us",units:[],
    depots:[{side:"blue",name:"Richmond",pos:[37.5407,-77.436]},{side:"red",name:"Charlotte",pos:[35.2271,-80.8431]}]}];
 // scenario ground is loaded only when it's needed (the US one is about 2 MB)
+const DEFAULT_SCEN='us';
 const SCEN_FILES={normandy:'scenarios/normandy.js',us:'scenarios/us.js'};
 function ensureData(id){
   if(window.SCENARIO_DATA&&SCENARIO_DATA[id])return Promise.resolve();
@@ -478,9 +479,10 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terr,marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){}};
-const commit=()=>{past.push(snap());if(past.length>80)past.shift();future.length=0};
-const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
+let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
+const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
+const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
+const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
 
 /* ---------- geometry ---------- */
@@ -699,7 +701,7 @@ function frontNear(p,side,maxD){
 function loadScenario(sc,quiet){
   if(!SCENARIO_DATA[sc.data]){flash(`Loading ${sc.name}\u2026`);ensureData(sc.data).then(()=>loadScenario(sc,quiet),()=>flash('Could not load that scenario.'));return}
   if(!quiet)commit();
-  useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;battles=[];nextCombatH=null;battleSel=null;
+  useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};terrMod={blue:new Set(),red:new Set()};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;battles=[];nextCombatH=null;battleSel=null;
   feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(sc.units.map(u=>({...u})));selId=null;depots=structuredClone(sc.depots||[]);supRes={blue:null,red:null};supSig='';drawDepots();resetGround();
   map.setView([sc.view[0],sc.view[1]],sc.view[2]);renderAll();save();
   if(!quiet)flash(`Loaded: ${sc.name}. Ctrl+Z to undo.`);
@@ -1093,10 +1095,10 @@ const endUdrag=()=>{
   }
   if(moved&&o){u.order=L.LineUtil.simplify(o.cur,.8).map(toLL);
     // bending the order may have pulled it over water: plan the crossings again
-    const was=u.order;routeOrderOverWater(was).then(r=>{if(u.order!==was||(!r.bridges&&!r.stopped))return;
+    const was=u.order;routeOrderOverWater(was).then(r=>{if(u.order!==was||(!r.bridges&&!r.round&&!r.stopped))return;
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);P[0]=u.pos.slice();
       if(P.length<2||pathKm(P)<.2){u.order=null;flash('Order cancelled: water in the way.')}else u.order=P;
-      if(r.stopped)flash('Order stops at the shore: no bridge nearby.');renderAll();save()},()=>{})}
+      if(r.stopped)flash('Order stops at the shore: no bridge or way round nearby.');renderAll();save()},()=>{})}
   selId=u.id;quietUntil=Date.now()+300;renderAll();if(moved)save();
 };
 el.addEventListener('pointerup',endUdrag);
@@ -1343,7 +1345,7 @@ el.addEventListener('pointermove',e=>{
   const p=map.mouseEventToLayerPoint(e);
   if(p.distanceTo(stroke[stroke.length-1])<3)return;
   pushGuarded(stroke,p,orderUnit?null:strokeOb,q=>temp.addLatLng(ll(q)));
-  if(orderUnit&&wetLL(toLL(p)))$('hint').textContent='Over water: carry on to the far shore and the order will cross by the nearest bridge.';
+  if(orderUnit&&wetLL(toLL(p)))$('hint').textContent='Over water: carry on to the far shore and the order will find a bridge or a way round.';
 });
 const finish=()=>{
   if(!stroke||mpan)return;
@@ -1358,12 +1360,12 @@ const finish=()=>{
     const raw=chaikin(pts,false).map(toLL);raw[0]=u.pos.slice();
     const set=(P,msg)=>{commit();u.order=P;u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;renderAll();save();if(msg)flash(msg)};
     routeOrderOverWater(raw).then(r=>{
-      if(r.bridges===0&&!r.stopped){set(raw);return}
+      if(!r.bridges&&!r.round&&!r.stopped){set(raw);return}
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);
-      const why=r.stopped==='ends'?'it ends on water':'there\u2019s no bridge nearby';
+      const why=r.stopped==='ends'?'it ends on water':'there\u2019s no bridge or way round nearby';
       if(P.length<2||pathKm(P)<.2){flash(`Water in the way, and ${why}.`);return}
       P[0]=u.pos.slice();
-      set(P,r.stopped?`Order stops at the shore: ${why}.`:`Order crosses the water by ${r.bridges>1?r.bridges+' bridges':'a bridge'}.`);
+      set(P,r.stopped?`Order stops at the shore: ${why}.`:r.bridges?`Order crosses the water by ${r.bridges>1?r.bridges+' bridges':'a bridge'}.`:'Order goes round the water.');
     },()=>set(raw));
     return;
   }
@@ -1679,7 +1681,7 @@ $('load').onclick=()=>{
       ...(Array.isArray(u.brigs)?{brigs:u.brigs}:{}),
       ...(typeof u.og==='string'?{og:u.og}:{})})));
     ogroups=(Array.isArray(d.ogroups)?d.ogroups:[]).filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,40)}));activeOg=null;
-    gains=normGains(d.gains);useTheater(d.theater);terr={blue:d.terr.blue||{},red:d.terr.red||{}};marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
+    gains=normGains(d.gains);useTheater(d.theater);terr={blue:d.terr.blue||{},red:d.terr.red||{}};markAllMod(d.theater);marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
     selId=null;resetGround();renderAll();save();$('dlg').close();
     const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];
     if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});
@@ -1960,12 +1962,20 @@ function pc(op,a,...rest){
 }
 let theaterId=null,TH=null;
 let terr={blue:{},red:{}},marks={tags:[],splits:[]},claims={blue:[],red:[]};
+// territory tiles changed since the scenario started: saves hold only these, on top of the scenario's own ground
+let terrMod={blue:new Set(),red:new Set()};
+function terrDiff(){const o={blue:{},red:{}};for(const sd of['blue','red'])for(const k of terrMod[sd])o[sd][k]=terr[sd][k]||0;return o}
+function terrFromDiff(id,D){const b=SCENARIO_DATA[id],t={blue:structuredClone(b.blue),red:structuredClone(b.red)};terrMod={blue:new Set(),red:new Set()};
+  for(const sd of['blue','red'])for(const[k,v]of Object.entries(D[sd]||{})){terrMod[sd].add(k);if(v)t[sd][k]=v;else delete t[sd][k]}return t}
+// a whole territory from elsewhere (an old save, a file): note every tile that differs from the scenario's
+function markAllMod(id){terrMod={blue:new Set(),red:new Set()};const b=SCENARIO_DATA[id];if(!b)return;
+  for(const sd of['blue','red'])for(const k of new Set([...Object.keys(b[sd]),...Object.keys(terr[sd])]))if(JSON.stringify(b[sd][k]||0)!==JSON.stringify(terr[sd][k]||0))terrMod[sd].add(k)}
 const dirty=new Set(),edgeCache={blue:new Map(),red:new Map()};
 function bboxMP(mp){const b=[Infinity,Infinity,-Infinity,-Infinity];for(const p of mp)for(const q of p[0]){b[0]=Math.min(b[0],q[0]);b[1]=Math.min(b[1],q[1]);b[2]=Math.max(b[2],q[0]);b[3]=Math.max(b[3],q[1])}return b}
 function keysIn(b){const T=TH.T,out=[];for(let i=Math.floor(b[0]/T);i<=Math.floor(b[2]/T);i++)for(let j=Math.floor(b[1]/T);j<=Math.floor(b[3]/T);j++)out.push(i+','+j);return out}
 const keyAt=q=>Math.floor(q[0]/TH.T)+','+Math.floor(q[1]/TH.T);
 const holds=(side,q)=>{const t=terr[side][keyAt(q)];return!!t&&inMP(q,t)};
-function setTile(side,k,mp){if(mp.length)terr[side][k]=mp;else delete terr[side][k];dirty.add(k);
+function setTile(side,k,mp){if(mp.length)terr[side][k]=mp;else delete terr[side][k];dirty.add(k);terrMod[side].add(k);
   const[i,j]=k.split(',').map(Number);for(const n of[k,(i-1)+','+j,(i+1)+','+j,i+','+(j-1),i+','+(j+1)])edgeCache[side].delete(n)}
 /* load a theater: its tiles, plus a grid of its edges (coast and borders) so fronts can skip them */
 function useTheater(id){
@@ -2392,9 +2402,69 @@ function wetLine(a,b,spare=0,spare0=0){
   return false;
 }
 map.on('moveend',()=>{if(map.getZoom()>=7){const b=map.getBounds().pad(.2);ensureWater(b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).catch(()=>{})}});
-/* an order drawn across water: each crossing goes over the nearest bridge instead; one that can't stops at the shore.
-   The unit keeps to land: it heads for the bridge from as early on the drawn line as it can without touching water,
-   crosses, and from the far end makes for the furthest point on the line it can reach without touching water. */
+/* a way over land from A to B ([lat,lon]): a grid over the box round them, water cells blocked except where a road
+   crosses (a bridge); A* over it, then pulled straight wherever the line of sight is clear. Null if there's none. */
+async function landPath(A,B){
+  const lat0=(A[0]+B[0])/2,kx=MLAT*Math.cos(lat0*D2M),dist=Math.hypot((B[1]-A[1])*kx,(B[0]-A[0])*MLAT);
+  await roadIndex().catch(()=>{});
+  for(let m=Math.max(4000,dist*.4),tries=0;tries<3;tries++,m*=2.5){
+    const x0=Math.min(A[1],B[1])-m/kx,x1=Math.max(A[1],B[1])+m/kx,y0=Math.min(A[0],B[0])-m/MLAT,y1=Math.max(A[0],B[0])+m/MLAT;
+    const c=Math.max(60,Math.max((x1-x0)*kx,(y1-y0)*MLAT)/600),W=Math.ceil((x1-x0)*kx/c),H=Math.ceil((y1-y0)*MLAT/c);
+    await ensureWater(x0,y0,x1,y1);
+    if(RIDX)await Promise.all(tilesIn(x1-x0>3?'c':'d',x0,y0,x1,y1).map(k=>loadTile(x1-x0>3?'c':'d',k).catch(()=>null)));
+    const G=new Uint8Array(W*H),cx=lon=>(lon-x0)*kx/c,cy=lat=>(lat-y0)*MLAT/c;
+    // water: scanline fill of each lake, a cell counting as wet where the lake covers any of its row's middle line
+    for(let tx=Math.floor(x0);tx<=Math.floor(x1);tx++)for(let ty=Math.floor(y0);ty<=Math.floor(y1);ty++)for(const p of wdata.get(tx+'_'+ty)||[]){
+      if(p.x1<x0||p.x0>x1||p.y1<y0||p.y0>y1)continue;
+      const r0=Math.max(0,Math.floor(cy(p.y0)-.5)),r1=Math.min(H-1,Math.ceil(cy(p.y1)));if(r1<r0)continue;
+      const rows=Array.from({length:r1-r0+1},()=>[]);
+      for(const R of p.rings)for(let i=0,j=R.length-2;i<R.length;j=i,i+=2){
+        const ya=cy(R[j+1]),yb=cy(R[i+1]);if(ya===yb)continue;
+        const lo=Math.max(r0,Math.ceil(Math.min(ya,yb)-.5)),hi=Math.min(r1,Math.floor(Math.max(ya,yb)-.5-1e-9));
+        for(let r=lo;r<=hi;r++){const y=r+.5,t=(y-ya)/(yb-ya);rows[r-r0].push(cx(R[j])+(cx(R[i])-cx(R[j]))*t)}}
+      for(let r=r0;r<=r1;r++){const X=rows[r-r0];if(X.length<2)continue;X.sort((a,b)=>a-b);
+        for(let k=0;k+1<X.length;k+=2){const a=Math.max(0,Math.floor(X[k])),b=Math.min(W-1,Math.floor(X[k+1]));for(let q=a;q<=b;q++)G[r*W+q]=1}}
+    }
+    // bridges: roads open the water cells they run over (2)
+    const seen=new Set();
+    for(let i=Math.floor(x0/RCELL);i<=Math.floor(x1/RCELL);i++)for(let j=Math.floor(y0/RCELL);j<=Math.floor(y1/RCELL);j++)for(const ei of RG.grid.get(i+','+j)||[]){
+      if(seen.has(ei))continue;seen.add(ei);const g=RG.E[ei].g;
+      for(let k=2;k<g.length;k+=2){const ax=cx(g[k-2]),ay=cy(g[k-1]),bx=cx(g[k]),by=cy(g[k+1]),n=Math.ceil(Math.hypot(bx-ax,by-ay)*3);
+        for(let s=0;s<=n;s++){const x=Math.floor(ax+(bx-ax)*s/Math.max(1,n)),y=Math.floor(ay+(by-ay)*s/Math.max(1,n));
+          if(x>=0&&y>=0&&x<W&&y<H&&G[y*W+x])G[y*W+x]=2}}}
+    const cell=q=>{const x=Math.min(W-1,Math.max(0,Math.floor(cx(q[1])))),y=Math.min(H-1,Math.max(0,Math.floor(cy(q[0]))));return y*W+x};
+    // ends on water (a shore point): the nearest open cell
+    const open=s=>{if(G[s]!==1)return s;const Q=[s],v=new Uint8Array(W*H);v[s]=1;
+      for(let h=0;h<Q.length&&h<5000;h++){const p=Q[h],x=p%W,y=(p-x)/W;for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=W||Y>=H)continue;const q=Y*W+X;if(v[q])continue;if(G[q]!==1)return q;v[q]=1;Q.push(q)}}
+      return -1};
+    const s=open(cell(A)),t=open(cell(B));if(s<0||t<0)continue;
+    // A* (8 neighbours; no cutting a water corner unless both cells are on the road)
+    const gS=new Float64Array(W*H).fill(Infinity),from=new Int32Array(W*H).fill(-1),done=new Uint8Array(W*H),tx_=t%W,ty_=(t-tx_)/W;
+    const hq=[],hf=[],push=(n,f)=>{let i=hq.length;hq.push(n);hf.push(f);while(i){const p=(i-1)>>1;if(hf[p]<=f)break;hq[i]=hq[p];hf[i]=hf[p];i=p}hq[i]=n;hf[i]=f},
+      pop=()=>{const top=hq[0],ln=hq.pop(),lf=hf.pop();if(hq.length){let i=0;for(;;){let l=2*i+1;if(l>=hq.length)break;if(l+1<hq.length&&hf[l+1]<hf[l])l++;if(hf[l]>=lf)break;hq[i]=hq[l];hf[i]=hf[l];i=l}hq[i]=ln;hf[i]=lf}return top},
+      hh=n=>{const x=n%W,y=(n-x)/W,dx=Math.abs(x-tx_),dy=Math.abs(y-ty_);return Math.max(dx,dy)+.4142*Math.min(dx,dy)};
+    gS[s]=0;push(s,hh(s));let found=false;
+    while(hq.length){const n=pop();if(done[n])continue;done[n]=1;if(n===t){found=true;break}
+      const x=n%W,y=(n-x)/W;
+      for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){if(!dx&&!dy)continue;const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=W||Y>=H)continue;const q=Y*W+X;
+        if(G[q]===1||done[q])continue;
+        if(dx&&dy&&(G[y*W+X]===1||G[Y*W+x]===1)&&!(G[n]===2&&G[q]===2))continue;
+        const ng=gS[n]+(dx&&dy?1.4142:1);if(ng<gS[q]){gS[q]=ng;from[q]=n;push(q,ng+hh(q))}}}
+    if(!found)continue;
+    const P=[];for(let n=t;n>=0;n=from[n])P.push(n);P.reverse();
+    // pull it straight: from each corner to the furthest cell it can see over open ground
+    const xy=n=>[n%W+.5,Math.floor(n/W)+.5],sees=(a,b)=>{const[ax,ay]=xy(a),[bx,by]=xy(b),k=Math.ceil(Math.hypot(bx-ax,by-ay)*3);
+      for(let i=1;i<k;i++){const x=Math.floor(ax+(bx-ax)*i/k),y=Math.floor(ay+(by-ay)*i/k);if(G[y*W+x]===1)return false}return true};
+    const K=[0];for(let i=0;i<P.length-1;){let j=i+1;while(j+1<P.length&&sees(P[i],P[j+1]))j++;K.push(j);i=j}
+    const ll=n=>{const[x,y]=xy(n);return[y0+y*c/MLAT,x0+x*c/kx]};
+    const out=K.map(i=>ll(P[i]));out[0]=A.slice();if(G[t]!==1)out[out.length-1]=B.slice();
+    return{pts:out,bridge:P.some(n=>G[n]===2)};
+  }
+  return null;
+}
+/* an order drawn across water: each crossing is replanned over land, by a bridge or round the end of the lake, whichever
+   is shorter, from a little before the water (up to ~12 km back on the drawn line) to a little after; one that can't be
+   got round stops at the shore. The unit keeps to land and is pulled straight wherever it can see clear ground. */
 async function routeOrderOverWater(ptsLL){
   await ensureWaterLL(ptsLL);
   // sample the drawn line about every 80 m, marking where it's over water
@@ -2408,31 +2478,21 @@ async function routeOrderOverWater(ptsLL){
     for(;;){while(j<S.length&&wet[j])j++;let g=j;while(g<S.length&&g-j<30&&!wet[g])g++;if(g<S.length&&wet[g]&&g-j<30)j=g;else break}
     X.push([i,j]);i=j}
   const out=[S[0]],take=(from,to)=>{for(let k=from;k<=to;k++)out.push(S[k])};
-  let a=0,bridges=0;
+  let a=0,bridges=0,round=0;
   for(let c=0;c<X.length;c++){
-    const[i,j]=X[c],lim=c+1<X.length?X[c+1][0]-1:S.length-1;
-    if(j>=S.length){take(a+1,i-1);return{pts:out,stopped:'ends',bridges}}
-    // a road across, searched from a little way back on each side (where links to the roads don't clip the water)
-    let r=null,ia=a,jb=j;
-    for(const off of[6,15,30]){
-      ia=Math.max(a,i-1-off);while(ia<i-1&&wet[ia])ia++;jb=Math.min(lim,j+off);while(jb>j&&wet[jb])jb--;
-      r=await findRoute(S[ia],S[jb],true);if(r&&r.road)break;
-    }
-    if(!r||!r.road){take(a+1,i-1);return{pts:out,stopped:'nobridge',bridges}}
-    const R=[];for(let k=2;k<r.path.length-2;k+=2)R.push([r.path[k+1],r.path[k]]);
-    // the bridge: the first to the last stretch of that road over water
-    let sw=-1,ew=-1;for(let k=0;k+1<R.length;k++)if(wetLine(R[k],R[k+1])){if(sw<0)sw=k;ew=k}
-    if(sw<0){take(a+1,ia);out.push(...R);a=jb;bridges++;continue} // round the water by road
-    const Bs=R[sw],Be=R[ew+1];
-    let d=-1;for(let k=a;k<=ia;k++)if(!wet[k]&&!wetLine(S[k],Bs,120)){d=k;break}
-    if(d<0){take(a+1,ia);out.push(...R.slice(0,sw+1))}else{take(a+1,d);out.push(Bs)}
-    out.push(...R.slice(sw+1,ew+2));
-    let e=-1;for(let k=lim;k>j;k--)if(!wet[k]&&!wetLine(Be,S[k],0,120)){e=k;break}
-    if(e<0){out.push(...R.slice(ew+2));a=jb}else{out.push(S[e]);a=e}
-    bridges++;
+    const[i,j]=X[c];
+    if(j>=S.length){take(a+1,i-1);return{pts:out,stopped:'ends',bridges,round}}
+    // a stretch of the drawn line round this crossing; later crossings close behind it are taken in too
+    let e=c;while(e+1<X.length&&X[e+1][0]-X[e][1]<150&&X[e+1][1]<S.length)e++;
+    let q=Math.min(e+1<X.length?X[e+1][0]-1:S.length-1,X[e][1]+150);while(q>X[e][1]&&wet[q])q--;
+    const p=Math.max(a,i-1-150);
+    const r=await landPath(S[p],S[q]);
+    if(!r){take(a+1,i-1);return{pts:out,stopped:'nobridge',bridges,round}}
+    take(a+1,p);out.push(...r.pts.slice(1));a=q;c=e;
+    if(r.bridge)bridges++;else round++;
   }
   take(a+1,S.length-1);
-  return{pts:out,bridges};
+  return{pts:out,bridges,round};
 }
 // the point at arc position s along P (binary search: fronts can be thousands of points long)
 function arcPoint(P,arc,s){let lo=1,hi=P.length-1;while(lo<hi){const m=(lo+hi)>>1;if(arc[m]<s)lo=m+1;else hi=m}
@@ -2584,19 +2644,22 @@ $('supplyTog').onclick=()=>{setSupplyOn(!supplyOn);save()};
 function boot(){
 let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
-  if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
+  if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);if(s.terrD)terr=terrFromDiff(s.theater,s.terrD);else{terr=s.terr;markAllMod(s.theater)}marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
     kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;supplyOn=s.supplyOn===true;depots=Array.isArray(s.depots)?s.depots:structuredClone(SCENARIOS.find(x=>x.data===s.theater)?.depots||[]);size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;if(typeof s.breakMi==='number')BREAK_MI=s.breakMi;if(Array.isArray(s.battles))battles=s.battles;if(typeof s.rng==='number')rng=s.rng;nextCombatH=typeof s.nextCombatH==='number'?s.nextCombatH:null;if(s.bal)for(const k in BAL)if(typeof s.bal[k]==='number')BAL[k]=s.bal[k];
     resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
-    if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true}
+    if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true;console.error(e)}
+// a save we couldn't use (its map data didn't load, or it's broken): keep a copy rather than overwrite it
+if(fresh&&localStorage.getItem(KEY)){holdSave=true;try{localStorage.setItem(KEY+'.backup',localStorage.getItem(KEY))}catch(e){}
+  setTimeout(()=>flash('Your last game could not be restored, so a new one started. It is kept until you change something: reload to try again.'),800)}
 $('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('optBreak').value=BREAK_MI;balShow();battlesUi();$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setSupplyOn(supplyOn);drawDepots();setTool('pan');
-if(fresh)loadScenario(SCENARIOS[0],true); // first visit (or a save from before territory): start on the default scenario
+if(fresh)loadScenario(SCENARIOS.find(x=>x.data===DEFAULT_SCEN)||SCENARIOS[0],true); // first visit (or a save we can't use): start on the default scenario
 else{resetGround();renderAll()}
 }
 // a save on a scenario whose ground isn't loaded yet: load it first
 let saved0=null;try{saved0=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
-if(saved0&&saved0.ground===2&&SCEN_FILES[saved0.theater]&&!SCENARIO_DATA[saved0.theater])ensureData(saved0.theater).then(boot,boot);else boot();
+if(saved0&&saved0.ground===2&&SCEN_FILES[saved0.theater]&&!SCENARIO_DATA[saved0.theater])ensureData(saved0.theater).then(boot,()=>ensureData(saved0.theater).then(boot,boot));else boot(); // one retry if its map data didn't load
 }
 </script>
 </body>
