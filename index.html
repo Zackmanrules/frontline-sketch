@@ -417,7 +417,7 @@ function normalize(list){
   return list;
 }
 const PLACES=[
-  ['Ardennes, Belgium',50.15,5.75,9],['Normandy coast, France',49.3,-0.6,9],['Golan Heights',33.0,35.75,10],
+  ['Ardennes, Belgium',50.15,5.75,9],['Tennessee\u2013Kentucky line',36.6,-86.5,8],['Normandy coast, France',49.3,-0.6,9],['Golan Heights',33.0,35.75,10],
   ['Korean DMZ',38.15,127.2,9],['Alps, Switzerland',46.55,8.2,9],['Kursk region, Russia',51.7,36.2,8],
   ['Sinai Peninsula',29.8,33.6,7],['Gettysburg, USA',39.82,-77.23,12],['Falkland Islands',-51.7,-59.0,8]
 ];
@@ -429,7 +429,15 @@ map.createPane('grayzone').style.zIndex=350; // under the lines and units
 {const gp=map.createPane('ground');gp.style.zIndex=345;gp.style.pointerEvents='none'}
 {const gp=map.createPane('gains');gp.style.zIndex=355;gp.style.pointerEvents='none'}
 const gzRenderer=L.svg({pane:'grayzone',padding:1.5}),gzLayer=L.layerGroup().addTo(map);
-const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"1944-07-24T06:00",view:[49.17,-0.9,10],data:"normandy",units:[]}];
+const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"1944-07-24T06:00",view:[49.17,-0.9,10],data:"normandy",units:[]},
+  {name:"United States today: the South secedes, Virginia stays",start:"2026-06-01T06:00",view:[36.2,-86.5,6],data:"us",units:[]}];
+// scenario ground is loaded only when it's needed (the US one is about 2 MB)
+const SCEN_FILES={normandy:'scenarios/normandy.js',us:'scenarios/us.js'};
+function ensureData(id){
+  if(window.SCENARIO_DATA&&SCENARIO_DATA[id])return Promise.resolve();
+  if(!SCEN_FILES[id])return Promise.reject(new Error('unknown scenario '+id));
+  return new Promise((ok,no)=>{const s=document.createElement('script');s.src=SCEN_FILES[id];s.onload=()=>SCENARIO_DATA[id]?ok():no(new Error('no data'));s.onerror=()=>no(new Error('could not load '+id));document.head.appendChild(s)});
+}
 const BASES={
   map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],
   sat:['Satellite',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'})],
@@ -660,6 +668,7 @@ function frontNear(p,side,maxD){
   return best;
 }
 function loadScenario(sc,quiet){
+  if(!SCENARIO_DATA[sc.data]){flash(`Loading ${sc.name}\u2026`);ensureData(sc.data).then(()=>loadScenario(sc,quiet),()=>flash('Could not load that scenario.'));return}
   if(!quiet)commit();
   useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;battles=[];nextCombatH=null;battleSel=null;
   feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(sc.units.map(u=>({...u})));selId=null;resetGround();
@@ -1603,6 +1612,7 @@ $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').va
 const pair=p=>[+p[0],+p[1]];
 $('load').onclick=()=>{
   try{const d=JSON.parse($('json').value);
+    if(d&&SCEN_FILES[d.theater]&&!SCENARIO_DATA[d.theater]){ensureData(d.theater).then(()=>$('load').click(),()=>flash('Could not load that save\u2019s scenario.'));return}
     if(d.version!==4||!SCENARIO_DATA[d.theater]||!d.terr)throw new Error('needs a version 4 save');
     const fs=(d.features||[]).filter(f=>f&&['arrow','zone'].includes(f.type)&&Array.isArray(f.pts));
     const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
@@ -2283,6 +2293,7 @@ $('optStand').onchange=e=>{STANDOFF_KM=Math.max(0,+e.target.value||0);save()};
 $('optBreak').onchange=e=>{BREAK_MI=Math.max(.5,+e.target.value||2);e.target.value=BREAK_MI;save()};
 
 /* ---------- boot ---------- */
+function boot(){
 let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);terr=s.terr;marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
@@ -2294,6 +2305,10 @@ try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
 $('optJoin').checked=optJoin;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;$('optStand').value=STANDOFF_KM;$('optBreak').value=BREAK_MI;balShow();battlesUi();$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setTool('pan');
 if(fresh)loadScenario(SCENARIOS[0],true); // first visit (or a save from before territory): start on the default scenario
 else{resetGround();renderAll()}
+}
+// a save on a scenario whose ground isn't loaded yet: load it first
+let saved0=null;try{saved0=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
+if(saved0&&saved0.ground===2&&SCEN_FILES[saved0.theater]&&!SCENARIO_DATA[saved0.theater])ensureData(saved0.theater).then(boot,boot);else boot();
 }
 </script>
 </body>
