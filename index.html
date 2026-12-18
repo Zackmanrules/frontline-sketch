@@ -457,7 +457,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=76;
+const BUILD=77;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -1848,9 +1848,9 @@ function boxOf(u){
   if(!(u.brigs||[]).length||!u.pos)return null;
   const P=toW(u.pos),k=kAt(P),fw=BOX_FWD*k,sd=BOX_SIDE*k;
   const f=u.sector&&!u.going&&feats.find(x=>x.id===u.sector.front);
-  let line=f?sectorW(u,f):null;
+  let line=f?sectorW(u,f):null,open=false;
   if(!line||line.length<2||Math.hypot(line[0][0]-line[line.length-1][0],line[0][1]-line[line.length-1][1])<300*k){
-    const a=faceOf(u),r=[Math.sin(a),-Math.cos(a)],h=combatKm(u)*500*k;line=[[P[0]-r[0]*h,P[1]-r[1]*h],[P[0]+r[0]*h,P[1]+r[1]*h]]}
+    const a=faceOf(u),r=[Math.sin(a),-Math.cos(a)],h=combatKm(u)*500*k;line=[[P[0]-r[0]*h,P[1]-r[1]*h],[P[0]+r[0]*h,P[1]+r[1]*h]];open=true}
   const T=[],N=[];
   for(let i=1;i<line.length;i++){const d=[line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]],l=Math.hypot(d[0],d[1])||1,t=[d[0]/l,d[1]/l];T.push(t);N.push([-t[1],t[0]])}
   const q=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
@@ -1861,7 +1861,15 @@ function boxOf(u){
   const off=s=>line.map((p,i)=>{const n1=N[Math.max(0,i-1)],n2=N[Math.min(N.length-1,i)];let m=[n1[0]+n2[0],n1[1]+n2[1]];const l=Math.hypot(m[0],m[1])||1;m=[m[0]/l,m[1]/l];
     const sc=fw/Math.max(.5,m[0]*n1[0]+m[1]*n1[1]),x=i===0?-sd:i===line.length-1?sd:0,t=i===0?T[0]:T[T.length-1];
     return[p[0]+m[0]*sc*s+(x?t[0]*x:0),p[1]+m[1]*sc*s+(x?t[1]*x:0)]});
-  return{q,bb,ring:[...off(1),...off(-1).reverse()]};
+  // facing: in the open, the way it faces; on a sector, across the front toward the enemy's ground
+  const i=Math.floor(T.length/2),c=open?P:T.length%2?[(line[i][0]+line[i+1][0])/2,(line[i][1]+line[i+1][1])/2]:line[i];
+  let fd=open?[Math.cos(faceOf(u)),Math.sin(faceOf(u))]:N[Math.min(i,N.length-1)];
+  if(!open&&TH){const o=other(u.side),at=sg=>[c[0]+fd[0]*sg*3000*k,c[1]+fd[1]*sg*3000*k];
+    if(!holds(o,at(1))&&(holds(o,at(-1))||holds(u.side,at(1))))fd=[-fd[0],-fd[1]]}
+  // the facing mark: a small arrowhead on the middle of the forward edge, pointing out
+  const m=[c[0]+fd[0]*fw,c[1]+fd[1]*fw],rt=[fd[1],-fd[0]],aw=350*k,al=550*k;
+  const mark=[[m[0]+fd[0]*al,m[1]+fd[1]*al],[m[0]+rt[0]*aw,m[1]+rt[1]*aw],[m[0]-rt[0]*aw,m[1]-rt[1]*aw]];
+  return{q,bb,ring:[...off(1),...off(-1).reverse()],face:Math.atan2(fd[1],fd[0]),mark};
 }
 function quadHit(A,B){
   for(const Q of[A,B])for(let i=0;i<4;i++){const p=Q[i],r=Q[(i+1)%4],ax=[p[1]-r[1],r[0]-p[0]];
@@ -1892,12 +1900,14 @@ function checkContacts(){
 // draw the boxes: every unit's with the testing option on, else the selected unit's. `only`: just restyle/move these.
 function drawBoxes(only){
   const want=new Set(units.filter(u=>(optBoxes||u.id===selId)&&(u.brigs||[]).length).map(u=>u.id));
-  for(const[id,p]of boxShown)if(!want.has(id)){p.remove();boxShown.delete(id)}
+  for(const[id,p]of boxShown)if(!want.has(id)){p.remove();p._mk.remove();boxShown.delete(id)}
   const hot=new Set([...touching].flatMap(k=>k.split('|')));
   for(const u of units){if(!want.has(u.id)||(only&&!only.has(u.id)&&boxShown.has(u.id)))continue;
     const b=only?boxNow.get(u.id)||boxOf(u):boxOf(u);if(!b)continue;
     const H=hot.has(u.id),st={color:COL[u.side],weight:H?2.5:1.2,opacity:H?1:.75,dashArray:H?null:'5 5',fillColor:COL[u.side],fillOpacity:u.id===selId?.14:.05},ring=b.ring.map(fromW);
-    let p=boxShown.get(u.id);if(p){p.setLatLngs(ring);p.setStyle(st)}else{p=L.polygon(ring,{renderer:boxRenderer,pane:'boxes',interactive:false,...st}).addTo(boxLayer);boxShown.set(u.id,p)}}
+    const mk=b.mark.map(fromW),ms={stroke:false,fillColor:COL[u.side],fillOpacity:H?1:.85};
+    let p=boxShown.get(u.id);if(p){p.setLatLngs(ring);p.setStyle(st);p._mk.setLatLngs(mk);p._mk.setStyle(ms)}
+    else{p=L.polygon(ring,{renderer:boxRenderer,pane:'boxes',interactive:false,...st}).addTo(boxLayer);p._mk=L.polygon(mk,{renderer:boxRenderer,pane:'boxes',interactive:false,...ms}).addTo(boxLayer);boxShown.set(u.id,p)}}
 }
 /* ---------- combat: engagements, resolved every hour of game time (not started by anything for now) ----------
    A moving unit that comes within BAL.contact km of an enemy unit's line (its sector, or a line as wide as its
