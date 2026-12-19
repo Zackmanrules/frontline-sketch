@@ -1,0 +1,198 @@
+const KEY='frontline.v1';
+const COL={blue:'#2f6fd6',red:'#d23b2f'},TINT={blue:'#bcd4f6',red:'#f6c0ba'},DARK={blue:'#173f80',red:'#7e1a12'};
+const ico=d=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const TOOLS=[
+  {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them. Drag a line to bend it (Shift = tight bend); drag an arrow\u2019s end to extend it. D toggles the dark map. Drag empty ground, or middle-drag anywhere, to pan.'},
+  {id:'unit',name:'Unit',key:'U',icon:'<rect x="3" y="6" width="18" height="12"/><path d="M3 6l18 12M21 6L3 18"/>',hint:'Click empty ground to place a unit (type and size above). Drag a unit to move it.'},
+  {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Right-drag from a unit works in any tool. Click an order group first and the orders you draw join it.'},
+  {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'A front is the edge of a side\u2019s ground. Drag a front to bend it (the ground between changes hands). Draw a loop to add ground for the side below, or inside its ground to cut some away. Right-click a front to split it.'},
+  {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
+  {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
+  {id:'measure',name:'Measure',key:'M',icon:'<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',hint:'Click to measure a path, point by point (drag to pan). Double-click or Enter finishes; Backspace removes the last point; Esc clears.'},
+  {id:'height',name:'Height',key:'H',icon:'<path d="M2 20l7-12 4 6 3-4 6 10z"/>',hint:'Hover for the ground height under the mouse. Click to pin a reading; from the second pin on, the slope from the last one shows too. Backspace removes a pin, Esc clears.'},
+  {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
+];
+/* road-march speed off the line, km/h. Infantry walks ~5 mph; the others are placeholders for now */
+const SPEED={inf:8,mech:16,arm:16};
+// off friendly ground (no-man's land or enemy territory) units slow down: armour and mechanised to 0.9x, infantry to 0.75x
+const ENEMY_F={inf:.75,mech:.9,arm:.9};
+const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
+// a unit moves at the pace of its slowest brigade
+const mkind=u=>{const B=u.brigs||[];let k=B.length?B[0].kind:u.kind;for(const b of B)if(SPEED[b.kind]<SPEED[k])k=b.kind;return k};
+const speedNow=u=>{const k=mkind(u);return SPEED[k]*(friendlyAt(u)?1:ENEMY_F[k])*(u.retreat?.6:1)*roadF(u)}; // retreating: 0.6x
+// on a road: motorways and highways 1.5x, rural highways and main roads 1.25x (the road within 40 m of the unit;
+// worked out again every 50 m or so it moves)
+const ROAD_F=[1.5,1.5,1.25,1.25],roadAt=new WeakMap();
+function roadsNearMovers(){
+  roadIndex().then(()=>{for(const u of units)if(u.exec)for(const k of tilesIn('d',u.pos[1]-.2,u.pos[0]-.2,u.pos[1]+.2,u.pos[0]+.2))loadTile('d',k).catch(()=>{})}).catch(()=>{});
+}
+function roadF(u){
+  if(!RG.E.length)return 1;
+  const c=roadAt.get(u);if(c&&Math.abs(c.lat-u.pos[0])<.0004&&Math.abs(c.lon-u.pos[1])<.0005)return c.f;
+  let f=1,cl=null;for(const r of nearRoads(u.pos[1],u.pos[0],40))if(ROAD_F[RG.E[r.e].c]>f){f=ROAD_F[RG.E[r.e].c];cl=RG.E[r.e].c}
+  roadAt.set(u,{lat:u.pos[0],lon:u.pos[1],f,cl});return f;
+}
+const KINDS={inf:'Infantry',arm:'Armor',mech:'Mech'},KIND_ADJ={inf:'infantry',arm:'armored',mech:'mechanized'};
+const SIZES={X:'brigade',XX:'division',XXX:'corps'},RANK={X:1,XX:2,XXX:3};
+const KIND_NAME={inf:'Infantry',arm:'Armored',mech:'Mechanized'},KIND_SHORT={inf:'Inf',arm:'Arm',mech:'Mech'};
+const ord=n=>{const t=['th','st','nd','rd'],v=n%100;return n+(t[(v-20)%10]||t[v]||t[0])};
+const cap=w=>w[0].toUpperCase()+w.slice(1);
+const uName=u=>`${ord(u.num)} ${KIND_NAME[u.kind]} ${cap(SIZES[u.size])}`;
+const uShort=u=>`${ord(u.num)} ${KIND_SHORT[u.kind]}`;
+const kids=u=>units.filter(c=>c.parent===u.id);
+/* ---------- brigades: a unit's real numbers live in its brigades ----------
+   A brigade unit is one brigade; a division carries three (no markers of their own, they move with it);
+   a corps is a headquarters with none, commanding divisions and brigades. Values are per brigade at full establishment:
+   mp manpower, sup supply, use supply used per combat update, atk attack, def defense, brk breakthrough, w front width (km),
+   cw combat frontage (km): the width it fights on when manoeuvring, which sets its contact box. */
+const BRIG={
+  inf:{mp:4400,sup:300,use:4,atk:100,def:100,brk:10,w:6,cw:1},
+  mech:{mp:3800,sup:400,use:6,atk:110,def:100,brk:25,w:6,cw:1},
+  arm:{mp:3000,sup:500,use:8,atk:120,def:90,brk:40,w:6,cw:1}};
+const BRIGS_PER={X:1,XX:3,XXX:0};
+// combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
+// per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5};
+const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
+const newBrig=(kind,i)=>({id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100});
+const brigStr=b=>STR_MP*b.mp/BRIG[b.kind].mp+STR_SUP*b.sup/BRIG[b.kind].sup;
+// below 65% strength a brigade covers less front, down to half its width at 30%
+const widthF=st=>st>=.65?1:st<=.3?.5:.5+.5*(st-.3)/.35;
+// the brigades a unit's numbers come from: its own, or for a headquarters everything it commands
+const brigsOf=u=>RANK[u.size]>1&&!(u.brigs||[]).length?kids(u).flatMap(brigsOf):(u.brigs||[]);
+function agg(u){
+  const B=brigsOf(u),o={n:B.length,mp:0,mpM:0,sup:0,supM:0,use:0,org:0,str:0,atk:0,def:0,brk:0,w:0,ws:[]};
+  if(!B.length)return o;
+  for(const b of B){const t=BRIG[b.kind],st=brigStr(b),wb=t.w*widthF(st);
+    o.mp+=b.mp;o.mpM+=t.mp;o.sup+=b.sup;o.supM+=t.sup;o.use+=t.use;o.org+=b.org*t.mp;o.str+=st*t.mp;
+    o.atk+=t.atk*t.mp;o.def+=t.def*t.mp;o.brk+=t.brk*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
+  for(const k of['org','str','atk','def','brk'])o[k]/=o.mpM; // weighted by establishment
+  o.onFront=!!(u.sector&&!u.going&&feats.some(f=>f.id===u.sector.front));
+  o.atkE=o.atk*o.str;o.brkE=o.brk*o.str;o.defE=o.def*o.str*(o.onFront?1+BAL.frontDef/100:1);
+  return o;
+}
+// front a unit can hold, km; a headquarters with nothing under it still takes a token stretch
+const frontageKm=u=>{const w=agg(u).w;return w?Math.round(w*10)/10:2};
+const attackKm=u=>Math.round(frontageKm(u)*5)/10; // an attack goes in on half its front width
+const frontName=f=>f.name||'Front';
+const byId=id=>units.find(u=>u.id===id);
+const uSort=(a,b)=>RANK[b.size]-RANK[a.size]||Object.keys(KINDS).indexOf(a.kind)-Object.keys(KINDS).indexOf(b.kind)||a.num-b.num;
+/* make any loaded units valid: no battalions, a number in placement order, a parent that can command them */
+function normalize(list){
+  for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name}
+  for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
+  for(const u of list){if(typeof u.face!=='number'||!isFinite(u.face))delete u.face;u.exec=!!(u.exec&&u.order);const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
+  for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
+  // brigades: units from before brigades get a full set; loaded ones are kept within bounds
+  for(const u of list){delete u.stats;
+    if(!Array.isArray(u.brigs))u.brigs=Array.from({length:BRIGS_PER[u.size]},(_,i)=>newBrig(u.kind,i+1));
+    u.brigs=u.brigs.filter(b=>b&&typeof b==='object').map((b,i)=>{const kd=BRIG[b.kind]?b.kind:u.kind,t=BRIG[kd],n=(v,m)=>Math.max(0,Math.min(m,Math.round(+v)||0));
+      return{id:typeof b.id==='string'?b.id:newId(),kind:kd,i:Number.isInteger(b.i)?b.i:i+1,mp:n(b.mp,t.mp),sup:n(b.sup,t.sup),org:n(b.org,100)}})}
+  return list;
+}
+const PLACES=[
+  ['Ardennes, Belgium',50.15,5.75,9],['Tennessee\u2013Kentucky line',36.6,-86.5,8],['Normandy coast, France',49.3,-0.6,9],['Golan Heights',33.0,35.75,10],
+  ['Korean DMZ',38.15,127.2,9],['Alps, Switzerland',46.55,8.2,9],['Kursk region, Russia',51.7,36.2,8],
+  ['Sinai Peninsula',29.8,33.6,7],['Gettysburg, USA',39.82,-77.23,12],['Falkland Islands',-51.7,-59.0,8]
+];
+
+const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg({padding:1.5})}).setView([50.15,5.75],9);
+L.control.zoom({position:'bottomright'}).addTo(map);
+/* debug: the current zoom level, bottom right */
+/* build number: goes up with every published change, so it's clear when a refresh has picked one up */
+const BUILD=87;
+{const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
+{const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
+map.createPane('grayzone').style.zIndex=350; // under the lines and units
+// captured ground: shapes are solid, the pane itself is see-through, so overlapping gains don't stack darker
+{const gp=map.createPane('ground');gp.style.zIndex=345;gp.style.pointerEvents='none'}
+{const gp=map.createPane('gains');gp.style.zIndex=355;gp.style.pointerEvents='none'}
+map.createPane('boxes').style.zIndex=358;map.getPane('boxes').style.pointerEvents='none';
+const boxRenderer=L.canvas({pane:'boxes',padding:.3}),boxLayer=L.layerGroup().addTo(map),boxShown=new Map();
+let contacts=[],touching=new Set(),boxNow=new Map();
+const gzRenderer=L.svg({pane:'grayzone',padding:1.5}),gzLayer=L.layerGroup().addTo(map);
+const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"1944-07-24T06:00",view:[49.17,-0.9,10],data:"normandy",units:[]},
+  {name:"United States today: the South secedes, Virginia stays",start:"2026-06-01T06:00",view:[36.2,-86.5,6],data:"us",units:[],
+   depots:[{side:"blue",name:"Richmond",pos:[37.5407,-77.436]},{side:"red",name:"Charlotte",pos:[35.2271,-80.8431]}]}];
+// scenario ground is loaded only when it's needed (the US one is about 2 MB)
+const DEFAULT_SCEN='us';
+const SCEN_FILES={normandy:'scenarios/normandy.js',us:'scenarios/us.js'};
+function ensureData(id){
+  if(window.SCENARIO_DATA&&SCENARIO_DATA[id])return Promise.resolve();
+  if(!SCEN_FILES[id])return Promise.reject(new Error('unknown scenario '+id));
+  return new Promise((ok,no)=>{const s=document.createElement('script');s.src=SCEN_FILES[id];s.onload=()=>SCENARIO_DATA[id]?ok():no(new Error('no data'));s.onerror=()=>no(new Error('could not load '+id));document.head.appendChild(s)});
+}
+const BASES={
+  map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],
+  sat:['Satellite',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'})],
+  topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
+};
+
+// units shown: miles (mph, square miles, feet) or kilometres; everything is kept in metric underneath
+let imperial=false;
+const KM_MI=1.609344,dk=(km,dp=1)=>(imperial?km/KM_MI:km).toFixed(dp),DU=()=>imperial?'mi':'km',dkm=(km,dp=1)=>`${dk(km,dp)} ${DU()}`,
+  dArea=km2=>`${Math.round(imperial?km2/2.589988:km2).toLocaleString()} ${imperial?'mi²':'km²'}`;
+let clockH=0,epoch=null,running=false,rate=.1667,gains={blue:[],red:[]};
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true,optJump=false,optBoxes=true,MAX_SLOPE=30,shadeOn=true;
+const past=[],future=[];
+let ogroups=[],activeOg=null,odrag=null; // order groups; the one orders are drawn into; the unit being dragged into one
+const groups=new Map(),ugroups=new Map();
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const sideName=s=>s==='blue'?'Blue':'Red';
+
+/* ---------- persistence & history ---------- */
+const userFeats=()=>feats.filter(f=>f.type!=='front');
+const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching]});
+let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
+const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
+const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
+const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
+const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];contacts=d.contacts||[];touching=new Set(d.touching||[]);if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
+const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
+
+/* ---------- geometry ---------- */
+const lp=ll=>map.latLngToLayerPoint(ll);
+const ll=p=>map.layerPointToLatLng(p);
+const toLL=p=>{const q=ll(p);return[+q.lat.toFixed(5),+q.lng.toFixed(5)]};
+function chaikin(pts,closed,n=2){
+  for(let k=0;k<n;k++){
+    const out=[],m=pts.length;
+    if(!closed)out.push(pts[0]);
+    for(let i=0;i<(closed?m:m-1);i++){
+      const a=pts[i],b=pts[(i+1)%m];
+      out.push(L.point(a.x*.75+b.x*.25,a.y*.75+b.y*.25),L.point(a.x*.25+b.x*.75,a.y*.25+b.y*.75));
+    }
+    if(!closed)out.push(pts[m-1]);
+    pts=out;
+  }
+  return pts;
+}
+const pathKm=(pts,closed)=>{let d=0;for(let i=1;i<pts.length;i++)d+=map.distance(pts[i-1],pts[i]);if(closed)d+=map.distance(pts[pts.length-1],pts[0]);return d/1000};
+const lengthKm=f=>pathKm(f.pts,f.type==='zone');
+function areaKm2(f){
+  const R=6371,lat0=f.pts[0][0]*Math.PI/180;let a=0;
+  const xy=f.pts.map(([la,lo])=>[lo*Math.PI/180*R*Math.cos(lat0),la*Math.PI/180*R]);
+  for(let i=0;i<xy.length;i++){const[p,q]=[xy[i],xy[(i+1)%xy.length]];a+=p[0]*q[1]-q[0]*p[1]}
+  return Math.abs(a/2);
+}
+/* walk a polyline in screen space, calling cb(point, unitDir) every `step` px */
+function walk(pts,step,start,cb){
+  let carry=start;
+  for(let i=1;i<pts.length;i++){
+    const a=pts[i-1],b=pts[i],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(!len)continue;
+    let t=carry;while(t<=len){cb(L.point(a.x+dx*t/len,a.y+dy*t/len),[dx/len,dy/len]);t+=step}
+    carry=t-len;
+  }
+}
+function resample(pts,step,closed){
+  const P=closed?pts.concat([pts[0]]):pts,out=[P[0]];
+  walk(P,step,step,p=>out.push(p));
+  if(closed){if(out.length>2&&out[out.length-1].distanceTo(out[0])<step*.5)out.pop()}
+  else{if(out.length>1&&out[out.length-1].distanceTo(P[P.length-1])<step*.5)out.pop();out.push(P[P.length-1])} // keep the exact end point
+  return out;
+}
+const arcs=pts=>{const a=[0];for(let i=1;i<pts.length;i++)a.push(a[i-1]+pts[i].distanceTo(pts[i-1]));return a};
+const falloff=(a,R)=>a<R?.5+.5*Math.cos(Math.PI*a/R):0;
+

@@ -1,0 +1,453 @@
+/* ---------- territory: who holds the ground ---------- */
+// Ground is owned, not drawn. Each side holds polygons in Web-Mercator metres (whole numbers), cut into square
+// tiles so a change only reworks the few tiles it touches. Fronts are derived: wherever a side's ground ends,
+// except along the theater's own edge (coast, borders) and tile seams, a front is drawn, teeth facing out.
+// Ground between the two sides is no-man's land: the hatched gray zone.
+const PC=window.polygonClipping,R_E=6378137,D2R=Math.PI/180;
+const toW=g=>[Math.round(R_E*g[1]*D2R),Math.round(R_E*Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,g[0]))*D2R/2)))];
+const fromW=q=>[+((2*Math.atan(Math.exp(q[1]/R_E))-Math.PI/2)/D2R).toFixed(6),+(q[0]/R_E/D2R).toFixed(6)];
+const kAt=q=>Math.cosh(q[1]/R_E); // mercator metres per metre on the ground
+const other=s=>s==='blue'?'red':'blue';
+const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],len=a=>Math.hypot(a[0],a[1]),unit=a=>{const l=len(a)||1;return[a[0]/l,a[1]/l]};
+const rnd=q=>[Math.round(q[0]),Math.round(q[1])];
+const dedupe=r=>r.filter((q,i)=>!i||q[0]!==r[i-1][0]||q[1]!==r[i-1][1]);
+const close=r=>r.length&&(r[0][0]!==r[r.length-1][0]||r[0][1]!==r[r.length-1][1])?[...r,r[0]]:r;
+const dSeg=(p,a,b)=>{const d=sub(b,a),l2=d[0]*d[0]+d[1]*d[1]||1,t=Math.max(0,Math.min(1,((p[0]-a[0])*d[0]+(p[1]-a[1])*d[1])/l2));return len(sub(p,add(a,d,t)))};
+const ringA=r=>{let a=0;for(let i=1;i<r.length;i++)a+=r[i-1][0]*r[i][1]-r[i][0]*r[i-1][1];return a/2};
+const inRing=(p,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+const inMP=(p,mp)=>mp.some(poly=>inRing(p,poly[0])&&!poly.slice(1).some(h=>inRing(p,h)));
+/* tidy a clipper result: whole metres, no repeated points, no specks; a polygon whose outline collapses is dropped */
+function cleanMP(mp){
+  const out=[];
+  for(const poly of mp){
+    const ok=r=>r.length>=4&&Math.abs(ringA(r))>4,outer=close(dedupe(poly[0].map(rnd)));
+    if(!ok(outer))continue;
+    out.push([outer,...poly.slice(1).map(r=>close(dedupe(r.map(rnd)))).filter(ok)]);
+  }
+  return out;
+}
+/* run a clipper operation; null if it fails on a degenerate input (the caller then skips that change) */
+const pcRaw=(op,...g)=>{try{return cleanMP(PC[op](...g))}catch(e){return null}};
+function pc(op,a,...rest){
+  rest=rest.filter(x=>x&&x.length);a=a&&a.length?a:null;
+  if(op==='intersection')return a&&rest.length?pcRaw(op,a,...rest):[];
+  if(op==='difference')return!a?[]:rest.length?pcRaw(op,a,...rest):a;
+  const g=a?[a,...rest]:rest;return!g.length?[]:g.length===1?g[0]:pcRaw(op,...g); // union, xor
+}
+let theaterId=null,TH=null;
+let terr={blue:{},red:{}},marks={tags:[],splits:[]},claims={blue:[],red:[]};
+// territory tiles changed since the scenario started: saves hold only these, on top of the scenario's own ground
+let terrMod={blue:new Set(),red:new Set()};
+function terrDiff(){const o={blue:{},red:{}};for(const sd of['blue','red'])for(const k of terrMod[sd])o[sd][k]=terr[sd][k]||0;return o}
+function terrFromDiff(id,D){const b=SCENARIO_DATA[id],t={blue:structuredClone(b.blue),red:structuredClone(b.red)};terrMod={blue:new Set(),red:new Set()};
+  for(const sd of['blue','red'])for(const[k,v]of Object.entries(D[sd]||{})){terrMod[sd].add(k);if(v)t[sd][k]=v;else delete t[sd][k]}return t}
+// a whole territory from elsewhere (an old save, a file): note every tile that differs from the scenario's
+function markAllMod(id){terrMod={blue:new Set(),red:new Set()};const b=SCENARIO_DATA[id];if(!b)return;
+  for(const sd of['blue','red'])for(const k of new Set([...Object.keys(b[sd]),...Object.keys(terr[sd])]))if(JSON.stringify(b[sd][k]||0)!==JSON.stringify(terr[sd][k]||0))terrMod[sd].add(k)}
+const dirty=new Set(),edgeCache={blue:new Map(),red:new Map()};
+function bboxMP(mp){const b=[Infinity,Infinity,-Infinity,-Infinity];for(const p of mp)for(const q of p[0]){b[0]=Math.min(b[0],q[0]);b[1]=Math.min(b[1],q[1]);b[2]=Math.max(b[2],q[0]);b[3]=Math.max(b[3],q[1])}return b}
+function keysIn(b){const T=TH.T,out=[];for(let i=Math.floor(b[0]/T);i<=Math.floor(b[2]/T);i++)for(let j=Math.floor(b[1]/T);j<=Math.floor(b[3]/T);j++)out.push(i+','+j);return out}
+const keyAt=q=>Math.floor(q[0]/TH.T)+','+Math.floor(q[1]/TH.T);
+const holds=(side,q)=>{const t=terr[side][keyAt(q)];return!!t&&inMP(q,t)};
+function setTile(side,k,mp){if(mp.length)terr[side][k]=mp;else delete terr[side][k];dirty.add(k);terrMod[side].add(k);
+  const[i,j]=k.split(',').map(Number);for(const n of[k,(i-1)+','+j,(i+1)+','+j,i+','+(j-1),i+','+(j+1)])edgeCache[side].delete(n)}
+/* load a theater: its tiles, plus a grid of its edges (coast and borders) so fronts can skip them */
+function useTheater(id){
+  const d=SCENARIO_DATA[id];theaterId=id;
+  const C=2000,grid=new Map(),T=d.T;
+  for(const mp of Object.values(d.theater))for(const poly of mp)for(const r of poly)for(let i=1;i<r.length;i++){
+    const a=r[i-1],b=r[i];if(seam(a,b,T))continue;
+    for(let x=Math.floor(Math.min(a[0],b[0])/C);x<=Math.floor(Math.max(a[0],b[0])/C);x++)
+      for(let y=Math.floor(Math.min(a[1],b[1])/C);y<=Math.floor(Math.max(a[1],b[1])/C);y++){const k=x+','+y;(grid.get(k)||grid.set(k,[]).get(k)).push([a,b])}
+  }
+  TH={T,tiles:d.theater,grid,C};
+}
+const seam=(a,b,T)=>(a[0]===b[0]&&a[0]%T===0)||(a[1]===b[1]&&a[1]%T===0);
+function onCoast(a,b){const m=[(a[0]+b[0])/2,(a[1]+b[1])/2],s=TH.grid.get(Math.floor(m[0]/TH.C)+','+Math.floor(m[1]/TH.C));
+  return!!s&&s.some(([c,d])=>dSeg(a,c,d)<2&&dSeg(b,c,d)<2)}
+/* add ground to a side (clipped to the theater). take: may it take the other side's ground? */
+function addTo(side,mp,take){
+  const o=other(side),added=[];
+  for(const k of keysIn(bboxMP(mp))){
+    const th=TH.tiles[k];if(!th)continue;
+    let piece=pc('intersection',mp,th);if(!piece||!piece.length)continue;
+    if(!take&&terr[o][k]){piece=pc('difference',piece,terr[o][k]);if(!piece||!piece.length)continue}
+    const u=terr[side][k]?pc('union',terr[side][k],piece):piece;if(!u)continue;
+    if(take&&terr[o][k]){const d=pc('difference',terr[o][k],piece);if(!d)continue;setTile(o,k,d)}
+    setTile(side,k,u);added.push(...piece);
+  }
+  if(added.length&&gains[o].length)gains[o]=pc('difference',gains[o],added)||gains[o];
+  return added;
+}
+/* take ground away from a side (it becomes no-man's land); returns what it actually held there */
+function removeFrom(side,mp){
+  const took=[];
+  for(const k of keysIn(bboxMP(mp))){
+    const t=terr[side][k];if(!t)continue;
+    const x=pc('intersection',t,mp);if(!x||!x.length)continue;
+    const d=pc('difference',t,mp);if(!d)continue;
+    setTile(side,k,d);took.push(...x);
+  }
+  return took;
+}
+/* ---------- fronts, derived from the ground ---------- */
+function tileEdges(side,k){
+  let e=edgeCache[side].get(k);if(e)return e;e=[];
+  for(const poly of terr[side][k]||[])for(const r of poly)for(let i=1;i<r.length;i++){
+    const a=r[i-1],b=r[i];
+    if(seam(a,b,TH.T))e.push(...openSeam(side,a,b));else if(!onCoast(a,b))e.push([a,b]);
+  }
+  edgeCache[side].set(k,e);return e;
+}
+/* the parts of an edge along a tile seam that face no-man's land or the enemy (and not more of the
+   same side's ground, or ground outside the theater) */
+function openSeam(side,a,b){
+  const d=sub(b,a),L=len(d);if(L<1)return[];
+  const nx=d[1]/L,ny=-d[0]/L,ax=a[0]===b[0]?1:0,T=TH.T; // outward normal (ground is on the left); axis along the edge
+  const probe=t=>{const q=[a[0]+d[0]*t+nx,a[1]+d[1]*t+ny],nk=Math.floor(q[0]/T)+','+Math.floor(q[1]/T),th=TH.tiles[nk];
+    return!!th&&inMP(q,th)&&!inMP(q,terr[side][nk]||[])};
+  // where the neighbour's ground meets the seam, the edge may change from shut to open
+  const c=a[1-ax],ts=[0,1],lo=Math.min(a[ax],b[ax]),hi=Math.max(a[ax],b[ax]);
+  const q0=[a[0]+nx*2,a[1]+ny*2],nk=Math.floor(q0[0]/T)+','+Math.floor(q0[1]/T);
+  for(const poly of terr[side][nk]||[])for(const r of poly)for(const v of r)
+    if(Math.abs(v[1-ax]-c)<2&&v[ax]>lo&&v[ax]<hi)ts.push((v[ax]-a[ax])/d[ax]);
+  ts.sort((x,y)=>x-y);const out=[];
+  for(let i=1;i<ts.length;i++){if(ts[i]-ts[i-1]<1e-9)continue;
+    if(probe((ts[i-1]+ts[i])/2)){const p=add(a,d,ts[i-1]),q=add(a,d,ts[i]);const last=out[out.length-1];
+      if(last&&len(sub(last[1],p))<.5)last[1]=q;else out.push([p,q])}}
+  return out.map(([p,q])=>[rnd(p),rnd(q)]);
+}
+/* stitch a side's front edges into runs. Edges meet end to start; across a tile seam the shared point
+   can differ by a metre after rounding, so ends are matched within 3 m. Interior is always on the left. */
+function chains(side){
+  const E=[];for(const k in terr[side])for(const e of tileEdges(side,k))E.push(e);
+  const B=8,bk=q=>Math.floor(q[0]/B)+','+Math.floor(q[1]/B),starts=new Map(),ends=new Map();
+  const put=(m,q,e)=>{const k=bk(q);(m.get(k)||m.set(k,[]).get(k)).push(e)};
+  for(const e of E){put(starts,e[0],e);put(ends,e[1],e)}
+  const near=(m,q,idx,skip)=>{const x=Math.floor(q[0]/B),y=Math.floor(q[1]/B);let best=null,bd=3.01;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const e of m.get((x+i)+','+(y+j))||[]){if(skip&&skip(e))continue;const d=len(sub(e[idx],q));if(d<bd){bd=d;best=e}}return best};
+  const used=new Set(),out=[];
+  const run=e0=>{const c=[e0[0]];let e=e0;while(e&&!used.has(e)){used.add(e);c.push(e[1]);e=near(starts,e[1],0,x=>used.has(x))}return c};
+  for(const e of E)if(!used.has(e)&&!near(ends,e[0],1,x=>x===e))out.push({pts:run(e)});
+  for(const e of E)if(!used.has(e))out.push({pts:run(e)});
+  for(const r of out)r.closed=r.pts.length>3&&len(sub(r.pts[0],r.pts[r.pts.length-1]))<3.01;
+  return out.filter(r=>r.pts.length>1);
+}
+/* nearest point on a mercator polyline */
+function projW(P,q){let best={d:Infinity,i:1,q:P[0],s:0},s=0;
+  for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],d=sub(b,a),l2=d[0]*d[0]+d[1]*d[1],l=Math.sqrt(l2);
+    const t=l2?Math.max(0,Math.min(1,((q[0]-a[0])*d[0]+(q[1]-a[1])*d[1])/l2)):0,x=add(a,d,t),dd=len(sub(q,x));
+    if(dd<best.d)best={d:dd,i,q:x,s:s+l*t};s+=l}
+  best.total=s;return best}
+/* split marks cut runs; name tags follow their front as it moves (and are re-homed to its nearest point) */
+function applySplits(side,runs){
+  const keepM=[];
+  for(const m of marks.splits.filter(m=>m.side===side)){
+    const k=kAt(m.w);let best=null;
+    for(const r of runs){const pr=projW(r.pts,m.w);if(pr.d<3000*k&&(!best||pr.d<best.pr.d))best={r,pr}}
+    if(!best)continue; // its front is gone
+    m.w=rnd(best.pr.q);keepM.push(m);
+    if(!best.r.closed&&(best.pr.s<200*k||best.pr.total-best.pr.s<200*k))continue; // too close to an end to cut
+    const r=best.r,P=r.pts,i=best.pr.i,cut=rnd(best.pr.q);
+    if(r.closed){r.pts=[cut,...P.slice(i,-1),...P.slice(0,i),cut];r.closed=false;r.wasLoop=true}
+    else{runs.splice(runs.indexOf(r),1,{pts:[...P.slice(0,i),cut]},{pts:[cut,...P.slice(i)]})}
+  }
+  marks.splits=marks.splits.filter(m=>m.side!==side).concat(keepM);
+  return runs.filter(r=>r.pts.length>1);
+}
+function assignTags(side,runs){
+  const tags=marks.tags.filter(t=>t.side===side),pairs=[];
+  for(const t of tags)for(const r of runs){const pr=projW(r.pts,t.w);if(pr.d<8000*kAt(t.w))pairs.push({t,r,pr})}
+  pairs.sort((a,b)=>a.pr.d-b.pr.d);
+  const tagged=new Set(),usedT=new Set();
+  for(const p of pairs){if(tagged.has(p.r)||usedT.has(p.t))continue;p.r.tag=p.t;p.t.w=rnd(p.pr.q);tagged.add(p.r);usedT.add(p.t)}
+  marks.tags=marks.tags.filter(t=>t.side!==side||usedT.has(t));
+  let n=marks.tags.reduce((m,t)=>Math.max(m,+((t.name||'').match(/^Front (\d+)$/)||[0,0])[1]),0);
+  // the longest runs get the lowest numbers
+  for(const r of runs.filter(r=>!r.tag).sort((a,b)=>projW(b.pts,b.pts[0]).total-projW(a.pts,a.pts[0]).total)){
+    const P=r.pts,mid=P[Math.floor(P.length/2)];r.tag={id:newId(),side,w:mid.slice(),name:'Front '+(++n)};marks.tags.push(r.tag)}
+}
+/* rebuild the front features from the ground, and keep unit sectors attached to them */
+/* stretches of a front that leave a point and come back within NECK of it after a long way round */
+function slivers(P,closed){
+  const n=P.length,out=[];if(n<4)return out;
+  const s=[0];for(let i=1;i<n;i++)s.push(s[i-1]+len(sub(P[i],P[i-1])));
+  const C=400,grid=new Map();
+  for(let i=0;i<n;i++){const k=Math.floor(P[i][0]/C)+','+Math.floor(P[i][1]/C);(grid.get(k)||grid.set(k,[]).get(k)).push(i)}
+  for(let i=0;i<n;i++){
+    const k=kAt(P[i]),neck=200*k;let best=-1;
+    const x=Math.floor(P[i][0]/C),y=Math.floor(P[i][1]/C);
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const j of grid.get((x+a)+','+(y+b))||[]){
+      if(j<=i)continue;const arc=s[j]-s[i];
+      if(arc>12000*k||(closed&&s[n-1]-arc<4*arc))continue; // a closed ring's other way round is shorter: not a sliver
+      if(arc>5*neck&&len(sub(P[j],P[i]))<neck&&arc>8*len(sub(P[j],P[i]))&&j>best)best=j;
+    }
+    if(best>0){out.push(P.slice(i,best+1));i=best}
+  }
+  return out;
+}
+const centroid=R=>{let a=0,x=0,y=0;for(let i=0;i<R.length;i++){const p=R[i],q=R[(i+1)%R.length],c=p[0]*q[1]-q[0]*p[1];a+=c;x+=(p[0]+q[0])*c;y+=(p[1]+q[1])*c}
+  return a?[x/(3*a),y/(3*a)]:R[0]};
+/* drop needle-sharp turns on short steps (out-and-back jitter a few metres long) */
+function despike(P,closed){
+  let Q=P.slice();
+  for(let pass=0;pass<5;pass++){let ch=false;const R=[Q[0]];
+    for(let i=1;i<Q.length-1;i++){const a=R[R.length-1],b=Q[i],c=Q[i+1],d1=sub(b,a),d2=sub(c,b),l1=len(d1),l2=len(d2);
+      if(!l1||!l2||(d1[0]*d2[0]+d1[1]*d2[1])/(l1*l2)<-.3&&Math.min(l1,l2)<300*kAt(b)){ch=true;continue}
+      R.push(b)}
+    R.push(Q[Q.length-1]);Q=R;if(!ch)break}
+  return Q.length>1?Q:P;
+}
+function refreshFronts(){
+  const fronts=[];
+  for(const side of['blue','red']){
+    let runs=chains(side);
+    // specks of ground left behind (under 2 km²) are tidied away
+    const small=r=>r.closed&&Math.abs(ringA(r.pts))<2e6*kAt(r.pts[0])**2;
+    const specks=runs.filter(r=>small(r)&&ringA(r.pts)>0),holes=runs.filter(r=>small(r)&&ringA(r.pts)<0);
+    // holes of no-man's land that small (often hairline cracks) are filled in; enemy ground in one stays
+    for(const r of specks)removeFrom(side,[[close(r.pts.map(rnd))]]);
+    for(const r of holes)addTo(side,[[close(r.pts.map(rnd).reverse())]],false);
+    if(specks.length||holes.length)runs=chains(side);
+    // slivers: thin tongues of ground (or cracks into it) the front would trace out and back. Cut them off.
+    let fixed=false;
+    for(const r of runs)for(const ring of slivers(r.pts,r.closed)){
+      fixed=true;const t=ring.map(rnd),c=centroid(t);
+      if(holds(side,c)){const lost=removeFrom(side,[[close(t)]]);if(lost.length)gains[other(side)]=pc('union',gains[other(side)],lost)||gains[other(side)]}
+      else addTo(side,[[close(t)]],false);
+    }
+    if(fixed)runs=chains(side);
+    for(const r of runs)r.pts=despike(r.pts,r.closed);
+    runs=cutBreaches(side,runs);
+    // scraps a few hundred metres long (where ground just touches a seam or the coast) aren't fronts
+    runs=runs.filter(r=>{let l=0;for(let i=1;i<r.pts.length;i++)l+=len(sub(r.pts[i],r.pts[i-1]));return l>400*kAt(r.pts[0])});
+    runs=applySplits(side,runs);assignTags(side,runs);
+    for(const r of runs)fronts.push({id:r.tag.id,type:'front',side,flip:false,closed:!!r.closed,w:r.pts,pts:r.pts.map(fromW),name:r.tag.name});
+  }
+  feats=fronts.concat(feats.filter(f=>f.type!=='front'));
+  // sectors stay with the nearest front of their side; anchors re-home onto it
+  for(const u of units){if(!u.sector)continue;
+    const a=toW(u.sector.a),b=toW(u.sector.b),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];let best=null;
+    for(const f of fronts){if(f.side!==u.side)continue;const pr=projW(f.w,m);if(pr.d<8000*kAt(m)&&(!best||pr.d<best.pr.d))best={f,pr}}
+    if(!best){u.sector=null;continue}
+    u.sector.front=best.f.id;u.sector.a=fromW(projW(best.f.w,a).q);u.sector.b=fromW(projW(best.f.w,b).q);
+  }
+}
+/* where an attack broke through, a side's front is cut open: the stretches inside the hole are not front */
+function cutBreaches(side,runs){
+  const B=(marks.breaches||[]).filter(b=>b.side===side);if(!B.length)return runs;
+  const inB=q=>B.some(b=>b.mp?inMP(q,b.mp):inRing(q,b.ring)),out=[];
+  const cross=(a,b)=>{let lo=0,hi=1;const ia=inB(a);for(let i=0;i<14;i++){const m=(lo+hi)/2;inB([a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m])===ia?lo=m:hi=m}const m=(lo+hi)/2;return[a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m]};
+  for(const r of runs){
+    if(!r.pts.some(inB)){out.push(r);continue}
+    let P=r.pts;
+    if(r.closed){const Q=len(sub(P[0],P[P.length-1]))<1?P.slice(0,-1):P.slice(),i=Q.findIndex(inB);P=[...Q.slice(i),...Q.slice(0,i),Q[i]]}
+    let cur=[],was=inB(P[0]);if(!was)cur.push(P[0]);
+    for(let j=1;j<P.length;j++){
+      const q=P[j],is=inB(q);
+      if(is!==was){cur.push(cross(P[j-1],q));if(is){out.push({...r,pts:cur,closed:false});cur=[]}}
+      if(!is)cur.push(q);was=is;
+    }
+    if(cur.length>1)out.push({...r,pts:cur,closed:false});
+  }
+  return out.filter(r=>r.pts.length>1);
+}
+/* ---------- no-man's land: theater minus both sides, drawn per tile (even-odd fill) ---------- */
+const gzTiles=new Map();
+const mpRingsLL=mp=>mp.flatMap(p=>p.map(r=>r.map(fromW)));
+function drawGray(all){
+  if(all){for(const l of gzTiles.values())l.remove();gzTiles.clear()}
+  const keys=all?Object.keys(TH.tiles):[...dirty];dirty.clear();
+  for(const k of keys){
+    gzTiles.get(k)?.remove();gzTiles.delete(k);
+    const th=TH.tiles[k];if(!th)continue;
+    const b=terr.blue[k]||[],r=terr.red[k]||[];
+    const area=x=>x.reduce((t,p)=>t+p.reduce((s,q)=>s+ringA(q),0),0);
+    if(area(th)-area(b)-area(r)<1e4)continue; // all of it is held by someone
+    // the real difference, so shared edges along tile seams don't leave hairlines; even-odd rings if it fails
+    const g=pc('difference',th,b,r),rings=g?mpRingsLL(g):[...mpRingsLL(th),...mpRingsLL(b),...mpRingsLL(r)];
+    if(!rings.length)continue;
+    gzTiles.set(k,L.polygon(rings,{renderer:gzRenderer,stroke:false,fillOpacity:1,fillRule:'evenodd',className:'gz',interactive:false}).addTo(gzLayer));
+  }
+}
+function redrawFronts(){
+  for(const[id,g]of groups)if(!feats.some(f=>f.id===id&&f.type!=='front')){g.remove();groups.delete(id)}
+  for(const f of feats)if(f.type==='front')groups.set(f.id,build(f).addTo(map));
+}
+/* round off corners that turn more than 35 degrees with a short curve (up to 800 m each side), except near
+   keep(q) (a spearhead). Once rounded, a corner's steps are gentle enough not to be rounded again. */
+function soften(P,closed,keep,pieces){
+  const n=P.length,out=[],lim=Math.cos(35*D2R);
+  for(let i=0;i<n;i++){
+    const b=P[i];
+    if(!closed&&(i===0||i===n-1)||keep(b)){out.push(b);continue}
+    const a=P[(i-1+n)%n],c=P[(i+1)%n],d1=sub(b,a),d2=sub(c,b),l1=len(d1),l2=len(d2);
+    if(!l1||!l2||(d1[0]*d2[0]+d1[1]*d2[1])/(l1*l2)>lim){out.push(b);continue}
+    const r=Math.min(800*kAt(b),l1*.45,l2*.45),p1=add(b,d1,-r/l1),p2=add(b,d2,r/l2);
+    const arc=[];for(let k=0;k<=4;k++){const t=k/4,w0=(1-t)*(1-t),w1=2*t*(1-t),w2=t*t;arc.push([w0*p1[0]+w1*b[0]+w2*p2[0],w0*p1[1]+w1*b[1]+w2*p2[1]])}
+    out.push(...arc);pieces.push({inside:[(b[0]+arc[2][0])/2,(b[1]+arc[2][1])/2],ring:close([...arc,b].map(rnd))});
+  }
+  return out;
+}
+/* soften a side's sharp corners away from units on the move: a corner of its ground is trimmed off,
+   a notch in it filled in (never taking the other side's ground). Trimmed ground counts as the other side's gain. */
+function softenSide(side){
+  const movers=units.filter(u=>u.exec).map(u=>toW(u.pos)),keep=q=>movers.some(m=>len(sub(q,m))<6000*kAt(q));
+  const pieces=[];
+  for(const r of chains(side))soften(r.closed?r.pts.slice(0,-1):r.pts,r.closed,keep,pieces);
+  for(const pcs of pieces){
+    if(holds(side,pcs.inside)){const t=removeFrom(side,[[pcs.ring]]);if(t.length)gains[other(side)]=pc('union',gains[other(side)],t)||gains[other(side)]}
+    else addTo(side,[[pcs.ring]],false);
+  }
+}
+/* ---------- attacks ---------- */
+// No combat yet. A moving unit sweeps a corridor BREACH_KM wide reaching LEAD_KM ahead of it: whatever enemy
+// ground it covers becomes no-man's land at once, and counts as captured. Behind the spearhead the unit stakes a
+// claim, which becomes its side's ground CATCHUP_H hours later, stopping STANDOFF_KM short of the enemy.
+const BREACH_KM=5,LEAD_KM=1.5;
+let CATCHUP_H=2,STANDOFF_KM=3,CATCHUP_ON=false,BREAK_MI=2; // catching up is off unless switched on in Testing options
+/* convex hull (monotone chain), counter-clockwise */
+function hull(pts){
+  const P=pts.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[],up=[];
+  for(const p of P){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+  for(const p of P.reverse()){while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+  return lo.slice(0,-1).concat(up.slice(0,-1));
+}
+function claim(side,mp){
+  const t=Math.floor(clockH*4)/4,c=claims[side],lastC=c[c.length-1];
+  if(lastC&&lastC.t===t)lastC.mp=pc('union',lastC.mp,mp)||lastC.mp;else c.push({t,mp});
+}
+/* one step of a unit's advance; returns true if it cut into enemy ground */
+function push(u,prev){
+  if(!u.pos||!prev)return false;
+  const P0=toW(prev),U=toW(u.pos),mv=sub(U,P0);if(len(mv)<1)return false;
+  const k=kAt(U),v=unit(mv),n=[-v[1],v[0]],h=BREACH_KM*500*k,lead=LEAD_KM*1000*k;
+  if(u.broke)return exploit(u,U,h,k);
+  // the spearhead's sweep: an 'egg' at the old and new spot (round at the back, half-ellipse in front)
+  const egg=c=>{const out=[];for(let i=0;i<32;i++){const t=i/32*2*Math.PI,ca=Math.cos(t),sa=Math.sin(t);out.push(add(add(c,v,ca*(ca>0?lead:h)),n,sa*h))}return out};
+  const C=[[close(hull([...egg(P0),...egg(U)]).map(rnd))]];
+  // the claim behind it: a narrower round-ended strip, held back so a standoff remains at the tip
+  const hc=h*.6,s=STANDOFF_KM*1000*k-lead+hc,circ=c=>{const out=[];for(let i=0;i<20;i++){const t=i/20*2*Math.PI;out.push([c[0]+Math.cos(t)*hc,c[1]+Math.sin(t)*hc])}return out};
+  if(CATCHUP_ON)claim(u.side,[[close(hull([...circ(add(P0,v,-s)),...circ(add(U,v,-s))]).map(rnd))]]);
+  const took=removeFrom(other(u.side),C);
+  if(!took.length)return false;
+  // the enemy front bends back ahead of the attack until it has gone BREAK_MI deep, then breaks open
+  if(!u.pen){u.pen=0;u.penAt=prev.slice()}
+  u.pen+=len(mv)/k;
+  if(u.pen>=BREAK_MI*1609.34){
+    u.broke=true;
+    const A=toW(u.penAt);u.cutAt=u.pos.slice();
+    // a hole as wide as the attack, all the way along it; the enemy front is cut where it runs through the hole
+    took.push(...removeFrom(other(u.side),[[capsule(A,U,h)]]));
+    (marks.breaches||(marks.breaches=[])).push({side:other(u.side),unit:u.id,mp:[[capsule(A,U,h+700*k)]]});
+    flash(`${uName(u)} broke through the enemy line.`);
+  }
+  noteTaken(u.side,took);
+  gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
+  if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
+  return true;
+}
+const capsule=(A,B,r)=>{const out=[];for(const c of[A,B])for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([c[0]+Math.cos(t)*r,c[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
+/* through the line: the unit keeps cutting its corridor, a kilometre at a time (and at the end of its move),
+   and the hole in the enemy front grows with it, so the enemy front doesn't wrap around the corridor */
+function exploit(u,U,h,k){
+  const A=toW(u.cutAt||u.pos);if(u.order&&len(sub(U,A))<1000*k)return false;
+  u.cutAt=u.pos.slice();
+  const took=removeFrom(other(u.side),[[capsule(A,U,h)]]),B=marks.breaches||(marks.breaches=[]);
+  let b=B.findLast(x=>x.unit===u.id);if(!b)B.push(b={side:other(u.side),unit:u.id,mp:[]});
+  b.mp=pc('union',b.mp,[[capsule(A,U,h+700*k)]])||b.mp;
+  if(!took.length)return false;
+  noteTaken(u.side,took);
+  gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
+  if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
+  return true;
+}
+/* two attacks advancing side by side, their corridors GAP_KM or less apart, move as one front:
+   the enemy ground between them goes too (the hull of both units' sweeps this step) */
+const GAP_KM=2;
+function fillGaps(movers){
+  const out=new Set();
+  for(let i=0;i<movers.length;i++)for(let j=i+1;j<movers.length;j++){
+    const a=movers[i],b=movers[j];if(a.u.side!==b.u.side)continue;
+    const A=toW(a.u.pos),B=toW(b.u.pos),k=kAt(A),h=BREACH_KM*500*k;
+    if(len(sub(A,B))-2*h>GAP_KM*1000*k)continue;
+    const ring=r=>{const pts=[];for(const c of[toW(a.prev),A,toW(b.prev),B])for(let t=0;t<16;t++){const q=t/16*2*Math.PI;pts.push([c[0]+Math.cos(q)*r,c[1]+Math.sin(q)*r])}return[[close(hull(pts).map(rnd))]]};
+    const en=other(a.u.side),took=removeFrom(en,ring(h));
+    // if either is already through the line, the enemy front stays cut across the joined stretch too
+    for(const u of[a.u,b.u])if(u.broke){const br=(marks.breaches||[]).findLast(x=>x.unit===u.id);if(br)br.mp=pc('union',br.mp,ring(h+700*k))||br.mp}
+    if(!took.length)continue;
+    noteTaken(a.u.side,took);
+    gains[a.u.side]=pc('union',gains[a.u.side],took)||gains[a.u.side];
+    if(gains[en].length)gains[en]=pc('difference',gains[en],took)||gains[en];
+    out.add(en);
+  }
+  return out;
+}
+/* claims old enough become ground (never the enemy's) */
+function consolidate(){
+  const changed=[];
+  for(const side of['blue','red']){const c=claims[side];
+    while(c.length&&c[0].t<=clockH-CATCHUP_H){const x=c.shift();if(addTo(side,x.mp,false).length&&!changed.includes(side))changed.push(side)}}
+  return changed;
+}
+/* after any change to the ground: tidy corners, rebuild fronts, redraw */
+function groundChanged(sides){
+  terrVer++;
+  for(const s of sides)softenSide(s);
+  refreshFronts();redrawFronts();drawGray(false);drawGround();drawGains();tally();
+}
+const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',padding:1.5});
+// when each piece of ground was taken in battle (marks.taken[side]: {t: clock hours, mp}), for supply into it; pieces
+// taken in the same hour go together (timed by the latest), and ones supply has long since reached everywhere are dropped
+function noteTaken(side,took){
+  if(!took||!took.length)return;const T=(marks.taken||(marks.taken={blue:[],red:[]}))[side];
+  const last=T[T.length-1];if(last&&Math.floor(last.t)===Math.floor(clockH)){last.mp=pc('union',last.mp,took)||last.mp;last.t=clockH}else T.push({t:clockH,mp:took});
+  for(const sd of['blue','red'])marks.taken[sd]=marks.taken[sd].filter(e=>(clockH-e.t-OCC_DELAY)*OCC_KMH<500);
+}
+const normGains=g=>g&&!Array.isArray(g)&&Array.isArray(g.blue)&&Array.isArray(g.red)?{blue:g.blue,red:g.red}:{blue:[],red:[]};
+function drawGains(){
+  gainLayer.clearLayers();
+  for(const side of['blue','red'])for(const poly of gains[side])
+    L.polygon(poly.map(r=>r.map(fromW)),{renderer:gainRenderer,stroke:false,fillColor:COL[side],fillOpacity:.35,fillRule:'nonzero',interactive:false}).addTo(gainLayer);
+}
+/* reshape a side's ground by the area between an old and a new outline (used by bending a front) */
+function reshape(side,oldPts,newPts,closed){
+  const A=closed?pc('xor',[[close(oldPts)]],[[close(newPts)]]):[[close([...newPts,...oldPts.slice().reverse()])]];
+  if(!A||!A.length)return;
+  const lost=removeFrom(side,A),rest=lost.length?pc('difference',A,lost):A;
+  if(rest&&rest.length)addTo(side,rest,true);
+}
+/* a freehand outline with the Frontline tool: drawn mostly outside your ground adds to it, inside cuts it away */
+function outline(side,ptsW){
+  const ring=[[close(ptsW.map(rnd))]],inside=ptsW.filter(q=>holds(side,q)).length/ptsW.length;
+  if(inside<.5){addTo(side,ring,true);flash(`Added to ${sideName(side)}'s ground.`)}
+  else{removeFrom(side,ring);flash(`Cut out of ${sideName(side)}'s ground: it is no-man's land now.`)}
+}
+/* each side's ground, lightly tinted: one path per side, so tile seams don't show */
+const groundRenderer=L.svg({pane:'ground',padding:1.5}),groundLayers={};
+// territory fill: red a lighter, brighter shade than its unit colour, which comes out a dark muddy maroon on the dark map
+const GROUND_FILL={blue:COL.blue,red:'#ff7566'},GROUND_OP={blue:.16,red:.22};
+function drawGround(){
+  for(const side of['blue','red']){
+    groundLayers[side]?.remove();
+    const rings=Object.values(terr[side]).flatMap(mpRingsLL);
+    groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:GROUND_FILL[side],fillOpacity:GROUND_OP[side],fillRule:'nonzero',interactive:false}).addTo(map):null;
+  }
+}
+function resetGround(){
+  edgeCache.blue.clear();edgeCache.red.clear();dirty.clear();terrVer++;
+  refreshFronts();drawGray(true);drawGround();drawGains();
+}
+$('optCatchOn').onchange=e=>{CATCHUP_ON=e.target.checked;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;save()};
+$('optCatch').onchange=e=>{CATCHUP_H=Math.max(0,+e.target.value||0);save()};
+$('optStand').onchange=e=>{STANDOFF_KM=Math.max(0,(+e.target.value||0)*(imperial?KM_MI:1));save()};
+$('optSlope').onchange=e=>{MAX_SLOPE=Math.max(5,Math.min(100,+e.target.value||30));e.target.value=MAX_SLOPE;save()};
+$('optBreak').onchange=e=>{BREAK_MI=Math.max(.5/KM_MI,(+e.target.value||2)*(imperial?1:1/KM_MI));unitsUi();save()};
+// the testing inputs in the units shown (kept underneath as before: stand-off in km, breakthrough in miles)
+function unitsUi(){
+  $('optUnits').value=imperial?'imp':'met';document.querySelectorAll('#debug .du').forEach(x=>x.textContent=DU());
+  const r=v=>Math.round(v*10)/10;$('optStand').value=r(imperial?STANDOFF_KM/KM_MI:STANDOFF_KM);$('optBreak').value=r(imperial?BREAK_MI:BREAK_MI*KM_MI);
+}
+$('optUnits').onchange=e=>{imperial=e.target.value!=='met';unitsUi();$('upStats').dataset.k='';renderAll();battlesUi();save()};
+

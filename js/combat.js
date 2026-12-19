@@ -1,0 +1,237 @@
+/* ---------- contact boxes ----------
+   Every unit with brigades has a box. A unit in the open stands on a line its combat frontage wide (1 km a brigade),
+   across the way it faces; a unit holding a sector stands along its sector. The box runs 1 mi forward and back of
+   that line and 0.5 mi past each end. When two enemy boxes first touch, any of the two that was moving stops and the
+   contact is logged. Combat itself is off for now: contacts no longer start battles. */
+const BOX_FWD=1609.34,BOX_SIDE=804.67;
+const combatKm=u=>(u.brigs||[]).reduce((t,b)=>t+(BRIG[b.kind]?.cw||1),0);
+// the way a unit faces (radians, mercator): set while it moves; a unit that never moved faces the nearest enemy
+function faceOf(u){
+  if(typeof u.face==='number')return u.face;
+  const P=toW(u.pos);let best=null;
+  for(const e of units)if(e.side!==u.side&&(e.brigs||[]).length){const Q=toW(e.pos),d=(Q[0]-P[0])**2+(Q[1]-P[1])**2;if(d&&(!best||d<best.d))best={d,Q}}
+  return u.face=best?Math.atan2(best.Q[1]-P[1],best.Q[0]-P[0]):Math.PI/2;
+}
+const secCache=new Map();
+function sectorW(u,f){
+  const key=[f.id,u.sector.a,u.sector.b,f.pts.length,f.pts[0],f.pts[f.pts.length-1]].join('|'),c=secCache.get(u.id);
+  if(c&&c.key===key)return c.pts;
+  const P=f.pts.map(lp),arc=arcs(P),[a,b]=secArcs(u,P,arc);
+  let pts=subPath(P,arc,a,b).map(p=>{const q=ll(p);return toW([q.lat,q.lng])});
+  pts=L.LineUtil.simplify(pts.map(p=>L.point(p[0],p[1])),150*kAt(pts[0])).map(p=>[p.x,p.y]).filter((p,i,A)=>!i||Math.hypot(p[0]-A[i-1][0],p[1]-A[i-1][1])>1);
+  secCache.set(u.id,{key,pts});return pts;
+}
+// the box as convex quads (one per stretch of its line, for the touch test) and one outline ring (to draw), mercator metres
+function boxOf(u){
+  if(!(u.brigs||[]).length||!u.pos)return null;
+  const P=toW(u.pos),k=kAt(P),fw=BOX_FWD*k,sd=BOX_SIDE*k;
+  const f=u.sector&&!u.going&&feats.find(x=>x.id===u.sector.front);
+  let line=f?sectorW(u,f):null,open=false;
+  if(!line||line.length<2||Math.hypot(line[0][0]-line[line.length-1][0],line[0][1]-line[line.length-1][1])<300*k){
+    const a=faceOf(u),r=[Math.sin(a),-Math.cos(a)],h=combatKm(u)*500*k;line=[[P[0]-r[0]*h,P[1]-r[1]*h],[P[0]+r[0]*h,P[1]+r[1]*h]];open=true}
+  const T=[],N=[];
+  for(let i=1;i<line.length;i++){const d=[line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]],l=Math.hypot(d[0],d[1])||1,t=[d[0]/l,d[1]/l];T.push(t);N.push([-t[1],t[0]])}
+  const q=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
+  for(let i=0;i<T.length;i++){const p=line[i],e=line[i+1],t=T[i],n=N[i],a=[p[0]-t[0]*sd,p[1]-t[1]*sd],b=[e[0]+t[0]*sd,e[1]+t[1]*sd];
+    const Q=[[a[0]+n[0]*fw,a[1]+n[1]*fw],[b[0]+n[0]*fw,b[1]+n[1]*fw],[b[0]-n[0]*fw,b[1]-n[1]*fw],[a[0]-n[0]*fw,a[1]-n[1]*fw]];q.push(Q);
+    for(const v of Q){if(v[0]<bb[0])bb[0]=v[0];if(v[1]<bb[1])bb[1]=v[1];if(v[0]>bb[2])bb[2]=v[0];if(v[1]>bb[3])bb[3]=v[1]}}
+  // outline: the line offset both ways (mitred at bends), ends pushed out by the side buffer
+  const off=s=>line.map((p,i)=>{const n1=N[Math.max(0,i-1)],n2=N[Math.min(N.length-1,i)];let m=[n1[0]+n2[0],n1[1]+n2[1]];const l=Math.hypot(m[0],m[1])||1;m=[m[0]/l,m[1]/l];
+    const sc=fw/Math.max(.5,m[0]*n1[0]+m[1]*n1[1]),x=i===0?-sd:i===line.length-1?sd:0,t=i===0?T[0]:T[T.length-1];
+    return[p[0]+m[0]*sc*s+(x?t[0]*x:0),p[1]+m[1]*sc*s+(x?t[1]*x:0)]});
+  // facing: in the open, the way it faces; on a sector, across the front toward the enemy's ground
+  const i=Math.floor(T.length/2),c=open?P:T.length%2?[(line[i][0]+line[i+1][0])/2,(line[i][1]+line[i+1][1])/2]:line[i];
+  let fd=open?[Math.cos(faceOf(u)),Math.sin(faceOf(u))]:N[Math.min(i,N.length-1)];
+  if(!open&&TH){const o=other(u.side),at=sg=>[c[0]+fd[0]*sg*3000*k,c[1]+fd[1]*sg*3000*k];
+    if(!holds(o,at(1))&&(holds(o,at(-1))||holds(u.side,at(1))))fd=[-fd[0],-fd[1]]}
+  // the facing mark: a small arrowhead on the middle of the forward edge, pointing out
+  const m=[c[0]+fd[0]*fw,c[1]+fd[1]*fw],rt=[fd[1],-fd[0]],aw=350*k,al=550*k;
+  const mark=[[m[0]+fd[0]*al,m[1]+fd[1]*al],[m[0]+rt[0]*aw,m[1]+rt[1]*aw],[m[0]-rt[0]*aw,m[1]-rt[1]*aw]];
+  return{q,bb,ring:[...off(1),...off(-1).reverse()],face:Math.atan2(fd[1],fd[0]),mark};
+}
+function quadHit(A,B){
+  for(const Q of[A,B])for(let i=0;i<4;i++){const p=Q[i],r=Q[(i+1)%4],ax=[p[1]-r[1],r[0]-p[0]];
+    let a0=Infinity,a1=-Infinity,b0=Infinity,b1=-Infinity;
+    for(const v of A){const d=v[0]*ax[0]+v[1]*ax[1];if(d<a0)a0=d;if(d>a1)a1=d}
+    for(const v of B){const d=v[0]*ax[0]+v[1]*ax[1];if(d<b0)b0=d;if(d>b1)b1=d}
+    if(a1<b0||b1<a0)return false}
+  return true;
+}
+const boxesTouch=(a,b)=>!(a.bb[2]<b.bb[0]||b.bb[2]<a.bb[0]||a.bb[3]<b.bb[1]||b.bb[3]<a.bb[1])&&a.q.some(x=>b.q.some(y=>quadHit(x,y)));
+// find touching enemy boxes; a pair that just touched stops its movers and goes in the log. Returns true if anything changed.
+function checkContacts(){
+  boxNow=new Map();for(const u of units){const b=boxOf(u);if(b)boxNow.set(u.id,b)}
+  const now=new Set(),fresh=[];
+  for(const A of units){const a=A.side==='blue'&&boxNow.get(A.id);if(!a)continue;
+    for(const B of units){if(B.side!=='red')continue;const b=boxNow.get(B.id);if(!b||!boxesTouch(a,b))continue;
+      const key=A.id+'|'+B.id;now.add(key);if(!touching.has(key))fresh.push([A,B])}}
+  const ended=[...touching].some(k=>!now.has(k));touching=now;
+  for(const[A,B]of fresh){const st=[A,B].filter(u=>u.exec);for(const u of st)u.exec=false;
+    const P=toW(A.pos),Q=toW(B.pos);
+    contacts.push({id:newId(),t:clockH,a:A.id,b:B.id,names:{[A.id]:uName(A),[B.id]:uName(B)},at:fromW([(P[0]+Q[0])/2,(P[1]+Q[1])/2]),stopped:st.map(u=>u.id)})}
+  if(contacts.length>300)contacts=contacts.slice(-300);
+  if(fresh.length){const[A,B]=fresh[fresh.length-1];renderAll();battlesUi();save();
+    flash(`Contact: ${uName(A)} and ${uName(B)}.`+(fresh.length>1?` ${fresh.length} new contacts in the log.`:''))}
+  else if(ended)drawBoxes();
+  return fresh.length>0||ended;
+}
+// draw the boxes: every unit's with the testing option on, else the selected unit's. `only`: just restyle/move these.
+function drawBoxes(only){
+  const want=new Set(units.filter(u=>(optBoxes||u.id===selId)&&(u.brigs||[]).length).map(u=>u.id));
+  for(const[id,p]of boxShown)if(!want.has(id)){p.remove();p._mk.remove();boxShown.delete(id)}
+  const hot=new Set([...touching].flatMap(k=>k.split('|')));
+  for(const u of units){if(!want.has(u.id)||(only&&!only.has(u.id)&&boxShown.has(u.id)))continue;
+    const b=only?boxNow.get(u.id)||boxOf(u):boxOf(u);if(!b)continue;
+    const H=hot.has(u.id),st={color:COL[u.side],weight:H?2.5:1.2,opacity:H?1:.75,dashArray:H?null:'5 5',fillColor:COL[u.side],fillOpacity:u.id===selId?.14:.05},ring=b.ring.map(fromW);
+    const mk=b.mark.map(fromW),ms={stroke:false,fillColor:COL[u.side],fillOpacity:H?1:.85};
+    let p=boxShown.get(u.id);if(p){p.setLatLngs(ring);p.setStyle(st);p._mk.setLatLngs(mk);p._mk.setStyle(ms)}
+    else{p=L.polygon(ring,{renderer:boxRenderer,pane:'boxes',interactive:false,...st}).addTo(boxLayer);p._mk=L.polygon(mk,{renderer:boxRenderer,pane:'boxes',interactive:false,...ms}).addTo(boxLayer);boxShown.set(u.id,p)}}
+}
+/* ---------- combat: engagements, resolved every hour of game time (not started by anything for now) ----------
+   A moving unit that comes within BAL.contact km of an enemy unit's line (its sector, or a line as wide as its
+   front width facing the attacker) stops and attacks it. Units in a battle don't move. Each update:
+   odds = attack power / defense power × √(engaged manpower ratio); losses and organisation drain scale with
+   odds^1.5 (defender) and odds^-1.5 (attacker), times a roll between 0.5 and 1.5; armour takes half losses.
+   A defender whose engaged organisation falls to BAL.breakOrg retreats 10 km; an attacker that low stops. */
+let battles=[],nextCombatH=null,rng=20240724,battleSel=null;
+const rand=()=>{rng=(rng+0x6D2B79F5)|0;let t=Math.imul(rng^(rng>>>15),1|rng);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296};
+const roll=()=>+(.5+(rand()+rand())/2).toFixed(3); // 0.5 to 1.5, mostly near 1
+const activeB=()=>battles.filter(b=>!b.done);
+const RETREAT_KM=10;
+// a unit's line, as [a,b] in mercator metres: its sector, or its front width across the way to `from`
+function lineOf(d,from){
+  const f=d.sector&&!d.going&&feats.find(x=>x.id===d.sector.front);
+  if(f)return{a:toW(d.sector.a),b:toW(d.sector.b),f};
+  const W=toW(d.pos),v=unit(sub(toW(from),W)),n=[-v[1],v[0]],h=frontageKm(d)*500*kAt(W);
+  return{a:add(W,n,-h),b:add(W,n,h),f:null};
+}
+// where attacker A meets D's line: distance, position along it and the stretch its attack covers (metres)
+function contact(A,D){
+  const ln=lineOf(D,A.pos),P=toW(A.pos),k=kAt(P),ab=sub(ln.b,ln.a),L2=ab[0]*ab[0]+ab[1]*ab[1]||1;
+  const t=Math.max(0,Math.min(1,((P[0]-ln.a[0])*ab[0]+(P[1]-ln.a[1])*ab[1])/L2)),c=add(ln.a,ab,t);
+  const dist=len(sub(P,c))/k,lineLen=Math.sqrt(L2)/k,s=t*lineLen,half=attackKm(A)*500;
+  return{dist,lineLen,lo:Math.max(0,s-half),hi:Math.min(lineLen,s+half),front:ln.f,at:fromW(c)};
+}
+function inBattle(){const s=new Set();for(const b of activeB()){s.add(b.def);for(const x of b.att)s.add(x)}return s}
+function detectContacts(){
+  const busy=inBattle();
+  for(const A of units){
+    if(!A.exec||A.retreat||busy.has(A.id)||!(A.brigs||[]).length)continue;
+    let best=null;
+    for(const D of units){if(D.side===A.side||D.retreat||!(D.brigs||[]).length)continue;
+      const c=contact(A,D);if(c.dist<=BAL.contact*1000&&(!best||c.dist<best.c.dist))best={D,c}}
+    if(!best)continue;
+    const D=best.D;let b=activeB().find(x=>x.def===D.id);
+    if(!b){b={id:newId(),def:D.id,att:[],side:A.side,start:clockH,at:best.c.at,front:best.c.front?.id||null,log:[],done:null,names:{}};battles.push(b)}
+    b.att.push(A.id);b.names[A.id]=uName(A);b.names[D.id]=uName(D);busy.add(A.id);busy.add(D.id);
+    flash(`Battle: ${uName(A)} attacks ${uName(D)}.`);
+  }
+}
+const engOrg=(rows)=>{let w=0,o=0;for(const[br,f]of rows)if(f>0){w+=f;o+=br.org*f}return w?o/w:100};
+function resolve(b){
+  const D=byId(b.def),As=b.att.map(byId).filter(A=>A&&!A.retreat);
+  const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>x.c.dist<=BAL.contact*1000*1.5):[];
+  if(!D||!C.length){b.done={t:clockH,result:!D?'The defender is gone.':'The attackers moved off.'};return}
+  b.att=C.map(x=>x.A.id);
+  const dA=agg(D),sf=D.sector&&!D.going&&feats.find(x=>x.id===D.sector.front),onFront=!!sf;
+  const held=sf?sectorKm(D,sf):0,over=sf&&held>dA.w*1.03?dA.w/held:1; // a sector longer than its front width thins the defense
+  const defP=dA.def*dA.str*(onFront?1+BAL.frontDef/100:1)*over;
+  // the defender's brigades stand side by side along its line: each is engaged where an attack covers its stretch
+  const lineLen=C[0].c.lineLen,ivs=C.map(x=>[x.c.lo,x.c.hi]).sort((p,q)=>p[0]-q[0]),U=[];
+  for(const iv of ivs){const l=U[U.length-1];if(l&&iv[0]<=l[1])l[1]=Math.max(l[1],iv[1]);else U.push(iv.slice())}
+  const dRows=D.brigs.map((br,k,arr)=>{const s0=k*lineLen/arr.length,s1=(k+1)*lineLen/arr.length;let cov=0;for(const[a,z]of U)cov+=Math.max(0,Math.min(z,s1)-Math.max(a,s0));return[br,Math.min(1,cov/((s1-s0)||1))]});
+  const defMP=dRows.reduce((t,[br,f])=>t+br.mp*f,0)||1;
+  const aRows=[];let atkMP=0,atkPW=0;
+  const atkParts=C.map(({A,c})=>{const a=agg(A),f=Math.min(1,(c.hi-c.lo)/(attackKm(A)*1000)),p=(a.atk+(onFront?a.brk:0))*a.str,mp=a.mp*f;
+    atkMP+=mp;atkPW+=p*mp;for(const br of A.brigs)aRows.push([br,f,A]);
+    return{u:A.id,atk:Math.round(a.atk),brk:onFront?Math.round(a.brk):0,str:+a.str.toFixed(2),power:+p.toFixed(1),eng:+f.toFixed(2),mp:Math.round(mp)}});
+  const atkP=atkPW/(atkMP||1),ratio=atkMP/defMP,odds=atkP/defP*Math.sqrt(ratio);
+  const rD=roll(),rA=roll(),hitD=odds**1.5*rD,hitA=odds**-1.5*rA;
+  let lossD=0,lossA=0;
+  for(const[br,f]of dRows)if(f>0){const l=Math.round(BAL.loss/100*br.mp*f*hitD*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossD+=l;
+    br.org=Math.max(0,Math.round(br.org-BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-BRIG[br.kind].use)}
+  for(const[br,f]of aRows)if(f>0){const l=Math.round(BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
+    br.org=Math.max(0,Math.round(br.org-BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-BRIG[br.kind].use)}
+  const orgD=engOrg(dRows),orgA=engOrg(aRows.map(([br,f])=>[br,f]));
+  b.log.push({t:clockH,odds:+odds.toFixed(3),atkP:+atkP.toFixed(1),defP:+defP.toFixed(1),
+    def:{d:Math.round(dA.def),str:+dA.str.toFixed(2),front:onFront?BAL.frontDef:0,over:+over.toFixed(2),held:+held.toFixed(1),w:+dA.w.toFixed(1)},
+    atk:atkParts,atkMP:Math.round(atkMP),defMP:Math.round(defMP),ratio:+ratio.toFixed(2),rA,rD,lossA,lossD,orgA:Math.round(orgA),orgD:Math.round(orgD),
+    dEng:dRows.map(([br,f])=>+f.toFixed(2))});
+  if(orgD<=BAL.breakOrg){retreat(D,C.map(x=>x.A));b.done={t:clockH,result:`${uName(D)} broke and fell back ${dkm(RETREAT_KM,0)}.`}}
+  else if(orgA<=BAL.breakOrg){for(const{A}of C){A.order=null;A.exec=false}b.done={t:clockH,result:'The attack ran out of steam and stopped.'}}
+}
+function retreat(D,As){
+  const W=toW(D.pos),m=As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]),v=unit(sub(W,m)),k=kAt(W);
+  D.sector=null;D.retreat=true;D.order=[D.pos.slice(),fromW(add(W,v,RETREAT_KM*1000*k))];D.exec=true;
+}
+function combatUpdate(){
+  for(const b of activeB())resolve(b);
+  const busy=inBattle();
+  for(const u of units)if(!busy.has(u.id))for(const br of u.brigs||[])br.org=Math.min(100,br.org+BAL.rec);
+  battlesUi();
+}
+/* ---------- battle panel ---------- */
+const bName=(b,id)=>{const u=byId(id);return u?uName(u):b.names[id]||'a unit gone'};
+const hhmm=h=>clockText(h+6);
+const cNm=(c,id)=>`<span style="color:${COL[id===c.a?'blue':'red']}">${esc(bName(c,id))}</span>`;
+function battlesUi(){
+  const ent=battles.flatMap(b=>b.log.map(l=>({b,l}))).sort((x,y)=>y.l.t-x.l.t).slice(0,80);
+  const ends=battles.filter(b=>b.done);
+  $('cloglist').innerHTML=ent.length||ends.length||contacts.length?[...ends.map(b=>({b,t:b.done.t,end:1})),...ent.map(e=>({b:e.b,t:e.l.t,l:e.l})),...contacts.map(c=>({c,t:c.t}))].sort((x,y)=>y.t-x.t||(y.end||0)-(x.end||0)).slice(0,80).map(e=>e.c?
+    `<button class="clrow" data-contact="${e.c.id}"><b>${hhmm(e.t)}</b> Contact: ${cNm(e.c,e.c.a)} and ${cNm(e.c,e.c.b)}`+(e.c.stopped.length?` · ${e.c.stopped.map(id=>cNm(e.c,id)).join(' and ')} stopped`:' · neither was moving')+'</button>':
+    `<button class="clrow" data-battle="${e.b.id}"><b>${hhmm(e.t)}</b> ${esc(bName(e.b,e.b.att[0]))} vs ${esc(bName(e.b,e.b.def))}: `+(e.end?esc(e.b.done.result):`odds ${e.l.odds.toFixed(2)}, lost ${e.l.lossA} / ${e.l.lossD}, org ${e.l.orgA} / ${e.l.orgD}`)+'</button>').join('')
+    :'<p class="rempty">No contacts yet. When two enemy units\u2019 boxes touch, it is listed here.</p>';
+  const n=activeB().length;$('battlesBtn').textContent=`Battles${battles.length?` (${n} on${battles.length>n?`, ${battles.length-n} over`:''})`:''}`;
+  if(!$('battle').classList.contains('show'))return;
+  const sel=$('bSel'),b=battles.find(x=>x.id===battleSel)||activeB()[0]||battles[battles.length-1];
+  if(!b){$('bBody').innerHTML='<p class="note">No battles yet. A unit moving within '+dkm(BAL.contact)+' of an enemy unit attacks it.</p>';sel.innerHTML='';return}
+  battleSel=b.id;
+  sel.innerHTML=battles.slice().reverse().map(x=>`<option value="${x.id}"${x.id===b.id?' selected':''}>${x.done?'Over':'On'} · ${esc(bName(x,x.att[0]))} vs ${esc(bName(x,x.def))}</option>`).join('');
+  const D=byId(b.def),last=b.log[b.log.length-1],dur=((b.done?b.done.t:clockH)-b.start);
+  const totA=b.log.reduce((t,l)=>t+l.lossA,0),totD=b.log.reduce((t,l)=>t+l.lossD,0);
+  const oA=last?last.orgA:100,oD=last?last.orgD:100,share=oA+oD?oA/(oA+oD)*100:50,cA=COL[b.side],cD=COL[other(b.side)];
+  const status=b.done?b.done.result:!last?'Contact made: the first update comes on the next full hour.':last.orgD<35?'The defender is wavering.':last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
+  const card=(u,rows,c)=>!u?'<p class="note">Gone.</p>':`<div class="bcard"><div class="bch">${unitSVG(u.kind,u.size,u.side)}<b>${esc(uName(u))}</b></div>`+
+    rows.map(([br,f])=>{const t=BRIG[br.kind];return `<div class="bbr"><span>${esc(brigName(u,br))}${f!=null?`<em>${Math.round(f*100)}% engaged</em>`:''}</span><span>${num(br.mp)} <small>${pct(br.mp,t.mp)}%</small></span><span class="bar"><i style="width:${br.org}%;background:${c}"></i></span><span>Org ${br.org} · Sup ${pct(br.sup,t.sup)}%</span></div>`}).join('')+'</div>';
+  const atkCards=b.att.map(id=>{const A=byId(id);if(!A)return '';const p=last&&last.atk.find(x=>x.u===id);return card(A,(A.brigs.length?A.brigs:brigsOf(A)).map(br=>[br,p?p.eng:null]),cA)}).join('');
+  const dRows=D?(D.brigs.length?D.brigs:brigsOf(D)).map((br,k)=>[br,last?last.dEng[k]:null]):[];
+  let br='';
+  if(last){const L=last;
+    br=`<div class="bcalc"><h3>Last update · ${hhmm(L.t)}</h3>`+
+      L.atk.map(a=>`<div><span>Attack · ${esc(bName(b,a.u))}</span><b>(${a.atk}${a.brk?` + ${a.brk} breakthrough`:''}) × ${a.str} strength = ${a.power}</b></div>`).join('')+
+      `<div><span>Defense · ${esc(bName(b,b.def))}</span><b>${L.def.d} × ${L.def.str} strength${L.def.front?` × ${1+L.def.front/100} front`:''}${L.def.over<1?` × ${L.def.over} overstretched (${dk(L.def.held)} of ${dkm(L.def.w)})`:''} = ${L.defP}</b></div>`+
+      `<div><span>Engaged manpower</span><b>${num(L.atkMP)} vs ${num(L.defMP)} → ratio ${L.ratio}, √ = ${Math.sqrt(L.ratio).toFixed(2)}</b></div>`+
+      `<div class="hi"><span>Odds</span><b>${L.atkP} ÷ ${L.defP} × ${Math.sqrt(L.ratio).toFixed(2)} = ${L.odds.toFixed(2)}</b></div>`+
+      `<div><span>Rolls (attacker / defender)</span><b>${L.rA} / ${L.rD}</b></div>`+
+      `<div><span>Losses (attacker / defender)</span><b>${L.lossA} / ${L.lossD} men</b></div>`+
+      `<div><span>Engaged organisation (attacker / defender)</span><b>${L.orgA} / ${L.orgD} · breaks at ${BAL.breakOrg}</b></div></div>`;
+  }
+  const hist=b.log.length?`<table class="bhist"><tr><th>Time</th><th>Odds</th><th>Rolls A/D</th><th>Losses A/D</th><th>Org A/D</th></tr>`+
+    b.log.slice().reverse().map(l=>`<tr><td>${hhmm(l.t)}</td><td>${l.odds.toFixed(2)}</td><td>${l.rA} / ${l.rD}</td><td>${l.lossA} / ${l.lossD}</td><td>${l.orgA} / ${l.orgD}</td></tr>`).join('')+'</table>':'';
+  $('bBody').innerHTML=`<p class="bstat"><b>${esc(status)}</b><br>Began ${hhmm(b.start)} · ${dur<1?Math.round(dur*60)+' min':dur.toFixed(1)+' h'} · ${b.log.length} update${b.log.length===1?'':'s'}${b.front?` · on ${esc(frontName(feats.find(f=>f.id===b.front)||{}))}`:' · in the open'}</p>`+
+    `<div class="bprog"><span style="color:${cA}">Attacker · org ${oA} · lost ${num(totA)}</span><span style="color:${cD}">Defender · org ${oD} · lost ${num(totD)}</span></div>`+
+    `<div class="btug"><i style="width:${share}%;background:${cA}"></i><i style="width:${100-share}%;background:${cD}"></i></div>`+
+    `<div class="bsides"><div><div class="lbl">Attacking · ${sideName(b.side)}</div>${atkCards||'<p class="note">None left.</p>'}</div><div><div class="lbl">Defending · ${sideName(other(b.side))}</div>${card(D,dRows,cD)}</div></div>`+br+hist;
+}
+function openBattle(id){if(id)battleSel=id;$('battle').classList.add('show');battlesUi()}
+$('battlesBtn').onclick=()=>{$('battle').classList.contains('show')?$('battle').classList.remove('show'):openBattle()};
+$('bClose').onclick=()=>$('battle').classList.remove('show');
+$('bSel').onchange=e=>{battleSel=e.target.value;battlesUi()};
+// step the whole simulation by hand: movement, ground and combat, in 3-minute slices
+function stepSim(h){
+  if(running)setRunning(false);
+  commit();const done=[];
+  for(let t=0;t<h-1e-9;t+=.05)done.push(...simulate(.05));
+  renderAll();showClock();battlesUi();save();
+  flash(`Stepped ${h<1?h*60+' min':h+' h'} to ${hhmm(clockH)}.`+(done.length?` ${done.map(uName).join(', ')} arrived.`:''));
+}
+$('bStep').onclick=()=>stepSim(1);$('bStep2').onclick=()=>stepSim(4);
+$('bPlay').onclick=()=>{$('play').click();$('bPlay').textContent=running?'Pause':'Run'};
+// balance: tune while watching
+const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1],['org','Organisation drain at even odds','/ update',0,50,1],['frontDef','Defense bonus holding a front','%',0,100,1],
+  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['contact','Contact distance','km',.2,10,.1]];
+$('bBal').innerHTML=BAL_UI.map(([k,l,u,mn,mx,st])=>`<label class="num">${l} <input type="number" data-bal="${k}" min="${mn}" max="${mx}" step="${st}"> ${u}</label>`).join('');
+const balShow=()=>document.querySelectorAll('[data-bal]').forEach(i=>i.value=BAL[i.dataset.bal]);
+$('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k);BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});
+$('cloglist').addEventListener('click',e=>{const r=e.target.closest('[data-battle]');if(r)openBattle(r.dataset.battle);const c=e.target.closest('[data-contact]'),x=c&&contacts.find(k=>k.id===c.dataset.contact);if(x)map.panTo(x.at)});
+
