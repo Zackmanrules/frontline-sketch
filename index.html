@@ -470,7 +470,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=85;
+const BUILD=86;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -1102,9 +1102,13 @@ el.addEventListener('pointermove',e=>{
 // (by road where that's quicker, the planned road route found in the background), executed straight away
 function toSector(u,from,to){
   u.pos=from.slice();const direct=[from.slice(),to];u.order=direct;u.exec=true;u.going=true;
-  findRoute(from,to,true).then(r=>{
+  // roads where they stay on the unit's own ground, else across country on it; only if neither finds a way does it
+  // fall back to the old line (round water and steep ground, wherever that leads)
+  findRoute(from,to,true,u.side).then(async r=>{
     if(u.order!==direct)return;
     if(r&&r.road){const pts=thinPath(r.path);if(pts.length>=2){u.order=[u.pos.slice(),...pts.slice(1,-1),to];renderAll();save();return}}
+    const lp_=await landPath(from,to,u.side).catch(()=>null);if(u.order!==direct)return;
+    if(lp_){const P=lp_.pts.slice();P[0]=u.pos.slice();P[P.length-1]=to;u.order=P;renderAll();save();return}
     routeOrderOverWater(direct).then(w=>{if(u.order!==direct||(!w.bridges&&!w.round))return;const P=L.LineUtil.simplify(w.pts.map(lp),.8).map(toLL);P[0]=u.pos.slice();u.order=P;renderAll();save()},()=>{});
   },()=>{});
 }
@@ -1536,31 +1540,40 @@ async function loadFor(sx,sy,tx,ty){
   await Promise.all(jobs);
 }
 // dry: the links between the route's ends and the roads may not cross water (roads may: that's a bridge)
-async function findRoute(from,to,dry){
+async function findRoute(from,to,dry,side){
   const sx=from[1],sy=from[0],tx=to[1],ty=to[0];
   await loadFor(sx,sy,tx,ty);if(dry)await ensureWaterLL([from,to],.3);
   const {X,Y,adj,E}=RG,kx=MLAT*Math.cos((sy+ty)/2*D2M),direct=Math.hypot((tx-sx)*kx,(ty-sy)*MLAT);
-  let S=nearRoads(sx,sy,5000),T=nearRoads(tx,ty,5000);
-  if(!S.length)S=nearRoads(sx,sy,15000);if(!T.length)T=nearRoads(tx,ty,15000);
-  if(dry){const ok=(x,y)=>c=>{const q=subRoad(E[c.e],c.s,c.s);return!wetLine([y,x],[q[1],q[0]],40,150)};S=S.filter(ok(sx,sy));T=T.filter(ok(tx,ty))}
+  // side: keep to that side's own ground (no-man's land and the enemy's are out), except the last 1.5 km to the target
+  // (a front sector sits on the very edge of it) and the first 300 m (the unit may be standing just off it)
+  const mine=side?heldTest(side):null,okE=new Map(),dk2=(x,y,X2,Y2)=>Math.hypot((x-X2)*kx,(y-Y2)*MLAT);
+  const ownAt=(x,y)=>!mine||dk2(x,y,tx,ty)<1500||dk2(x,y,sx,sy)<300||mine(x,y);
+  const ownLine=(ax,ay,bx,by)=>{if(!mine)return true;const n=Math.ceil(dk2(ax,ay,bx,by)/200);for(let i=0;i<=n;i++){const t=i/Math.max(1,n);if(!ownAt(ax+(bx-ax)*t,ay+(by-ay)*t))return false}return true};
+  const ownPath=g=>{if(!mine)return true;for(let i=2;i<g.length;i+=2)if(!ownLine(g[i-2],g[i-1],g[i],g[i+1]))return false;return true};
+  const ownEdge=ei=>{if(!mine)return true;let v=okE.get(ei);if(v===undefined){const g=E[ei].g;v=true;for(let i=2;i<g.length&&v;i+=2)v=ownLine(g[i-2],g[i-1],g[i],g[i+1]);okE.set(ei,v)}return v};
+  // the road points to join at either end: within 5 km, or 15 km if none of those will do
+  const okWet=(x,y)=>c=>{const q=subRoad(E[c.e],c.s,c.s);return!wetLine([y,x],[q[1],q[0]],40,150)};
+  const okOwn=(x,y)=>c=>{const q=subRoad(E[c.e],c.s,c.s);return ownAt(q[0],q[1])&&ownLine(x,y,q[0],q[1])};
+  const ends=(x,y)=>{for(const r of[5000,15000]){let C=nearRoads(x,y,r);if(dry)C=C.filter(okWet(x,y));if(mine)C=C.filter(okOwn(x,y));if(C.length)return C}return[]};
+  const S=ends(sx,sy),T=ends(tx,ty);
   if(!S.length||!T.length)return null;
-  let best={cost:dry&&wetLine(from,to)?Infinity:direct*OFF_K,path:[sx,sy,tx,ty],road:0};
+  let best={cost:dry&&wetLine(from,to)||!ownLine(sx,sy,tx,ty)?Infinity:direct*OFF_K,path:[sx,sy,tx,ty],road:0};
   for(const s of S)for(const t of T)if(s.e===t.e){const e=E[s.e],c=(s.d+t.d)*OFF_K+Math.abs(s.s-t.s)*RCLS[e.c].k;
-    if(c<best.cost)best={cost:c,path:[sx,sy,...subRoad(e,s.s,t.s),tx,ty],road:Math.abs(s.s-t.s)}}
+    if(c<best.cost&&ownPath(subRoad(e,s.s,t.s)))best={cost:c,path:[sx,sy,...subRoad(e,s.s,t.s),tx,ty],road:Math.abs(s.s-t.s)}}
   const n=X.length,g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),seed=new Array(n),goal=new Map(),heap=[];
   const hpush=(f,v)=>{heap.push([f,v]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
   const hpop=()=>{const top=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top};
   const h=v=>.98*Math.hypot((X[v]-tx)*kx,(Y[v]-ty)*MLAT);
   for(const s of S){const e=E[s.e],k=RCLS[e.c].k;
-    for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=s.d*OFF_K+dist*k;if(c<g[v]){g[v]=c;seed[v]={s,end:v===e.a?0:e.len,road:dist};hpush(c+h(v),v)}}}
+    for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=s.d*OFF_K+dist*k;if(c<g[v]&&ownPath(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;seed[v]={s,end:v===e.a?0:e.len,road:dist};hpush(c+h(v),v)}}}
   for(const t of T){const e=E[t.e],k=RCLS[e.c].k;
-    for(const[v,dist]of[[e.a,t.s],[e.b,e.len-t.s]]){const c=t.d*OFF_K+dist*k,o=goal.get(v);if(!o||c<o.c)goal.set(v,{c,t,from:v===e.a?0:e.len,road:dist})}}
+    for(const[v,dist]of[[e.a,t.s],[e.b,e.len-t.s]]){const c=t.d*OFF_K+dist*k,o=goal.get(v);if((!o||c<o.c)&&ownPath(subRoad(e,v===e.a?0:e.len,t.s)))goal.set(v,{c,t,from:v===e.a?0:e.len,road:dist})}}
   const done=new Uint8Array(n);let end=-1,endCost=best.cost;
   while(heap.length){
     const[f,v]=hpop();if(done[v])continue;done[v]=1;if(f>=endCost)break;
     const gl=goal.get(v);if(gl&&g[v]+gl.c<endCost){endCost=g[v]+gl.c;end=v}
     for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a,c=g[v]+e.len*RCLS[e.c].k;
-      if(c<g[w]){g[w]=c;via[w]=ei;seed[w]=null;hpush(c+h(w),w)}}
+      if(c<g[w]&&ownEdge(ei)){g[w]=c;via[w]=ei;seed[w]=null;hpush(c+h(w),w)}}
   }
   if(end<0)return best.cost<Infinity?best:null;
   const chain=[];let v=end,road=goal.get(end).road;
@@ -2676,7 +2689,7 @@ function wetLine(a,b,spare=0,spare0=0){
 map.on('moveend',()=>{if(map.getZoom()>=7){const b=map.getBounds().pad(.2);ensureWater(b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).catch(()=>{})}});
 /* a way over land from A to B ([lat,lon]): a grid over the box round them, water cells blocked except where a road
    crosses (a bridge); A* over it, then pulled straight wherever the line of sight is clear. Null if there's none. */
-async function landPath(A,B){
+async function landPath(A,B,side){
   const lat0=(A[0]+B[0])/2,kx=MLAT*Math.cos(lat0*D2M),dist=Math.hypot((B[1]-A[1])*kx,(B[0]-A[0])*MLAT);
   await roadIndex().catch(()=>{});
   for(let m=Math.max(4000,dist*.4),tries=0;tries<3;tries++,m*=2.5){
@@ -2704,7 +2717,12 @@ async function landPath(A,B){
           for(let px=px0;px<=px1;px++){const X=colX[px-px0];if(X<0||X>=W)continue;const S=slopeReady.get(slopeKey(Math.floor(px/256),Math.floor(py/256)));if(!S)continue;
             const q=Y*W+X;SP[q]++;if(S[(py&255)*256+(px&255)]>MAX_SLOPE)ST[q]++}}
         for(let q=0;q<W*H;q++)if(!G[q]&&ST[q]&&ST[q]*3>=SP[q])G[q]=3}}
-    const blk=v=>v===1||v===3,onRoad=v=>v===2||v===4;
+    // side: ground not held by that side (5) is closed too, bar the last 1.5 km to B (a front sits on the edge of it)
+    // and the first 300 m from A; nothing opens it again
+    if(side){const mine=heldTest(side),near=(lat,lon,P,r)=>Math.hypot((lon-P[1])*kx,(lat-P[0])*MLAT)<r;
+      for(let y=0;y<H;y++){const lat=y0+(y+.5)*c/MLAT;for(let x=0;x<W;x++){const lon=x0+(x+.5)*c/kx;
+        if(!near(lat,lon,B,1500)&&!near(lat,lon,A,300)&&!mine(lon,lat))G[y*W+x]=5}}}
+    const blk=v=>v===1||v===3||v===5,onRoad=v=>v===2||v===4;
     // bridges: roads open the water cells they run over (2), and the steep cells (4)
     // open the water cells on a line, stepping only side to side or up and down (so no water corner gets in the way)
     const openLine=(ax,ay,bx,by)=>{const n=Math.ceil(Math.hypot(bx-ax,by-ay)*3);let px=-1,py=-1;
@@ -2800,14 +2818,15 @@ function wetStretches(P,arc,s0,s1){
   const tot=arc[arc.length-1],mpp=mppAt(P[0]),step=Math.max(.5,120/mpp),out=[];let run=null;
   for(let s=Math.max(0,s0);s<=Math.min(tot,s1);s+=step){const w=wetLL(toLL(arcPoint(P,arc,s)));
     if(w&&!run)run=[s,s];else if(w)run[1]=s;else if(run){out.push(run);run=null}}
-  if(run)out.push(run);return out;
+  if(run)out.push(run);return out.filter(([a,b])=>(b-a+step)*mpp>=WET_MIN);
 }
+const WET_MIN=500; // metres of water along a front before it splits the front for sectors
 // the whole stretch of water the front crosses at s (up to 150 km each way), or null on land
 function wetRunAt(P,arc,s){
   const mpp=mppAt(P[0]),step=Math.max(.5,120/mpp),tot=arc[arc.length-1],w=x=>wetLL(toLL(arcPoint(P,arc,x)));
   if(!w(s))return null;let a=s,b=s;const lim=150000/mpp;
   while(a-step>=0&&s-a<lim&&w(a-step))a-=step;while(b+step<=tot&&b-s<lim&&w(b+step))b+=step;
-  return[a,b];
+  return(b-a+step)*mpp<WET_MIN?null:[a,b]; // a front over less than WET_MIN of water can be held across it
 }
 
 /* ---------- supply: depots feed units over the roads ----------
