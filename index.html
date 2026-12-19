@@ -260,7 +260,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   </div>
   <div class="row" style="margin-top:6px">
     <button id="io">Save / load</button>
-    <button id="clear" title="Start over from the Normandy scenario">Clear</button>
+    <button id="clear" title="Start over from the United States scenario">Clear</button>
   </div>
   <div id="tally"></div>
   <details id="debug">
@@ -459,7 +459,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=81;
+const BUILD=82;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -1678,7 +1678,7 @@ $('rlist').addEventListener('click',e=>{
 $('rosterTog').onclick=()=>{const c=$('roster').classList.toggle('closed');$('rosterTog').textContent=c?'Show':'Hide';$('rosterTog').setAttribute('aria-expanded',!c)};
 $('undo').onclick=()=>{if(past.length){future.push(snap());restore(past.pop())}};
 $('redo').onclick=()=>{if(future.length){past.push(snap());restore(future.pop())}};
-$('clear').onclick=()=>loadScenario(SCENARIOS[0]); // Clear starts over from the default scenario
+$('clear').onclick=()=>loadScenario(SCENARIOS.find(x=>x.data===DEFAULT_SCEN)||SCENARIOS[0]); // Clear starts over from the default scenario
 $('flip').onclick=()=>edit(f=>f.flip=!f.flip);
 const swapSel=()=>getSel()?.type==='front'||getSel()?.kind?null:edit(o=>{o.side=o.side==='blue'?'red':'blue';
   if(!o.type){o.parent=null;for(const c of units)if(c.parent===o.id)c.parent=null;
