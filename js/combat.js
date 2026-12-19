@@ -47,7 +47,7 @@ function boxOf(u){
   // the facing mark: a small arrowhead on the middle of the forward edge, pointing out
   const m=[c[0]+fd[0]*fw,c[1]+fd[1]*fw],rt=[fd[1],-fd[0]],aw=350*k,al=550*k;
   const mark=[[m[0]+fd[0]*al,m[1]+fd[1]*al],[m[0]+rt[0]*aw,m[1]+rt[1]*aw],[m[0]-rt[0]*aw,m[1]-rt[1]*aw]];
-  return{q,bb,ring:[...off(1),...off(-1).reverse()],face:Math.atan2(fd[1],fd[0]),mark};
+  return{q,bb,line,fw,ring:[...off(1),...off(-1).reverse()],face:Math.atan2(fd[1],fd[0]),mark};
 }
 function quadHit(A,B){
   for(const Q of[A,B])for(let i=0;i<4;i++){const p=Q[i],r=Q[(i+1)%4],ax=[p[1]-r[1],r[0]-p[0]];
@@ -58,14 +58,33 @@ function quadHit(A,B){
   return true;
 }
 const boxesTouch=(a,b)=>!(a.bb[2]<b.bb[0]||b.bb[2]<a.bb[0]||a.bb[3]<b.bb[1]||b.bb[3]<a.bb[1])&&a.q.some(x=>b.q.some(y=>quadHit(x,y)));
-// find touching enemy boxes; a pair that just touched stops its movers and goes in the log. Returns true if anything changed.
-function checkContacts(){
+// how far a point (mercator) is outside a box: 0 inside
+function boxDist(P,b){let best=Infinity;
+  for(const Q of b.q){let inside=true,d=Infinity;
+    for(let i=0;i<4;i++){const a=Q[i],c=Q[(i+1)%4],ex=c[0]-a[0],ey=c[1]-a[1],l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((P[0]-a[0])*ex+(P[1]-a[1])*ey)/l2));
+      d=Math.min(d,Math.hypot(P[0]-a[0]-ex*t,P[1]-a[1]-ey*t));if(ex*(P[1]-a[1])-ey*(P[0]-a[0])<0)inside=false}
+    if(inside)return 0;best=Math.min(best,d)}
+  return best}
+// how close a point is to an enemy: inside its box, the distance to the line the unit stands on; outside, more than that
+function nearness(P,b){const out=boxDist(P,b);if(out>0)return b.fw+out;let d=Infinity;
+  for(let i=1;i<b.line.length;i++){const a=b.line[i-1],c=b.line[i],ex=c[0]-a[0],ey=c[1]-a[1],l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((P[0]-a[0])*ex+(P[1]-a[1])*ey)/l2));
+    d=Math.min(d,Math.hypot(P[0]-a[0]-ex*t,P[1]-a[1]-ey*t))}
+  return Math.min(d,b.fw)}
+// find touching enemy boxes; a pair that just touched stops its movers and goes in the log, and so does a mover that
+// closes in on an enemy it already touches (it may start out touching one, from a front facing the enemy's). Moving away
+// is fine. `movers`: [{u,prev}] from this step. Returns true if anything changed.
+function checkContacts(movers=[]){
   boxNow=new Map();for(const u of units){const b=boxOf(u);if(b)boxNow.set(u.id,b)}
   const now=new Set(),fresh=[];
   for(const A of units){const a=A.side==='blue'&&boxNow.get(A.id);if(!a)continue;
     for(const B of units){if(B.side!=='red')continue;const b=boxNow.get(B.id);if(!b||!boxesTouch(a,b))continue;
       const key=A.id+'|'+B.id;now.add(key);if(!touching.has(key))fresh.push([A,B])}}
-  const ended=[...touching].some(k=>!now.has(k));touching=now;
+  const ended=[...touching].some(k=>!now.has(k)),was=touching;touching=now;
+  const prevOf=new Map(movers.map(m=>[m.u.id,m.prev])),closing=[];
+  for(const k of now){if(!was.has(k))continue;const[ai,bi]=k.split('|'),A=units.find(u=>u.id===ai),B=units.find(u=>u.id===bi);
+    for(const[M,E]of[[A,B],[B,A]]){if(!M||!E||!M.exec||!prevOf.has(M.id))continue;const eb=boxNow.get(E.id);
+      if(nearness(toW(M.pos),eb)<nearness(toW(prevOf.get(M.id)),eb)-kAt(toW(M.pos))){closing.push([A,B,M]);break}}}
+  for(const[A,B,M]of closing)if(M.exec){fresh.push([A,B])}
   for(const[A,B]of fresh){const st=[A,B].filter(u=>u.exec);for(const u of st)u.exec=false;
     const P=toW(A.pos),Q=toW(B.pos);
     contacts.push({id:newId(),t:clockH,a:A.id,b:B.id,names:{[A.id]:uName(A),[B.id]:uName(B)},at:fromW([(P[0]+Q[0])/2,(P[1]+Q[1])/2]),stopped:st.map(u=>u.id)})}

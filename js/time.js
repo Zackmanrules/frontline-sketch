@@ -49,7 +49,7 @@ function simulate(dh){
     moveUnit(u);
   }
   for(const s of fillGaps(movers))pushed.add(s);
-  if(!checkContacts())drawBoxes(new Set(movers.map(m=>m.u.id)));
+  if(!checkContacts(movers))drawBoxes(new Set(movers.map(m=>m.u.id)));
   if(movers.length&&supConns.size)supFollow(movers.map(m=>m.u));
   while(nextCombatH<=clockH){combatUpdate();nextCombatH+=1}
   resupply(dh,inBattle());
