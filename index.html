@@ -459,7 +459,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=82;
+const BUILD=83;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -1590,7 +1590,10 @@ async function drawRoads(){
   const n=++roadsSeq,z=map.getZoom(),want=new Set();
   if(roadsOn&&z>=6){
     try{await roadIndex()}catch(e){flash('Could not load the road data.');return}
-    const lv=z>=9?'d':'c',b=map.getBounds().pad(.1),ks=tilesIn(lv,b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).slice(0,48);
+    // the tiles over the view, nearest the middle first, up to 160 (a wide screen at zoom 6 needs about that many)
+    const lv=z>=9?'d':'c',b=map.getBounds().pad(.1),c=map.getCenter(),dg=RIDX.levels[lv].deg,
+      dc=k=>{const[x,y]=k.split('_').map(Number);return Math.hypot((x+.5)*dg-c.lng,(y+.5)*dg-c.lat)},
+      ks=tilesIn(lv,b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).sort((p,q)=>dc(p)-dc(q)).slice(0,160);
     const ts=await Promise.all(ks.map(k=>loadTile(lv,k).catch(()=>null)));
     if(n!==roadsSeq)return;
     for(const t of ts)if(t){want.add(t);if(!roadsShown.has(t))roadsShown.set(t,tileLayer(t).addTo(map))}
