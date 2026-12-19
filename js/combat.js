@@ -2,7 +2,7 @@
    Every unit with brigades has a box. A unit in the open stands on a line its combat frontage wide (1 km a brigade),
    across the way it faces; a unit holding a sector stands along its sector. The box runs 1 mi forward and back of
    that line and 0.5 mi past each end. When two enemy boxes first touch, any of the two that was moving stops and the
-   contact is logged. Combat itself is off for now: contacts no longer start battles. */
+   contact is logged. A mover whose box reaches the line of an enemy holding a sector attacks it instead (a battle). */
 const BOX_FWD=1609.34,BOX_SIDE=804.67;
 const combatKm=u=>(u.brigs||[]).reduce((t,b)=>t+(BRIG[b.kind]?.cw||1),0);
 // the way a unit faces (radians, mercator): set while it moves; a unit that never moved faces the nearest enemy
@@ -80,20 +80,37 @@ function checkContacts(movers=[]){
     for(const B of units){if(B.side!=='red')continue;const b=boxNow.get(B.id);if(!b||!boxesTouch(a,b))continue;
       const key=A.id+'|'+B.id;now.add(key);if(!touching.has(key))fresh.push([A,B])}}
   const ended=[...touching].some(k=>!now.has(k)),was=touching;touching=now;
+  // a moving unit touching an enemy that holds a sector carries on until its box reaches that unit's line, then attacks it
+  // (no stop: it moves on if it wins)
+  const busy=inBattle(),attacking=new Set();let started=0;
+  for(const k of now){const[ai,bi]=k.split('|'),A=units.find(u=>u.id===ai),B=units.find(u=>u.id===bi);
+    for(const[M,E]of[[A,B],[B,A]]){if(!M||!E||!M.exec||M.retreat||busy.has(M.id)||E.retreat||!onSector(E))continue;
+      attacking.add(k); // moving on toward that line: no stop
+      if(boxOnLine(boxNow.get(M.id),E)){startBattle(M,E);busy.add(M.id);busy.add(E.id);started++}break}}
+  for(let i=fresh.length-1;i>=0;i--)if(attacking.has(fresh[i][0].id+'|'+fresh[i][1].id))fresh.splice(i,1);
   const prevOf=new Map(movers.map(m=>[m.u.id,m.prev])),closing=[];
-  for(const k of now){if(!was.has(k))continue;const[ai,bi]=k.split('|'),A=units.find(u=>u.id===ai),B=units.find(u=>u.id===bi);
+  for(const k of now){if(!was.has(k)||attacking.has(k))continue;const[ai,bi]=k.split('|'),A=units.find(u=>u.id===ai),B=units.find(u=>u.id===bi);
     for(const[M,E]of[[A,B],[B,A]]){if(!M||!E||!M.exec||!prevOf.has(M.id))continue;const eb=boxNow.get(E.id);
       if(nearness(toW(M.pos),eb)<nearness(toW(prevOf.get(M.id)),eb)-kAt(toW(M.pos))){closing.push([A,B,M]);break}}}
-  for(const[A,B,M]of closing)if(M.exec){fresh.push([A,B])}
-  for(const[A,B]of fresh){const st=[A,B].filter(u=>u.exec);for(const u of st)u.exec=false;
+  for(const[A,B,M]of closing)if(M.exec&&!busy.has(M.id))fresh.push([A,B]);
+  for(const[A,B]of fresh){const st=[A,B].filter(u=>u.exec&&!busy.has(u.id));for(const u of st)u.exec=false;
     const P=toW(A.pos),Q=toW(B.pos);
     contacts.push({id:newId(),t:clockH,a:A.id,b:B.id,names:{[A.id]:uName(A),[B.id]:uName(B)},at:fromW([(P[0]+Q[0])/2,(P[1]+Q[1])/2]),stopped:st.map(u=>u.id)})}
   if(contacts.length>300)contacts=contacts.slice(-300);
   if(fresh.length){const[A,B]=fresh[fresh.length-1];renderAll();battlesUi();save();
     flash(`Contact: ${uName(A)} and ${uName(B)}.`+(fresh.length>1?` ${fresh.length} new contacts in the log.`:''))}
   else if(ended)drawBoxes();
-  return fresh.length>0||ended;
+  if(started&&!fresh.length){renderAll();battlesUi();save()}
+  return fresh.length>0||ended||started>0;
 }
+const onSector=u=>!!(u.sector&&!u.going&&feats.find(x=>x.id===u.sector.front));
+// does box b reach the line of the sector unit D holds (mercator)?
+function boxOnLine(b,D){
+  const f=feats.find(x=>x.id===D.sector.front),L=f&&sectorW(D,f);if(!b||!L||L.length<2)return false;
+  for(let i=1;i<L.length;i++){const p=L[i-1],q=L[i];
+    if(Math.max(p[0],q[0])<b.bb[0]||Math.min(p[0],q[0])>b.bb[2]||Math.max(p[1],q[1])<b.bb[1]||Math.min(p[1],q[1])>b.bb[3])continue;
+    if(b.q.some(Q=>quadHit(Q,[p,q,q,p])))return true}
+  return false}
 // draw the boxes: every unit's with the testing option on, else the selected unit's. `only`: just restyle/move these.
 function drawBoxes(only){
   const want=new Set(units.filter(u=>(optBoxes||u.id===selId)&&(u.brigs||[]).length).map(u=>u.id));
@@ -106,9 +123,9 @@ function drawBoxes(only){
     let p=boxShown.get(u.id);if(p){p.setLatLngs(ring);p.setStyle(st);p._mk.setLatLngs(mk);p._mk.setStyle(ms)}
     else{p=L.polygon(ring,{renderer:boxRenderer,pane:'boxes',interactive:false,...st}).addTo(boxLayer);p._mk=L.polygon(mk,{renderer:boxRenderer,pane:'boxes',interactive:false,...ms}).addTo(boxLayer);boxShown.set(u.id,p)}}
 }
-/* ---------- combat: engagements, resolved every hour of game time (not started by anything for now) ----------
-   A moving unit that comes within BAL.contact km of an enemy unit's line (its sector, or a line as wide as its
-   front width facing the attacker) stops and attacks it. Units in a battle don't move. Each update:
+/* ---------- combat: engagements, resolved every hour of game time ----------
+   A moving unit whose contact box reaches the line of an enemy unit holding a sector attacks it (see checkContacts);
+   touching a unit in the open only stops it, for now. Units in a battle don't move. Each update:
    odds = attack power / defense power × √(engaged manpower ratio); losses and organisation drain scale with
    odds^1.5 (defender) and odds^-1.5 (attacker), times a roll between 0.5 and 1.5; armour takes half losses.
    A defender whose engaged organisation falls to BAL.breakOrg retreats 10 km; an attacker that low stops. */
@@ -132,6 +149,12 @@ function contact(A,D){
   return{dist,lineLen,lo:Math.max(0,s-half),hi:Math.min(lineLen,s+half),front:ln.f,at:fromW(c)};
 }
 function inBattle(){const s=new Set();for(const b of activeB()){s.add(b.def);for(const x of b.att)s.add(x)}return s}
+function startBattle(A,D){
+  const c=contact(A,D);let b=activeB().find(x=>x.def===D.id);
+  if(!b){b={id:newId(),def:D.id,att:[],side:A.side,start:clockH,at:c.at,front:c.front?.id||null,log:[],done:null,names:{}};battles.push(b)}
+  if(!b.att.includes(A.id))b.att.push(A.id);b.names[A.id]=uName(A);b.names[D.id]=uName(D);
+  flash(`Battle: ${uName(A)} attacks ${uName(D)}.`);
+}
 function detectContacts(){
   const busy=inBattle();
   for(const A of units){
@@ -149,7 +172,7 @@ function detectContacts(){
 const engOrg=(rows)=>{let w=0,o=0;for(const[br,f]of rows)if(f>0){w+=f;o+=br.org*f}return w?o/w:100};
 function resolve(b){
   const D=byId(b.def),As=b.att.map(byId).filter(A=>A&&!A.retreat);
-  const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>x.c.dist<=BAL.contact*1000*1.5):[];
+  const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>onSector(D)?boxOnLine(boxOf(x.A),D):x.c.dist<=BAL.contact*1000*1.5):[];
   if(!D||!C.length){b.done={t:clockH,result:!D?'The defender is gone.':'The attackers moved off.'};return}
   b.att=C.map(x=>x.A.id);
   const dA=agg(D),sf=D.sector&&!D.going&&feats.find(x=>x.id===D.sector.front),onFront=!!sf;
@@ -203,7 +226,7 @@ function battlesUi(){
   const n=activeB().length;$('battlesBtn').textContent=`Battles${battles.length?` (${n} on${battles.length>n?`, ${battles.length-n} over`:''})`:''}`;
   if(!$('battle').classList.contains('show'))return;
   const sel=$('bSel'),b=battles.find(x=>x.id===battleSel)||activeB()[0]||battles[battles.length-1];
-  if(!b){$('bBody').innerHTML='<p class="note">No battles yet. A unit moving within '+dkm(BAL.contact)+' of an enemy unit attacks it.</p>';sel.innerHTML='';return}
+  if(!b){$('bBody').innerHTML='<p class="note">No battles yet. A unit attacks an enemy holding a front once its contact box reaches that unit\'s stretch of front.</p>';sel.innerHTML='';return}
   battleSel=b.id;
   sel.innerHTML=battles.slice().reverse().map(x=>`<option value="${x.id}"${x.id===b.id?' selected':''}>${x.done?'Over':'On'} · ${esc(bName(x,x.att[0]))} vs ${esc(bName(x,x.def))}</option>`).join('');
   const D=byId(b.def),last=b.log[b.log.length-1],dur=((b.done?b.done.t:clockH)-b.start);
