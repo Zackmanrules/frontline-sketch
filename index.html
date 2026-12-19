@@ -459,7 +459,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=80;
+const BUILD=81;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -2803,9 +2803,17 @@ async function computeSupply(side){
   const nodeReach=SC.nodeReach,reachAt=v=>{if(Number.isNaN(nodeReach[v]))nodeReach[v]=reachOf(takenAt(X[v],Y[v]));return nodeReach[v]};
   let S=nearRoads(D.pos[1],D.pos[0],5000);if(!S.length)S=nearRoads(D.pos[1],D.pos[0],15000);
   if(!S.length)return{side,depot:D,units:new Map(us.map(u=>[u.id,{ok:false,why:'Its depot is not near a road.'}])),load:new Map()};
-  // roads within 3 km of the depot are its own yard: they don't run short
-  const dk=MLAT*Math.cos(D.pos[0]*D2M),YD=SC.yard||(SC.yard=new Int8Array(n)),yard=v=>{if(!YD[v])YD[v]=Math.hypot((X[v]-D.pos[1])*dk,(Y[v]-D.pos[0])*MLAT)<3000?1:2;return YD[v]===1},inYard=ei=>yard(E[ei].a)&&yard(E[ei].b);
-  const load=new Map(),left=ei=>inYard(ei)?Infinity:SUPCAP[E[ei].c]-(load.get(ei)||0);
+  // roads within 5 km of the depot are its own yard (the city it stands in): they don't run short
+  const dk=MLAT*Math.cos(D.pos[0]*D2M),YD=SC.yard||(SC.yard=new Int8Array(n)),yard=v=>{if(!YD[v])YD[v]=Math.hypot((X[v]-D.pos[1])*dk,(Y[v]-D.pos[0])*MLAT)<5000?1:2;return YD[v]===1},inYard=ei=>yard(E[ei].a)&&yard(E[ei].b);
+  // what a road carries: by its class, except that a short link (under 400 m: a ramp, a junction stub) is never the
+  // bottleneck: it carries what the best road at either end does (the roads either side of it still limit the flow)
+  const capOf=SC.capOf||(SC.capOf=new Map()),cap=ei=>{let v=capOf.get(ei);if(v!==undefined)return v;const e=E[ei];let c=e.c;
+    // (a ramp can come in several short pieces: the best road met within 600 m along short pieces counts)
+    if(e.len<400){const seen=new Map([[ei,0]]),Q=[ei];
+      for(let h=0;h<Q.length&&h<40;h++){const x=Q[h],d=seen.get(x);for(const nd of[E[x].a,E[x].b])for(const ej of adj[nd]){if(seen.has(ej)||dupe(ej))continue;const f=E[ej];
+        if(f.c<c)c=f.c;if(f.len<400&&d+f.len<=600){seen.set(ej,d+f.len);Q.push(ej)}}}}
+    capOf.set(ei,v=SUPCAP[c]);return v};
+  const load=new Map(),left=ei=>inYard(ei)?Infinity:cap(ei)-(load.get(ei)||0);
   // a divided highway is two one-way roads side by side: what goes up one counts against the other too
   const twinsOf=SC.twinsOf,distTo=(lon,lat,g)=>{const kx=MLAT*Math.cos(lat*D2M);let m=Infinity;
     for(let k=2;k<g.length;k+=2){const ax=(g[k-2]-lon)*kx,ay=(g[k-1]-lat)*MLAT,dx=(g[k]-g[k-2])*kx,dy=(g[k+1]-g[k-1])*MLAT,l2=dx*dx+dy*dy,
@@ -2897,8 +2905,8 @@ async function computeSupply(side){
   // the depot (supply has to come through everything upstream, so this never grows going outward)
   const avail=new Map();
   for(const{r}of W)for(const w of[r,...r.extra]){let m=Infinity;
-    for(const ei of[...(w.dep?[w.dep.e]:[]),...[...w.chain].reverse(),w.first.e]){m=Math.min(m,Math.max(0,left(ei)));avail.set(ei,Math.max(avail.get(ei)??-1,m))}}
-  return{side,depot:D,units:res,load,avail};
+    for(const ei of[...(w.dep?[w.dep.e]:[]),...[...w.chain].reverse(),w.first.e]){m=Math.min(m,inYard(ei)?1:Math.max(0,left(ei))/cap(ei));avail.set(ei,Math.max(avail.get(ei)??-1,m))}}
+  return{side,depot:D,units:res,load,avail,cap};
 }
 // recompute when something that matters changed (units moved, ground changed, depots), at most about once a second
 function supplySig(){
@@ -2931,7 +2939,7 @@ function drawSupply(){
   for(const side of['blue','red']){
     const R=supRes[side];if(!R)continue;
     if(only&&only.side!==side)continue;
-    const left=ei=>{const a=R.avail&&R.avail.get(ei);return a===undefined?1-(R.load.get(ei)||0)/SUPCAP[RG.E[ei].c]:Math.min(1,a/SUPCAP[RG.E[ei].c])};
+    const left=ei=>{const a=R.avail&&R.avail.get(ei);return a===undefined?1-(R.load.get(ei)||0)/R.cap(ei):Math.min(1,a)};
     const road=(f,ei)=>{const c=RG.E[ei].c;L.polyline(llOf(f),{renderer:supRenderer,color:supCol(left(ei)),weight:SUP_W[c],opacity:.95,lineCap:'round',interactive:false}).addTo(supLayer)};
     const shown=new Set(),uu=only?[only]:units.filter(u=>u.side===side);
     for(const u of uu){const r=R.units.get(u.id);if(!r)continue;
@@ -2961,7 +2969,7 @@ function supplyLine(u){
   return`Supplied from <b style="color:var(--ink)">${esc(R.depot.name)}</b>, ${dkm(r.km,0)} by road: gets ${amt}`+
     (r.extra&&r.extra.length?`, over ${r.extra.length+1} routes`:'')+
     (r.occ?`. It stands on taken ground, so only ${Math.round(OCC_SHARE*100)}% of what it draws (${+r.drawn.toFixed(1)}) reaches it`:'')+
-    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${SUP_BRIGS[RG.E[r.tight].c]} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.');
+    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${Math.round(R.cap(r.tight)/SUP_BRIG)} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.');
 }
 function setSupplyOn(on){
   supplyOn=on;$('supplyTog').textContent='Supply: '+(on?'on':'off');$('supplyTog').setAttribute('aria-pressed',on);$('supplyTog').classList.toggle('on',on);
@@ -2969,7 +2977,7 @@ function setSupplyOn(on){
 }
 $('supLegend').innerHTML=`<div class="sup-grad"></div><div class="sup-ends"><span>Plenty left</span><span>None left</span></div>`+
   RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${SUP_BRIGS[i]} inf. brigades</span>`).join('')+
-  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: how much more could still get through to that road from the depot.</small>';
+  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: on the way from the depot to that road, the share of its capacity still free on the fullest stretch.</small>';
 $('supplyTog').onclick=()=>{setSupplyOn(!supplyOn);save()};
 
 /* ---------- boot ---------- */
