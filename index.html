@@ -69,6 +69,7 @@ button svg{flex:none}
 .sides button.on.red{background:var(--red);border-color:var(--red);color:#fff}
 .dot{width:12px;height:12px;border-radius:50%;display:inline-block}
 .row{display:flex;gap:6px}.row button{flex:1;justify-content:center}
+.scrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #2e3629}.scrow>div{flex:1;min-width:0}.scrow b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scrow small{color:var(--dim)}.scrow button{min-height:30px;padding:2px 10px;font-size:13px}
 #clock{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-variant-numeric:tabular-nums}
 #clock b{font-size:16px;font-weight:600}#clock span{font-size:12px;color:var(--dim)}#clock span.run{color:var(--sand)}
 #rate{flex:1;font-size:13px;min-width:0}
@@ -310,6 +311,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <select id="jump"></select>
   <div class="lbl">Scenario</div>
   <select id="scenario"></select>
+  <div class="row" style="margin-top:6px"><button id="scSave" title="Keep the game as it is now (units, fronts, ground, orders, the clock) as a scenario of your own">Save as…</button><button id="scManage" title="Your scenarios: load, download, import or delete">Manage…</button></div>
 </div>
 
 <div class="panel" id="sel">
@@ -343,6 +345,15 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
     <rect width="8" height="8" fill="#d6d6d6" fill-opacity=".14"/><path d="M0 0V8" stroke="#e2e2e2" stroke-opacity=".42" stroke-width="2"/></pattern>
 </defs></svg>
 
+<dialog id="scDlg">
+  <h1 style="font-size:22px">Your scenarios</h1>
+  <p class="sub">Kept in this browser. Download one to back it up or share it; import a downloaded one here.</p>
+  <div id="scList"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="scImport">Import from file…</button><button id="scClose">Close</button>
+  </div>
+  <input type="file" id="scFile" accept=".json,application/json" hidden>
+</dialog>
 <dialog id="dlg">
   <h1 style="font-size:22px">Save / load</h1>
   <p class="sub">Copy this to keep your map, or paste a saved one and press Load.</p>
@@ -459,7 +470,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=84;
+const BUILD=85;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -505,7 +516,8 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching]});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
+const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
+const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];contacts=d.contacts||[];touching=new Set(d.touching||[]);if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -1735,8 +1747,59 @@ $('unitPanel').addEventListener('click',e=>{if(secClick(e))return;
   const db=e.target.closest('[data-detbrig]');if(db){const d=getSel();if(d)detachBrig(d,db.dataset.detbrig);return}
   if(e.target.id==='upAttach'){const c=byId($('upPick').value);if(c){commit();c.parent=selId;renderAll();save()}}
 });
-$('scenario').innerHTML='<option value="">Load a scenario…</option>'+SCENARIOS.map((sc,i)=>`<option value="${i}">${esc(sc.name)}</option>`).join('');
-$('scenario').onchange=e=>{const sc=SCENARIOS[e.target.value];if(sc)loadScenario(sc);e.target.value=''};
+/* scenarios: the starting ones built in, and your own. Your own is a snapshot of a whole game (units with their brigades,
+   positions, sectors and orders; fronts, ground, depots, battles, the clock), kept in this browser. Loading one puts it
+   in place of the current game and reloads the page (the view settings you have now are kept). */
+const SC_KEY=KEY+'.custom';
+const customScens=()=>{try{const a=JSON.parse(localStorage.getItem(SC_KEY)||'[]');return Array.isArray(a)?a.filter(x=>x&&x.id&&x.s):[]}catch(e){return[]}};
+const putCustom=a=>{try{localStorage.setItem(SC_KEY,JSON.stringify(a));return true}catch(e){flash('Could not keep that scenario: the browser\u2019s storage is full ('+e.name+'). Download some and delete them here.');return false}};
+const theaterName=th=>(SCENARIOS.find(x=>x.data===th)||{}).name||th;
+function scenarioMenu(){
+  const C=customScens().sort((a,b)=>b.t-a.t);
+  $('scenario').innerHTML='<option value="">Load a scenario…</option><optgroup label="Starting">'+SCENARIOS.map((sc,i)=>`<option value="${i}">${esc(sc.name)}</option>`).join('')+'</optgroup>'+
+    (C.length?'<optgroup label="Yours">'+C.map(c=>`<option value="c:${esc(c.id)}">${esc(c.name)}</option>`).join('')+'</optgroup>':'');
+}
+function loadCustom(id){
+  const c=customScens().find(x=>x.id===id);if(!c)return;
+  if(!confirm(`Load \u201c${c.name}\u201d? It replaces the game you have now, and Undo can\u2019t bring that back.`))return;
+  const cur=saveObj(),keep=['dark','base','baseV','roadsOn','supplyOn','shadeOn','imperial','unitsV','optBoxes','optJump','rate','rateV','side','kind','size','sizeV','omode'];
+  const s={...c.s};for(const k of keep)if(k in cur)s[k]=cur[k];
+  holdSave=true;try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){holdSave=false;flash('Could not load it: the browser refused ('+e.name+').');return}
+  location.reload();
+}
+$('scenario').onchange=e=>{const v=e.target.value;e.target.value='';if(v.startsWith('c:'))loadCustom(v.slice(2));else{const sc=SCENARIOS[v];if(sc)loadScenario(sc)}};
+$('scSave').onclick=()=>{
+  const C=customScens(),def=`${(SCENARIOS.find(x=>x.data===theaterId)||{name:'Scenario'}).name.split(/[:,(]/)[0].trim()} · ${clockText(clockH+6)}`;
+  const name=(prompt('Name for this scenario:',def)||'').trim().slice(0,80);if(!name)return;
+  const old=C.find(x=>x.name===name);
+  if(old&&!confirm(`You already have \u201c${name}\u201d. Replace it with the game as it is now?`))return;
+  const entry={id:old?old.id:newId(),name,t:Date.now(),theater:theaterId,units:units.length,s:saveObj()};
+  if(putCustom(old?C.map(x=>x===old?entry:x):[...C,entry])){scenarioMenu();flash(`Saved \u201c${name}\u201d. Load it from the Scenario menu.`)}
+};
+function scenarioList(){
+  const C=customScens().sort((a,b)=>b.t-a.t);
+  $('scList').innerHTML=C.length?C.map(c=>`<div class="scrow"><div><b>${esc(c.name)}</b><small>${esc(theaterName(c.theater).split(/[:,(]/)[0].trim())} · ${c.units??(c.s.units||[]).length} units · saved ${new Date(c.t).toLocaleString()}</small></div>`+
+    `<button data-scload="${esc(c.id)}">Load</button><button data-scdown="${esc(c.id)}">Download</button><button data-scdel="${esc(c.id)}">Delete</button></div>`).join('')
+    :'<p class="note">None yet. Set up a game and press \u201cSave as scenario\u2026\u201d.</p>';
+}
+$('scManage').onclick=()=>{scenarioList();$('scDlg').showModal()};
+$('scClose').onclick=()=>$('scDlg').close();
+$('scList').addEventListener('click',e=>{
+  const ld=e.target.closest('[data-scload]'),dn=e.target.closest('[data-scdown]'),dl=e.target.closest('[data-scdel]');
+  if(ld){$('scDlg').close();loadCustom(ld.dataset.scload);return}
+  if(dn){const c=customScens().find(x=>x.id===dn.dataset.scdown);if(!c)return;
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({frontlineScenario:1,...c})],{type:'application/json'}));
+    a.download=c.name.replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-').slice(0,60)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return}
+  if(dl){const C=customScens(),c=C.find(x=>x.id===dl.dataset.scdel);if(!c||!confirm(`Delete \u201c${c.name}\u201d?`))return;putCustom(C.filter(x=>x!==c));scenarioList();scenarioMenu()}
+});
+$('scImport').onclick=()=>$('scFile').click();
+$('scFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const d=JSON.parse(await f.text());if(!d||d.frontlineScenario!==1||!d.s||d.s.ground!==2||!SCEN_FILES[d.s.theater])throw new Error('not a scenario');
+    const C=customScens();let name=String(d.name||'Imported').slice(0,80);while(C.some(x=>x.name===name))name+=' (imported)';
+    const entry={id:newId(),name,t:Date.now(),theater:d.s.theater,units:(d.s.units||[]).length,s:d.s};
+    if(putCustom([...C,entry])){scenarioList();scenarioMenu();flash(`Imported \u201c${name}\u201d.`)}}
+  catch(err){flash('That file isn\u2019t a Frontline sketch scenario.')}};
+scenarioMenu();
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
 $('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH});$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
