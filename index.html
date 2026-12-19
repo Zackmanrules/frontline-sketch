@@ -459,7 +459,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=83;
+const BUILD=84;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -1579,11 +1579,36 @@ function roadOrder(u,to){
 // overlay: the tiles in view, one canvas layer each; all major roads close in, the bigger ones further out
 map.createPane('roads').style.zIndex=350;map.getPane('roads').style.pointerEvents='none';
 const roadRenderer=L.canvas({pane:'roads',padding:.3}),roadsShown=new Map();
-function tileLayer(t){
-  if(t.layer)return t.layer;
-  const by=RCLS.map(()=>[]);
-  for(const ei of t.edges){const e=RG.E[ei],l=[];for(let i=0;i<e.g.length;i+=2)l.push([e.g[i+1],e.g[i]]);by[e.c].push(l)}
-  return t.layer=L.layerGroup(by.map((ls,c)=>ls.length&&L.polyline(ls,{renderer:roadRenderer,pane:'roads',color:RCLS[c].c,weight:RCLS[c].w*(t.lv==='c'?.5:1),opacity:.9,interactive:false,smoothFactor:1.2})).filter(Boolean).reverse());
+/* what the overlay shows at each zoom: zoomed out, only the bigger roads, their shapes simplified ahead of time to about
+   a screen pixel (redrawing every bend of every road on each pan is what made it lag) */
+const roadBand=z=>z<=7?{k:'7',maxC:0,tol:700}:z===8?{k:'8',maxC:1,tol:350}:z<=10?{k:'9',maxC:3,tol:80}:{k:'f',maxC:3,tol:0};
+function tileLayer(t,band){
+  t.layers=t.layers||{};if(t.layers[band.k])return t.layers[band.k];
+  // the data has a road as many short pieces, junction to junction (nearly every motorway junction is a ramp): chain
+  // pieces of a class end to end into long lines, carrying on through a junction along the straightest piece not yet
+  // drawn, so there are far fewer lines to draw and simplifying has room to work
+  const by=RCLS.map(()=>[]),{E,adj}=RG;
+  for(let c=0;c<=band.maxC;c++){
+    const mine=t.edges.filter(ei=>E[ei].c===c),inT=new Set(mine),used=new Set();
+    const pts=(ei,from)=>{const g=E[ei].g,o=[];for(let i=0;i<g.length;i+=2)o.push([g[i+1],g[i]]);return E[ei].a===from?o:o.reverse()};
+    const free=nd=>{let n=0;for(const ej of adj[nd])if(inT.has(ej)&&!used.has(ej))n++;return n};
+    const walk=(ei,from)=>{let l=pts(ei,from),nd=E[ei].a===from?E[ei].b:E[ei].a;used.add(ei);
+      for(;;){const p0=l[l.length-2],p1=l[l.length-1],dx=p1[1]-p0[1],dy=p1[0]-p0[0];let nx=-1,bd=-2;
+        for(const ej of adj[nd]){if(!inT.has(ej)||used.has(ej))continue;const q=pts(ej,nd),ex=q[1][1]-q[0][1],ey=q[1][0]-q[0][0],
+          cs=(dx*ex+dy*ey)/((Math.hypot(dx,dy)*Math.hypot(ex,ey))||1);if(cs>bd){bd=cs;nx=ej}}
+        if(nx<0)break;used.add(nx);const q=pts(nx,nd);for(let i=1;i<q.length;i++)l.push(q[i]);nd=E[nx].a===nd?E[nx].b:E[nx].a}
+      return l};
+    const lines=[];
+    // start at loose ends first (odd numbers of pieces left), so lines run end to end
+    for(const ei of mine)if(!used.has(ei)){const e=E[ei];if(free(e.a)%2)lines.push(walk(ei,e.a));else if(free(e.b)%2)lines.push(walk(ei,e.b))}
+    for(const ei of mine)if(!used.has(ei))lines.push(walk(ei,E[ei].a));
+    for(let l of lines){
+      // zoomed out, a short line on its own (a ramp, a stub) is under a few pixels: leave it out
+      if(band.tol){let d=0;for(let i=1;i<l.length&&d<4*band.tol;i++)d+=Math.hypot((l[i][1]-l[i-1][1])*111320*Math.cos(l[i][0]*D2R),(l[i][0]-l[i-1][0])*111320);if(d<4*band.tol)continue}
+      if(band.tol&&l.length>2){const k=Math.cos(l[0][0]*D2R);l=L.LineUtil.simplify(l.map(q=>L.point(q[1]*k,q[0])),band.tol/111320).map(q=>[q.y,q.x/k])}
+      by[c].push(l)}
+  }
+  return t.layers[band.k]=L.layerGroup(by.map((ls,c)=>ls.length&&L.polyline(ls,{renderer:roadRenderer,pane:'roads',color:RCLS[c].c,weight:RCLS[c].w*(t.lv==='c'?.5:1),opacity:.9,interactive:false,smoothFactor:1.2})).filter(Boolean).reverse());
 }
 let roadsSeq=0;
 async function drawRoads(){
@@ -1596,7 +1621,8 @@ async function drawRoads(){
       ks=tilesIn(lv,b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).sort((p,q)=>dc(p)-dc(q)).slice(0,160);
     const ts=await Promise.all(ks.map(k=>loadTile(lv,k).catch(()=>null)));
     if(n!==roadsSeq)return;
-    for(const t of ts)if(t){want.add(t);if(!roadsShown.has(t))roadsShown.set(t,tileLayer(t).addTo(map))}
+    const band=roadBand(z);
+    for(const t of ts)if(t){want.add(t);const l=tileLayer(t,band),o=roadsShown.get(t);if(o!==l){o?.remove();roadsShown.set(t,l.addTo(map))}}
   }
   for(const[t,l]of roadsShown)if(!want.has(t)){l.remove();roadsShown.delete(t)}
 }
