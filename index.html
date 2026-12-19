@@ -34,7 +34,7 @@ body.topo.dark .leaflet-ground-pane{mix-blend-mode:color}body.topo .leaflet-grou
 .secrow .go-unit{all:unset;cursor:pointer;font:600 13px/1.25 Inter;color:var(--ink)}.secrow .go-unit:hover{text-decoration:underline}.secrow .go-unit:focus-visible{outline:2px solid var(--sand)}
 .secrow button.det,.secrow button[data-unsector]{min-height:32px;padding:2px 8px;font-size:12px}
 #darkTog{width:100%;justify-content:center;margin-top:6px}
-#roadsTog{width:100%;justify-content:center;margin-top:6px}
+#shadeTog,#roadsTog{width:100%;justify-content:center;margin-top:6px}
 #roadLegend{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;font-size:12px;color:var(--dim)}
 #roadLegend span{display:flex;align-items:center;gap:6px;color:var(--ink)}#roadLegend i{display:inline-block;width:18px;border-radius:2px}
 #roadLegend small{grid-column:1/-1;font-size:11px}
@@ -301,6 +301,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
   <div class="lbl" style="margin-top:0">Map</div>
   <div class="grid" id="baseBtns" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
   <button id="darkTog" aria-pressed="true" title="Dark map (D)">Dark map: on</button>
+  <button id="shadeTog" aria-pressed="true" title="Shade each side's territory (ground taken in attacks stays shaded)">Territory shading: on</button>
   <button id="roadsTog" aria-pressed="false" title="Show the major roads that road orders use">Major roads: off</button>
   <div id="roadLegend" hidden></div>
   <button id="supplyTog" aria-pressed="false" title="Show how each side's units are supplied over the roads">Supply: off</button>
@@ -458,7 +459,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=79;
+const BUILD=80;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -491,7 +492,7 @@ let imperial=false;
 const KM_MI=1.609344,dk=(km,dp=1)=>(imperial?km/KM_MI:km).toFixed(dp),DU=()=>imperial?'mi':'km',dkm=(km,dp=1)=>`${dk(km,dp)} ${DU()}`,
   dArea=km2=>`${Math.round(imperial?km2/2.589988:km2).toLocaleString()} ${imperial?'mi²':'km²'}`;
 let clockH=0,epoch=null,running=false,rate=.1667,gains={blue:[],red:[]};
-let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true,optJump=false,optBoxes=true,MAX_SLOPE=30;
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true,optJump=false,optBoxes=true,MAX_SLOPE=30,shadeOn=true;
 const past=[],future=[];
 let ogroups=[],activeOg=null,odrag=null; // order groups; the one orders are drawn into; the unit being dragged into one
 const groups=new Map(),ugroups=new Map();
@@ -504,7 +505,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching]});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
+const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]}))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];contacts=d.contacts||[];touching=new Set(d.touching||[]);if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
@@ -1603,6 +1604,9 @@ function setRoadsOn(on){
 }
 $('roadLegend').innerHTML=RCLS.map(c=>`<span><i style="background:${c.c};height:${Math.max(2,c.w)}px"></i>${c.n}</span>`).join('')+'<small>Zoom in to see main roads. Western Europe and the US so far · Overture Maps / © OpenStreetMap</small>';
 $('roadsTog').onclick=()=>{setRoadsOn(!roadsOn);save()};
+// territory shading on or off (just the sides' ground: the zones of advance are drawn separately and stay)
+function setShade(on){shadeOn=on;$('shadeTog').textContent='Territory shading: '+(on?'on':'off');$('shadeTog').setAttribute('aria-pressed',on);$('shadeTog').classList.toggle('on',on);map.getPane('ground').style.display=on?'':'none'}
+$('shadeTog').onclick=()=>{setShade(!shadeOn);save()};
 function setOmode(m){
   omode=m;roadUnit=null;
   document.querySelectorAll('[data-omode]').forEach(b=>b.classList.toggle('on',b.dataset.omode===m));
@@ -2487,11 +2491,13 @@ function outline(side,ptsW){
 }
 /* each side's ground, lightly tinted: one path per side, so tile seams don't show */
 const groundRenderer=L.svg({pane:'ground',padding:1.5}),groundLayers={};
+// territory fill: red a lighter, brighter shade than its unit colour, which comes out a dark muddy maroon on the dark map
+const GROUND_FILL={blue:COL.blue,red:'#ff7566'},GROUND_OP={blue:.16,red:.22};
 function drawGround(){
   for(const side of['blue','red']){
     groundLayers[side]?.remove();
     const rings=Object.values(terr[side]).flatMap(mpRingsLL);
-    groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:COL[side],fillOpacity:.16,fillRule:'nonzero',interactive:false}).addTo(map):null;
+    groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:GROUND_FILL[side],fillOpacity:GROUND_OP[side],fillRule:'nonzero',interactive:false}).addTo(map):null;
   }
 }
 function resetGround(){
@@ -2972,14 +2978,14 @@ let fresh=true;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&s.ground===2&&SCENARIO_DATA[s.theater]){fresh=false;useTheater(s.theater);if(s.terrD)terr=terrFromDiff(s.theater,s.terrD);else{terr=s.terr;markAllMod(s.theater)}marks=s.marks||marks;claims=s.claims||claims;ogroups=Array.isArray(s.ogroups)?s.ogroups:[];
     feats=(s.feats||[]).filter(f=>f.type!=='front');units=normalize(s.units||[]);side=s.side||side;base=s.baseV===2&&BASES[s.base]?s.base:base;
-    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;supplyOn=s.supplyOn===true;imperial=s.unitsV===2&&s.imperial===true;optJump=s.optJump===true;optBoxes=s.optBoxes!==false;contacts=Array.isArray(s.contacts)?s.contacts:[];touching=new Set(Array.isArray(s.touching)?s.touching:[]);depots=Array.isArray(s.depots)?s.depots:structuredClone(SCENARIOS.find(x=>x.data===s.theater)?.depots||[]);size=s.sizeV===2&&SIZES[s.size]?s.size:size;
+    kind=KINDS[s.kind]?s.kind:kind;clockH=+s.clockH||0;gains=normGains(s.gains);epoch=typeof s.epoch==='number'?s.epoch:null;rate=s.rateV===2&&[.0833,.1667,.5,1].includes(s.rate)?s.rate:rate;dark=s.dark!==false;optJoin=s.optJoin!==false;omode=s.omode==='roads'?'roads':'draw';roadsOn=s.roadsOn===true;supplyOn=s.supplyOn===true;imperial=s.unitsV===2&&s.imperial===true;optJump=s.optJump===true;optBoxes=s.optBoxes!==false;shadeOn=s.shadeOn!==false;contacts=Array.isArray(s.contacts)?s.contacts:[];touching=new Set(Array.isArray(s.touching)?s.touching:[]);depots=Array.isArray(s.depots)?s.depots:structuredClone(SCENARIOS.find(x=>x.data===s.theater)?.depots||[]);size=s.sizeV===2&&SIZES[s.size]?s.size:size;
     if(typeof s.catchup==='number')CATCHUP_H=s.catchup;CATCHUP_ON=s.catchupOn===true;if(typeof s.standoff==='number')STANDOFF_KM=s.standoff;if(typeof s.breakMi==='number')BREAK_MI=s.breakMi;if(typeof s.maxSlope==='number')MAX_SLOPE=s.maxSlope;if(Array.isArray(s.battles))battles=s.battles;if(typeof s.rng==='number')rng=s.rng;nextCombatH=typeof s.nextCombatH==='number'?s.nextCombatH:null;if(s.bal)for(const k in BAL)if(typeof s.bal[k]==='number')BAL[k]=s.bal[k];
     resetGround(); // fronts first: anything that redraws before they exist would drop every unit's sector
     if(s.view)map.setView([s.view[0],s.view[1]],s.view[2])}}catch(e){fresh=true;console.error(e)}
 // a save we couldn't use (its map data didn't load, or it's broken): keep a copy rather than overwrite it
 if(fresh&&localStorage.getItem(KEY)){holdSave=true;try{localStorage.setItem(KEY+'.backup',localStorage.getItem(KEY))}catch(e){}
   setTimeout(()=>flash('Your last game could not be restored, so a new one started. It is kept until you change something: reload to try again.'),800)}
-$('optJoin').checked=optJoin;$('optJump').checked=optJump;$('optBoxes').checked=optBoxes;$('optSlope').value=MAX_SLOPE;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;unitsUi();balShow();battlesUi();$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setSupplyOn(supplyOn);drawDepots();setTool('pan');
+$('optJoin').checked=optJoin;$('optJump').checked=optJump;$('optBoxes').checked=optBoxes;$('optSlope').value=MAX_SLOPE;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;unitsUi();balShow();battlesUi();$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setRoadsOn(roadsOn);setShade(shadeOn);setSupplyOn(supplyOn);drawDepots();setTool('pan');
 if(fresh)loadScenario(SCENARIOS.find(x=>x.data===DEFAULT_SCEN)||SCENARIOS[0],true); // first visit (or a save we can't use): start on the default scenario
 else{resetGround();renderAll()}
 }
