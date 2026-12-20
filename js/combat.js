@@ -93,6 +93,8 @@ function checkContacts(movers=[]){
     for(const[M,E]of[[A,B],[B,A]]){if(!M||!E||!M.exec||!prevOf.has(M.id))continue;const eb=boxNow.get(E.id);
       if(nearness(toW(M.pos),eb)<nearness(toW(prevOf.get(M.id)),eb)-kAt(toW(M.pos))){closing.push([A,B,M]);break}}}
   for(const[A,B,M]of closing)if(M.exec&&!busy.has(M.id))fresh.push([A,B]);
+  // a retreating unit isn't stopped by contact, and doesn't stop whoever follows it
+  for(let i=fresh.length-1;i>=0;i--)if(fresh[i][0].retreat||fresh[i][1].retreat)fresh.splice(i,1);
   for(const[A,B]of fresh){const st=[A,B].filter(u=>u.exec&&!busy.has(u.id));for(const u of st)u.exec=false;
     const P=toW(A.pos),Q=toW(B.pos);
     contacts.push({id:newId(),t:clockH,a:A.id,b:B.id,names:{[A.id]:uName(A),[B.id]:uName(B)},at:fromW([(P[0]+Q[0])/2,(P[1]+Q[1])/2]),stopped:st.map(u=>u.id)})}

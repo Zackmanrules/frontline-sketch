@@ -19,7 +19,7 @@ const ENEMY_F={inf:.75,mech:.9,arm:.9};
 const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
 // a unit moves at the pace of its slowest brigade
 const mkind=u=>{const B=u.brigs||[];let k=B.length?B[0].kind:u.kind;for(const b of B)if(SPEED[b.kind]<SPEED[k])k=b.kind;return k};
-const speedNow=u=>{const k=mkind(u);return SPEED[k]*(friendlyAt(u)?1:ENEMY_F[k])*(u.retreat?.6:1)*roadF(u)}; // retreating: 0.6x
+const speedNow=u=>{const k=mkind(u);return SPEED[k]*(friendlyAt(u)?1:ENEMY_F[k])*(u.retreat?1.15:1)*roadF(u)}; // retreating: 15% faster
 // on a road: motorways and highways 1.5x, rural highways and main roads 1.25x (the road within 40 m of the unit;
 // worked out again every 50 m or so it moves)
 const ROAD_F=[1.5,1.5,1.25,1.25],roadAt=new WeakMap();
@@ -100,7 +100,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=89;
+const BUILD=90;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
