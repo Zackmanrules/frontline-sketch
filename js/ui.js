@@ -16,7 +16,7 @@ function setTool(t){
   t==='height'?map.attributionControl.addAttribution(ELEV_ATTR):map.attributionControl.removeAttribution(ELEV_ATTR);t==='measure'?map.doubleClickZoom.disable():map.doubleClickZoom.enable();
   if(t!=='measure')clearMeasure();
   $('hint').textContent=toolHint();
-  $('omodes').hidden=t!=='order';$('mmodes').hidden=t!=='pan';roadUnit=null;if(t==='order'&&omode==='roads'){map.dragging.enable();el.classList.remove('draw')}
+  $('omodes').hidden=t!=='order';$('mmodes').hidden=t!=='pan';$('fmodes').hidden=t!=='front';if(t==='front'&&fmode==='trace'){map.dragging.enable();el.classList.remove('draw')}roadUnit=null;if(t==='order'&&omode==='roads'){map.dragging.enable();el.classList.remove('draw')}
   if(t!=='pan'&&selId){selId=null;renderAll()}
 }
 function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));save()}
@@ -94,7 +94,7 @@ function scenarioMenu(){
 function loadCustom(id){
   const c=customScens().find(x=>x.id===id);if(!c)return;
   if(!confirm(`Load \u201c${c.name}\u201d? It replaces the game you have now, and Undo can\u2019t bring that back.`))return;
-  const cur=saveObj(),keep=['dark','base','baseV','roadsOn','supplyOn','shadeOn','imperial','unitsV','optBoxes','optSupHov','optJump','rate','rateV','side','kind','size','sizeV','omode','mmode'];
+  const cur=saveObj(),keep=['dark','base','baseV','roadsOn','supplyOn','shadeOn','imperial','unitsV','optBoxes','optSupHov','optJump','rate','rateV','side','kind','size','sizeV','omode','mmode','fmode'];
   const s={...c.s};for(const k of keep)if(k in cur)s[k]=cur[k];
   holdSave=true;try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){holdSave=false;flash('Could not load it: the browser refused ('+e.name+').');return}
   location.reload();

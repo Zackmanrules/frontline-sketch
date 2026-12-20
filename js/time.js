@@ -54,9 +54,10 @@ function simulate(dh){
   const done=[],pushed=new Set(),busy=inBattle(),movers=[],pushers=[];
   for(const u of units){
     if(!u.exec||!u.order||(udrag&&udrag.u===u)||busy.has(u.id))continue;
-    const prev=u.pos;
+    const prev=u.pos,going=!!u.going; // a unit taking up its sector doesn't cut into the enemy's ground on the way
     const arrived=advance(u,speedNow(u)*1000*dh);if(arrived){done.push(u);delete u.retreat;delete u.going}
-    if(!u.retreat){
+    if(!u.retreat&&going)movers.push({u,prev});
+    else if(!u.retreat){
       // cut into enemy ground every PUSH_STEP metres (and on arrival), sweeping from where it last cut
       if(!u._pp||L.latLng(u._pp).distanceTo(prev)>3*PUSH_STEP)u._pp=prev.slice();
       if(arrived||L.latLng(u._pp).distanceTo(u.pos)>=PUSH_STEP){const from=u._pp;u._pp=u.pos.slice();

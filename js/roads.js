@@ -8,7 +8,7 @@ const RCLS=[ // cost multiplier: bigger roads are preferred
   {n:'Rural highway',c:'#ffd23f',w:2.6,k:1.15},
   {n:'Main road',c:'#b8e07a',w:1.8,k:1.35}];
 const OFF_K=3,MLAT=111320,RCELL=.02,D2M=Math.PI/180;
-let RIDX=null,ridxP=null,omode='draw',mmode='instant',roadsOn=false,roadUnit=null;
+let RIDX=null,ridxP=null,omode='draw',mmode='instant',fmode='draw',roadsOn=false,roadUnit=null;
 const RG={key:new Map(),X:[],Y:[],adj:[],E:[],grid:new Map()}; // the joined network, lon/lat degrees
 const rtiles={d:new Map(),c:new Map()};
 function roadIndex(){
@@ -221,6 +221,10 @@ document.querySelectorAll('[data-omode]').forEach(b=>b.onclick=()=>{setOmode(b.d
 // the Move tool: instant (drag a unit to set it down elsewhere) or order (draw its path, as the Order tool does, and it sets off at once)
 function setMmode(m){mmode=m==='order'?'order':'instant';document.querySelectorAll('[data-mmode]').forEach(b=>b.classList.toggle('on',b.dataset.mmode===mmode));if(tool==='pan')$('hint').textContent=toolHint()}
 document.querySelectorAll('[data-mmode]').forEach(b=>b.onclick=()=>{setMmode(b.dataset.mmode);save()});
+// the Frontline tool: draw (outline ground, bend fronts) or trace (right-drag along the edge of taken ground to put a front there)
+function setFmode(m){fmode=m==='trace'?'trace':'draw';document.querySelectorAll('[data-fmode]').forEach(b=>b.classList.toggle('on',b.dataset.fmode===fmode));
+  if(tool==='front'){fmode==='trace'?map.dragging.enable():map.dragging.disable();el.classList.toggle('draw',fmode!=='trace');$('hint').textContent=toolHint()}}
+document.querySelectorAll('[data-fmode]').forEach(b=>b.onclick=()=>{setFmode(b.dataset.fmode);save()});
 // Roads mode: left-click picks the unit, right-click sends it; runs before the drawing handlers
 el.addEventListener('pointerdown',e=>{
   if(tool!=='order'||omode!=='roads'||(e.button!==0&&e.button!==2)||space||e.target.closest('.leaflet-control'))return;
@@ -231,5 +235,5 @@ el.addEventListener('pointerdown',e=>{
   if(u===roadUnit){if(u.order){commit();u.order=null;renderAll();save();flash('Order cancelled.')}return}
   const q=map.mouseEventToLatLng(e);roadOrder(roadUnit,[+q.lat.toFixed(5),+q.lng.toFixed(5)]);
 },true);
-const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':tool==='pan'&&mmode==='order'?'Order move: drag from a unit to draw its path; it sets off at once. Drag an order\u2019s end to move or extend it. Right-drag on the map to draw the selected unit\u2019s defensive line. Drag empty ground to pan.':TOOLS.find(x=>x.id===tool).hint;
+const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':tool==='front'&&fmode==='trace'?'Trace edge: right-drag along the edge of ground your side has taken to put a front on it (any length, no unit). Drag to pan.':tool==='pan'&&mmode==='order'?'Order move: drag from a unit to draw its path; it sets off at once. Drag an order\u2019s end to move or extend it. Right-drag on the map to draw the selected unit\u2019s defensive line. Drag empty ground to pan.':TOOLS.find(x=>x.id===tool).hint;
 

@@ -18,7 +18,7 @@ function build(f){
   if(f.type==='zone'){
     L.polygon(latlngs,{color:c,weight:sel?3:2,dashArray:sel?'6 6':null,fillColor:c,fillOpacity:.22,opacity:.9}).addTo(g);
   }else{
-    if(f.type==='front'||f.type==='dfront'){
+    if(f.type==='front'||f.type==='dfront'||f.type==='efront'){
       const pts=latlngs.map(lp),df=f.type==='dfront';
       L.polyline(latlngs,{color:halo(),weight:9,opacity:.65,interactive:false}).addTo(g);
       const ticks=[],dir=f.flip?-1:1;
@@ -120,7 +120,7 @@ function nameFronts(){
 /* drop sectors whose front is gone or belongs to the other side */
 function cleanSectors(){
   for(const u of units){const f=u.sector&&feats.find(x=>x.id===u.sector.front);
-    if(u.sector&&(!f||f.side!==u.side||!(f.type==='front'||f.type==='dfront'&&f.unit===u.id)))u.sector=null}
+    if(u.sector&&(!f||f.side!==u.side||!(f.type==='front'||f.type==='efront'||f.type==='dfront'&&f.unit===u.id)))u.sector=null}
   if(feats.some(f=>f.type==='dfront'))feats=feats.filter(f=>f.type!=='dfront'||units.some(u=>u.id===f.unit&&u.sector&&u.sector.front===f.id));
 }
 const secUnits=f=>units.filter(u=>u.sector&&u.sector.front===f.id);
@@ -176,7 +176,7 @@ const sectorKm=(u,f)=>{const P=f.pts.map(lp),arc=arcs(P),[a,b]=secArcs(u,P,arc);
 /* nearest front of a given side to layer point p, within maxD px */
 function frontNear(p,side,maxD){
   let best=null;
-  for(const f of feats){if(f.type!=='front'||f.side!==side)continue;const P=f.pts.map(lp),arc=arcs(P),pr=project(P,arc,p);if(pr.d<maxD&&(!best||pr.d<best.pr.d))best={f,P,arc,pr}}
+  for(const f of feats){if((f.type!=='front'&&f.type!=='efront')||f.side!==side)continue;const P=f.pts.map(lp),arc=arcs(P),pr=project(P,arc,p);if(pr.d<maxD&&(!best||pr.d<best.pr.d))best={f,P,arc,pr}}
   return best;
 }
 function loadScenario(sc,quiet){
@@ -211,9 +211,9 @@ function panel(){
   if(!o)return;
   const who=`<b style="color:${COL[o.side]}">${sideName(o.side)}</b>`;
   if(isUnit){unitPanel(o);return}
-  $('flip').style.display='none';$('swap').style.display=$('del').style.display=o.type==='front'?'none':'';if(o.type==='dfront')$('swap').style.display='none';
+  $('flip').style.display='none';$('swap').style.display=$('del').style.display=o.type==='front'?'none':'';if(o.type==='dfront'||o.type==='efront')$('swap').style.display='none';
   $('fname').style.display=o.type==='front'?'':'none';$('fsecs').innerHTML='';
-  if(o.type==='front'){frontPanel(o,who);return}
+  if(o.type==='front'||o.type==='efront'){frontPanel(o,who);return}
   if(o.type==='dfront'){const u=byId(o.unit);$('selInfo').innerHTML=`${who} defensive line · ${dkm(lengthKm(o))} long`+(u?`<br>Held by ${goUnit(u)}${u.going?' (on its way)':''}. Delete it to release the unit.`:'');return}
   const kindTxt={front:'frontline',arrow:'arrow',zone:'zone'}[o.type];
   const sz=o.type==='zone'?`${dArea(areaKm2(o))}`:`${dkm(lengthKm(o))} long`;
@@ -224,7 +224,7 @@ function frontPanel(f,who){
   const len=lengthKm(f),us=secUnits(f),P=f.pts.map(lp),arc=arcs(P);
   const rows=us.map(u=>({u,a:secArcs(u,P,arc)[0],km:sectorKm(u,f)})).sort((x,y)=>x.a-y.a);
   const held=rows.reduce((t,r)=>t+r.km,0),pct=len?Math.min(100,held/len*100):0;
-  $('selInfo').innerHTML=`${who} front · ${dkm(len)} long`;
+  $('selInfo').innerHTML=`${who} ${f.type==='efront'?'front on the edge of taken ground':'front'} · ${dkm(len)} long`;
   $('fsecs').innerHTML=`<div class="up-sec" style="margin-top:0"><div class="lbl">Sectors · ${dk(held)} of ${dkm(len)} held (${pct.toFixed(0)}%)</div>
     <div class="cov"><i style="width:${pct}%"></i></div>`+
     (rows.length?rows.map(r=>`<div class="secrow">${unitSVG(r.u.kind,r.u.size,r.u.side)}<span>${goUnit(r.u)}<small>${dkm(r.km)} of ${dkm(frontageKm(r.u))} frontage</small></span><button data-unsector="${esc(r.u.id)}" title="Release this sector">Remove</button></div>`).join('')

@@ -42,7 +42,7 @@ function boxOf(u){
   // facing: in the open, the way it faces; on a sector, across the front toward the enemy's ground
   const i=Math.floor(T.length/2),c=open?P:T.length%2?[(line[i][0]+line[i+1][0])/2,(line[i][1]+line[i+1][1])/2]:line[i];
   let fd=open?[Math.cos(faceOf(u)),Math.sin(faceOf(u))]:N[Math.min(i,N.length-1)];
-  if(!open&&f.type==='dfront')fd=f.flip?fd:[-fd[0],-fd[1]]; // a defensive line faces the way it was set
+  if(!open&&(f.type==='dfront'||f.type==='efront'))fd=f.flip?fd:[-fd[0],-fd[1]]; // a defensive line faces the way it was set
   else if(!open&&TH){const o=other(u.side),at=sg=>[c[0]+fd[0]*sg*3000*k,c[1]+fd[1]*sg*3000*k];
     if(!holds(o,at(1))&&(holds(o,at(-1))||holds(u.side,at(1))))fd=[-fd[0],-fd[1]]}
   // the facing mark: a small arrowhead on the middle of the forward edge, pointing out

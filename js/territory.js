@@ -249,7 +249,7 @@ function refreshFronts(){
   }
   feats=fronts.concat(feats.filter(f=>f.type!=='front'));
   // sectors stay with the nearest front of their side; anchors re-home onto it
-  for(const u of units){if(!u.sector||feats.find(f=>f.id===u.sector.front)?.type==='dfront')continue;
+  for(const u of units){if(!u.sector||['dfront','efront'].includes(feats.find(f=>f.id===u.sector.front)?.type))continue;
     const a=toW(u.sector.a),b=toW(u.sector.b),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];let best=null;
     for(const f of fronts){if(f.side!==u.side)continue;const pr=projW(f.w,m);if(pr.d<8000*kAt(m)&&(!best||pr.d<best.pr.d))best={f,pr}}
     if(!best){u.sector=null;continue}
@@ -464,15 +464,60 @@ function consolidate(){
     while(c.length&&c[0].t<=clockH-CATCHUP_H){const x=c.shift();if(addTo(side,x.mp,false).length&&!changed.includes(side))changed.push(side)}}
   return changed;
 }
+/* ---------- edge fronts: fronts put on the edge of ground a side has taken ----------
+   The edge is where its taken ground (gains) meets ground it doesn't hold: the enemy's or no-man's land (not its own
+   ground, the coast or the theater's border). An edge front is a fixed line on it, held like a front, with nothing
+   opposite. gainEdges: those edges near box B (mercator), as runs {pts (mercator), closed}. */
+function gainEdges(sd,B){
+  const own=heldTest(sd),ownW=q=>{const g=fromW(q);return own(g[1],g[0])},out=[];
+  const land=q=>{const t=TH&&TH.tiles[keyAt(q)];return!!t&&inMP(q,t)};
+  const inB=q=>q[0]>=B[0]&&q[0]<=B[2]&&q[1]>=B[1]&&q[1]<=B[3];
+  const open=(a,b)=>{if(!inB(a)&&!inB(b))return false;const d=sub(b,a),L=len(d);if(L<1)return false;
+    // probed 40 m and 150 m out each way (a ring left a little inside the real edge by its jitter still counts)
+    const m=[(a[0]+b[0])/2,(a[1]+b[1])/2],n=[-d[1]/L,d[0]/L];
+    for(const dm of[40,150]){const k=dm*kAt(m),p1=add(m,n,k),p2=add(m,n,-k),o1=ownW(p1),o2=ownW(p2);if(o1!==o2&&land(o1?p2:p1))return true}
+    return false};
+  for(const poly of gains[sd]||[]){const b=bboxMP([poly]);if(b[0]>B[2]||b[2]<B[0]||b[1]>B[3]||b[3]<B[1])continue;
+    for(const r0 of poly){const r=unspike(r0),n=r.length-1;if(n<2)continue;const ok=[];for(let i=0;i<n;i++)ok.push(open(r[i],r[i+1]));
+      // a jog of a few metres between two open stretches (a seam or a corner) doesn't break the edge
+      for(let i=0;i<n;i++)if(!ok[i]&&ok[(i+n-1)%n]&&ok[(i+1)%n]&&len(sub(r[i+1],r[i]))<100*kAt(r[i]))ok[i]=true;
+      if(ok.every(Boolean)){out.push({pts:r.slice(),closed:true});continue}
+      let st=ok.indexOf(false); // start just after a closed segment, so a run doesn't wrap
+      let cur=null;for(let j=1;j<=n;j++){const i=(st+j)%n;if(ok[i]){if(!cur){cur=[r[i]];out.push({pts:cur,closed:false})}cur.push(r[i+1])}else cur=null}}}
+  return out.filter(x=>x.pts.length>1);
+}
+// a closed ring without out-and-back spikes (taken ground, a union of sweeps, has thin ones: there it is ours on both sides)
+function unspike(r){
+  let Q=r.slice(0,-1);
+  for(let pass=0;pass<8&&Q.length>3;pass++){let ch=false;const R=[];
+    for(let i=0;i<Q.length;i++){const a=R.length?R[R.length-1]:Q[(i+Q.length-1)%Q.length],b=Q[i],c=Q[(i+1)%Q.length],d1=sub(b,a),d2=sub(c,b),l1=len(d1),l2=len(d2);
+      if(!l1||!l2||(d1[0]*d2[0]+d1[1]*d2[1])/(l1*l2)<-.97){ch=true;continue}R.push(b)}
+    if(R.length<3)break;Q=R;if(!ch)break}
+  return[...Q,Q[0]];
+}
+// drop edge fronts the ground has moved away from (most of the line no longer has its side's ground behind and
+// other ground ahead); their units are released
+function pruneEdgeFronts(){
+  const E=feats.filter(f=>f.type==='efront');if(!E.length)return;
+  const own={},gone=new Set();
+  for(const f of E){const t=own[f.side]||(own[f.side]=heldTest(f.side)),W=f.pts.map(toW),dir=f.flip?-1:1;let ok=0,n=0;
+    for(let i=1;i<W.length;i++){const a=W[i-1],b=W[i],d=sub(b,a),L=len(d);if(L<1)continue;const tt=[d[0]/L,d[1]/L],k=kAt(a);
+      for(let s=0;s<L;s+=1000*k){const q=add(a,tt,s),nn=[tt[1]*dir,-tt[0]*dir],e=fromW(add(q,nn,400*k)),o=fromW(add(q,nn,-400*k));n++;if(t(o[1],o[0])&&!t(e[1],e[0]))ok++}}
+    if(n&&ok/n<.4)gone.add(f.id)}
+  if(!gone.size)return;
+  const lost=units.filter(u=>u.sector&&gone.has(u.sector.front));for(const u of lost)u.sector=null;
+  feats=feats.filter(f=>!gone.has(f.id));
+  flash(`${gone.size>1?gone.size+' fronts':'A front'} on the edge of taken ground ${gone.size>1?'are':'is'} gone: the ground moved on.`+(lost.length?` ${lost.map(uName).join(', ')} released.`:''));
+}
 /* after any change to the ground: tidy corners, rebuild fronts, redraw */
 function groundChanged(sides){
   terrVer++;
   for(const s of sides)softenSide(s);
-  refreshFronts();redrawFronts();drawGray(false);drawGround();drawGains();tally();
+  refreshFronts();pruneEdgeFronts();redrawFronts();drawGray(false);drawGround();drawGains();tally();
 }
 // the same spread over a few frames (while the clock runs), so it isn't one long stall; done() when finished
 function groundChangedStaged(sides,done){
-  const steps=[...sides.map(s=>()=>{terrVer++;softenSide(s)}),()=>refreshFronts(),()=>{redrawFronts();drawGray(false)},()=>{drawGround();drawGains();tally()}];
+  const steps=[...sides.map(s=>()=>{terrVer++;softenSide(s)}),()=>{refreshFronts();pruneEdgeFronts()},()=>{redrawFronts();drawGray(false)},()=>{drawGround();drawGains();tally()}];
   const next=()=>{const f=steps.shift();if(!f)return done&&done();f();requestAnimationFrame(next)};next();
 }
 const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',padding:1.5});

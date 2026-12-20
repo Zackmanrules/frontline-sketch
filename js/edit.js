@@ -159,11 +159,18 @@ el.addEventListener('pointermove',e=>{
   // while dragging a unit over one of its side's fronts, preview the sector it would hold
   if(!udrag||!udrag.moved)return;
   const u=udrag.u,p=map.mouseEventToLayerPoint(e);
-  secPreview.clearLayers();udrag.target=null;udrag.merge=null;
+  secPreview.clearLayers();udrag.target=null;udrag.merge=null;udrag.edge=null;
   if(u.size==='X'){const d=units.find(o=>o!==u&&o.side===u.side&&o.size==='XX'&&lp(o.pos).distanceTo(p)<28);
     if(d){udrag.merge=d;$('hint').textContent=(d.brigs||[]).length>=MAX_BRIGS?`${uName(d)} is full (${MAX_BRIGS} brigades).`:`Release to merge ${uName(u)} into ${uName(d)}.`;return}}
   const hit=frontNear(p,u.side,30);
-  if(!hit){$('hint').textContent=toolHint();return}
+  if(!hit){
+    // no front here: the edge of ground its side has taken? then a new front of its frontage goes there
+    const eh=nearestEdge(edgesNear(udrag.ec||(udrag.ec={}),u.side,p),p,30);
+    if(!eh){$('hint').textContent=toolHint();return}
+    const Q=pieceAt(eh.run,eh.pr.s,frontageKm(u)*1000/mppAt(p));udrag.edge={Q};
+    L.polyline(Q.map(ll),{color:'#111',weight:12,opacity:.55,interactive:false}).addTo(secPreview);
+    L.polyline(Q.map(ll),{color:'#ffd84a',weight:7,interactive:false}).addTo(secPreview);
+    $('hint').textContent=`${uName(u)} → the edge of taken ground: a new ${dkm(pathKm(Q.map(ll)))} front`;return}
   const sec=sectorFor(u,hit.f,hit.pr.s);
   if(!sec){$('hint').textContent=`That stretch of ${frontName(hit.f)} is already held.`;return}
   udrag.target=sec;
@@ -205,6 +212,8 @@ const endUdrag=()=>{
   if(!udrag)return;
   let {u,o,moved,target,merge}=udrag;const udrag0=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
   if(moved&&merge&&mergeInto(u,merge)){quietUntil=Date.now()+300;renderAll();save();return}
+  if(moved&&!target&&udrag0.edge){const f=makeEdgeFront(u.side,udrag0.edge.Q);feats.push(f);const P=f.pts.map(lp),A=arcs(P);
+    target=sectorFor(u,f,A[A.length-1]/2);if(!target)feats.pop()}
   if(moved&&!target&&wetLL(u.pos)){
     const w=udrag0.was;u.pos=w.pos;u.order=w.order;u.sector=w.sector;past.pop();
     flash('Units can\u2019t stand on water.');quietUntil=Date.now()+300;renderAll();return}
@@ -243,7 +252,7 @@ el.addEventListener('pointercancel',endUdrag);
 function nearestLine(p,maxD,only){
   let best=null,bd=maxD;
   for(let k=feats.length-1;k>=0;k--){
-    if(only&&feats[k].type!==only||!only&&feats[k].type==='dfront')continue;
+    if(only&&feats[k].type!==only||!only&&(feats[k].type==='dfront'||feats[k].type==='efront'))continue;
     const f=feats[k],pts=f.pts.map(lp),P=f.type==='zone'?pts.concat([pts[0]]):pts;
     for(let i=1;i<P.length;i++){
       const a=P[i-1],b=P[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
@@ -473,7 +482,7 @@ el.addEventListener('pointerdown',e=>{
     startOrder(u,e,false);
     return;
   }
-  if(!['front','arrow','zone'].includes(tool)||e.button>0)return;
+  if(!['front','arrow','zone'].includes(tool)||e.button>0||tool==='front'&&fmode==='trace')return;
   e.preventDefault();el.setPointerCapture(e.pointerId);
   stroke=[map.mouseEventToLayerPoint(e)];strokeOb=null;
   temp=L.polyline([ll(stroke[0])],{color:COL[side],weight:4,dashArray:tool==='zone'?'6 6':null}).addTo(map);
@@ -615,12 +624,77 @@ function dlineFlip(f,P){
   if(best){const v=lp(best.o.pos).subtract(mid);return v.x*back.x+v.y*back.y>0}
   return false;
 }
+/* ---------- fronts on the edge of taken ground (see gainEdges): tracing them with the Frontline tool, and the
+   Move tool's drop target ---------- */
+// the edges near layer point p, as runs in layer px; kept in `cache` for the gesture, rebuilt when the pointer strays far
+function edgesNear(cache,sd,p){
+  if(cache.runs&&cache.c.distanceTo(p)<cache.r*.5)return cache.runs;
+  const q=toW(toLL(p)),m=30000*kAt(q),B=[q[0]-m,q[1]-m,q[0]+m,q[1]+m];
+  cache.c=p;cache.r=30000/mppAt(p);
+  cache.runs=gainEdges(sd,B).map(r=>{const P=r.pts.map(w=>lp(fromW(w))),arc=arcs(P),tot=arc[arc.length-1];
+    // a closed run is laid out three times over, so a stretch can run across its start
+    const P3=r.closed?[...P,...P.slice(1),...P.slice(1)]:P;return{P,arc,tot,closed:r.closed,P3,arc3:r.closed?arcs(P3):arc,off:r.closed?tot:0}});
+  return cache.runs;
+}
+function nearestEdge(runs,p,maxD){let best=null;for(const run of runs){const pr=project(run.P,run.arc,p);if(pr.d<maxD&&(!best||pr.d<best.pr.d))best={run,pr}}return best}
+// the stretch of a run from s1 to s2 (arc positions, px; on a closed run they may go past either end)
+const runSpan=(run,s1,s2)=>subPath(run.P3,run.arc3,Math.min(s1,s2)+run.off,Math.max(s1,s2)+run.off);
+// a stretch `want` px long centred on s, slid back from an open run's ends
+function pieceAt(run,s,want){
+  if(run.closed){const w=Math.min(want,run.tot-1);return runSpan(run,s-w/2,s+w/2)}
+  const w=Math.min(want,run.tot);let a=s-w/2,b=s+w/2;if(a<0){b-=a;a=0}if(b>run.tot){a-=b-run.tot;b=run.tot}
+  return runSpan(run,Math.max(0,a),b);
+}
+// a new edge front along Q (layer px), its teeth away from its side's ground
+function makeEdgeFront(sd,Q){
+  const n=feats.filter(f=>f.type==='efront').reduce((m,f)=>Math.max(m,+((f.name||'').match(/^Edge front (\d+)$/)||[0,0])[1]),0)+1;
+  const f={id:newId(),type:'efront',side:sd,flip:false,pts:L.LineUtil.simplify(Q,.6).map(toLL),name:`Edge front ${n}`};
+  const P=f.pts.map(lp),arc=arcs(P),tot=arc[arc.length-1],own=heldTest(sd);let vote=0;
+  for(const t of[.1,.3,.5,.7,.9]){const m=subPath(P,arc,tot*t,tot*t)[0],i=Math.max(1,project(P,arc,m).i),back=behind([P[i-1],m,P[i]],f,1)[1].subtract(m),mpp=mppAt(m);
+    for(const d of[150,400,1000]){const a=toLL(m.add(back.multiplyBy(d/mpp))),b=toLL(m.subtract(back.multiplyBy(d/mpp))),oa=own(a[1],a[0]),ob=own(b[1],b[0]);
+      if(oa!==ob){vote+=oa?1:-1;break}}}
+  f.flip=vote<0;return f;
+}
+// Frontline tool, trace mode: right-drag along an edge; a left click cancels
+let etrace=null;
+el.addEventListener('pointerdown',e=>{
+  if(tool!=='front'||fmode!=='trace'||e.target.closest('.leaflet-control'))return;
+  if(etrace&&e.button===0){e.preventDefault();e.stopImmediatePropagation();cancelTrace();return}
+  if(e.button!==2)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  const p=map.mouseEventToLayerPoint(e),cache={},hit=nearestEdge(edgesNear(cache,side,p),p,20);
+  if(!hit){flash(`Start on the edge of ground ${sideName(side)} has taken (the hatched ground): right-drag along it.`);return}
+  el.setPointerCapture(e.pointerId);
+  etrace={run:hit.run,s0:hit.pr.s,s:hit.pr.s,g:L.layerGroup().addTo(map)};
+},true);
+el.addEventListener('mousedown',e=>{if(etrace&&e.button===0){e.preventDefault();e.stopImmediatePropagation();cancelTrace()}},true);
+function cancelTrace(){if(!etrace)return;etrace.g.remove();etrace=null;eatClickUntil=Date.now()+5000;flash('Tracing cancelled.')}
+el.addEventListener('pointermove',e=>{
+  if(!etrace)return;if(e.buttons&1){cancelTrace();return}
+  const t=etrace,run=t.run,p=map.mouseEventToLayerPoint(e),pr=project(run.P,run.arc,p);if(pr.d>120)return;
+  let s=pr.s;
+  // on a closed run, keep going the same way round (and never more than once round)
+  if(run.closed){s=[s-run.tot,s,s+run.tot].reduce((b,x)=>Math.abs(x-t.s)<Math.abs(b-t.s)?x:b);s=Math.max(t.s0-run.tot+1,Math.min(t.s0+run.tot-1,s))}
+  t.s=s;const Q=runSpan(run,t.s0,s);t.g.clearLayers();
+  if(Q.length<2)return;
+  L.polyline(Q.map(ll),{color:halo(),weight:10,opacity:.7,interactive:false}).addTo(t.g);
+  L.polyline(Q.map(ll),{color:COL[side],weight:5,interactive:false}).addTo(t.g);
+  $('hint').textContent=`Front on the edge of taken ground: ${dkm(pathKm(Q.map(ll)))}`;
+});
+function endTrace(){
+  if(!etrace)return;const t=etrace;etrace=null;t.g.remove();$('hint').textContent=toolHint();
+  const Q=runSpan(t.run,t.s0,t.s);if(Q.length<2||pathKm(Q.map(ll))<.5)return;
+  commit();const f=makeEdgeFront(side,Q);feats.push(f);selId=f.id;quietUntil=Date.now()+300;renderAll();save();
+  flash(`${f.name}: ${dkm(pathKm(f.pts))} on the edge of taken ground. Drag a unit onto it to hold it.`);
+}
+el.addEventListener('pointerup',endTrace);
+el.addEventListener('pointercancel',endTrace);
 /* ---------- no zooming mid-gesture: shapes being edited are held in screen pixels ---------- */
-const busy=()=>!!(bend||udrag||stroke||oext||dline);
+const busy=()=>!!(bend||udrag||stroke||oext||dline||etrace);
 el.addEventListener('wheel',e=>{if(busy()){e.preventDefault();e.stopImmediatePropagation()}},{capture:true,passive:false});
 el.addEventListener('dblclick',e=>{if(busy())e.stopImmediatePropagation()},true);
 document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation()}},true);
 // if a zoom starts anyway (e.g. Jump to, pinch), finish the gesture first at the current scale
-map.on('zoomstart',()=>{if(dline)endDline();if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
+map.on('zoomstart',()=>{if(etrace)endTrace();if(dline)endDline();if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
 el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null;orderGo=false});
 

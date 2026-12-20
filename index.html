@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=105">
+<link rel="stylesheet" href="css/style.css?v=106">
 </head>
 <body>
 <div id="map"></div>
@@ -22,6 +22,10 @@
     <div class="grid3" id="kindBtns"></div>
     <div class="lbl" id="sizeLbl">Size</div>
     <div class="grid3" id="sizeBtns"></div>
+  </div>
+  <div id="fmodes" hidden>
+    <div class="lbl">Frontline mode</div>
+    <div class="row"><button data-fmode="draw" title="Outline ground and bend fronts">Draw</button><button data-fmode="trace" title="Right-drag along the edge of taken ground to put a front on it">Trace edge</button></div>
   </div>
   <div id="mmodes" hidden>
     <div class="lbl">Move mode</div>
@@ -160,17 +164,17 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="lib/polygon-clipping.umd.min.js"></script>
 <script src="scenarios/normandy.js"></script><!-- polygon-clipping 0.15.7, MIT, github.com/mfogel/polygon-clipping -->
-<script src="js/core.js?v=105"></script>
-<script src="js/render.js?v=105"></script>
-<script src="js/height.js?v=105"></script>
-<script src="js/edit.js?v=105"></script>
-<script src="js/roads.js?v=105"></script>
-<script src="js/ui.js?v=105"></script>
-<script src="js/time.js?v=105"></script>
-<script src="js/combat.js?v=105"></script>
-<script src="js/territory.js?v=105"></script>
-<script src="js/water.js?v=105"></script>
-<script src="js/supply.js?v=105"></script>
-<script src="js/boot.js?v=105"></script>
+<script src="js/core.js?v=106"></script>
+<script src="js/render.js?v=106"></script>
+<script src="js/height.js?v=106"></script>
+<script src="js/edit.js?v=106"></script>
+<script src="js/roads.js?v=106"></script>
+<script src="js/ui.js?v=106"></script>
+<script src="js/time.js?v=106"></script>
+<script src="js/combat.js?v=106"></script>
+<script src="js/territory.js?v=106"></script>
+<script src="js/water.js?v=106"></script>
+<script src="js/supply.js?v=106"></script>
+<script src="js/boot.js?v=106"></script>
 </body>
 </html>
