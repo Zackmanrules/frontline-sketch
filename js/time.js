@@ -45,7 +45,7 @@ function simulate(dh){
     if(!u.exec||!u.order||(udrag&&udrag.u===u)||busy.has(u.id))continue;
     const prev=u.pos;
     if(advance(u,speedNow(u)*1000*dh)){done.push(u);delete u.retreat;delete u.going}
-    if(!u.retreat){if(push(u,prev))pushed.add(other(u.side));movers.push({u,prev});if(u.order&&u.order.length>1){const a=toW(u.pos),b=toW(u.order[1]);if(a[0]!==b[0]||a[1]!==b[1])u.face=Math.atan2(b[1]-a[1],b[0]-a[0])}}
+    if(!u.retreat){if(push(u,prev)){pushed.add(other(u.side));pocketDue[u.side].push(toW(u.pos))}movers.push({u,prev});if(u.order&&u.order.length>1){const a=toW(u.pos),b=toW(u.order[1]);if(a[0]!==b[0]||a[1]!==b[1])u.face=Math.atan2(b[1]-a[1],b[0]-a[0])}}
     moveUnit(u);
   }
   for(const s of fillGaps(movers))pushed.add(s);
@@ -54,6 +54,7 @@ function simulate(dh){
   while(nextCombatH<=clockH){combatUpdate();nextCombatH+=1}
   resupply(dh,inBattle());
   for(const s of consolidate())pushed.add(s);
+  for(const s of pocketTick())pushed.add(s);
   if(pushed.size)groundChanged([...pushed]);
   return done;
 }

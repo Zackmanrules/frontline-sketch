@@ -384,6 +384,40 @@ function fillGaps(movers){
   }
   return out;
 }
+/* pockets: enemy ground near an attack that is cut off from the rest of the enemy's ground (surrounded by ours,
+   no-man's land, coast or border), smaller than POCKET_KM2 and with no enemy unit in it, is taken. Checked around the
+   points in pocketDue (where units pushed) at most every quarter hour, and hourly around every unit on taken ground. */
+const POCKET_KM2=100;
+const pocketDue={blue:[],red:[]},pocketAt={blue:-1,red:-1};
+function takePockets(side,pts){
+  const en=other(side),seen=[];let took=false;
+  for(const P of pts){const k=kAt(P),m=25000*k;
+    if(seen.some(q=>Math.abs(q[0]-P[0])<m/3&&Math.abs(q[1]-P[1])<m/3))continue;seen.push(P);
+    const B=[P[0]-m,P[1]-m,P[0]+m,P[1]+m],box=[[close([[B[0],B[1]],[B[2],B[1]],[B[2],B[3]],[B[0],B[3]]])]];
+    const over=b=>b[0]<B[2]&&b[2]>B[0]&&b[1]<B[3]&&b[3]>B[1];
+    const parts=keysIn(B).map(kk=>terr[en][kk]).filter(Boolean),gE=(gains[en]||[]).filter(poly=>over(bboxMP([poly])));
+    if(gE.length)parts.push(gE);if(!parts.length)continue;
+    const E=pc('intersection',pc('union',...parts),box);if(!E)continue;
+    for(const poly of E){const b=bboxMP([poly]);
+      if(b[0]<=B[0]+1||b[1]<=B[1]+1||b[2]>=B[2]-1||b[3]>=B[3]-1)continue; // runs out of the box: joined to the rest
+      const km2=(Math.abs(ringA(poly[0]))-poly.slice(1).reduce((t,h)=>t+Math.abs(ringA(h)),0))/(k*k*1e6);
+      if(km2>=POCKET_KM2||units.some(u=>u.side===en&&u.pos&&inMP(toW(u.pos),[poly])))continue;
+      const mp=[poly];removeFrom(en,mp);noteTaken(side,mp);
+      gains[side]=pc('union',gains[side],mp)||gains[side];
+      if(gains[en].length)gains[en]=pc('difference',gains[en],mp)||gains[en];
+      took=true}}
+  return took;
+}
+// run the pocket checks that are due; returns the sides whose ground changed
+function pocketTick(){
+  const out=[];
+  for(const side of['blue','red']){
+    if(Math.floor(clockH)!==Math.floor(pocketAt[side]))for(const u of units)if(u.side===side&&u.pos&&gains[side].length&&inMP(toW(u.pos),gains[side]))pocketDue[side].push(toW(u.pos));
+    if(!pocketDue[side].length||clockH-pocketAt[side]<.25)continue;
+    const pts=pocketDue[side];pocketDue[side]=[];pocketAt[side]=clockH;
+    if(takePockets(side,pts)){out.push(other(side));flash(`${sideName(side)} took cut-off enemy ground.`)}}
+  return out;
+}
 /* claims old enough become ground (never the enemy's) */
 function consolidate(){
   const changed=[];
