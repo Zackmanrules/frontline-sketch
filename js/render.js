@@ -18,16 +18,16 @@ function build(f){
   if(f.type==='zone'){
     L.polygon(latlngs,{color:c,weight:sel?3:2,dashArray:sel?'6 6':null,fillColor:c,fillOpacity:.22,opacity:.9}).addTo(g);
   }else{
-    if(f.type==='front'){
-      const pts=latlngs.map(lp);
+    if(f.type==='front'||f.type==='dfront'){
+      const pts=latlngs.map(lp),df=f.type==='dfront';
       L.polyline(latlngs,{color:halo(),weight:9,opacity:.65,interactive:false}).addTo(g);
       const ticks=[],dir=f.flip?-1:1;
       walk(pts,14,7,(p,[dx,dy])=>{const n=L.point(-dy*dir*8,dx*dir*8);ticks.push([ll(p),ll(p.add(n))])});
       L.polyline(ticks,{color:c,weight:3,interactive:false,lineCap:'butt'}).addTo(g);
-      L.polyline(latlngs,{color:c,weight:4.5,interactive:false}).addTo(g);
+      L.polyline(latlngs,{color:c,weight:4.5,dashArray:df?'12 5':null,lineCap:df?'butt':'round',interactive:false}).addTo(g);
       {const arc=arcs(pts);for(const u of secUnits(f)){const[a,b]=secArcs(u,pts,arc);
         drawSector(g,subPath(pts,arc,a,b),f,u.id===selId?'#ffd84a':dark?TINT[f.side]:DARK[f.side],u.id===selId?4.5:3.5,true)}}
-      if(!f.closed)for(const end of[0,1]){
+      if(!f.closed&&!df)for(const end of[0,1]){
         const E=end?pts[pts.length-1]:pts[0];
         // the other front that meets this one end-to-end here; only one of the two draws the bar
         let o=null,oEnd=0;
@@ -118,7 +118,11 @@ function nameFronts(){
   for(const f of feats)if(f.type==='front'&&!f.name)f.name='Front '+(++n);
 }
 /* drop sectors whose front is gone or belongs to the other side */
-function cleanSectors(){for(const u of units){const f=u.sector&&feats.find(x=>x.id===u.sector.front);if(u.sector&&(!f||f.type!=='front'||f.side!==u.side))u.sector=null}}
+function cleanSectors(){
+  for(const u of units){const f=u.sector&&feats.find(x=>x.id===u.sector.front);
+    if(u.sector&&(!f||f.side!==u.side||!(f.type==='front'||f.type==='dfront'&&f.unit===u.id)))u.sector=null}
+  if(feats.some(f=>f.type==='dfront'))feats=feats.filter(f=>f.type!=='dfront'||units.some(u=>u.id===f.unit&&u.sector&&u.sector.front===f.id));
+}
 const secUnits=f=>units.filter(u=>u.sector&&u.sector.front===f.id);
 /* a sector's [start,end] arc positions (px) on front polyline P */
 function secArcs(u,P,arc){const a=project(P,arc,lp(u.sector.a)).s,b=project(P,arc,lp(u.sector.b)).s;return a<b?[a,b]:[b,a]}
@@ -207,9 +211,10 @@ function panel(){
   if(!o)return;
   const who=`<b style="color:${COL[o.side]}">${sideName(o.side)}</b>`;
   if(isUnit){unitPanel(o);return}
-  $('flip').style.display='none';$('swap').style.display=$('del').style.display=o.type==='front'?'none':'';
+  $('flip').style.display='none';$('swap').style.display=$('del').style.display=o.type==='front'?'none':'';if(o.type==='dfront')$('swap').style.display='none';
   $('fname').style.display=o.type==='front'?'':'none';$('fsecs').innerHTML='';
   if(o.type==='front'){frontPanel(o,who);return}
+  if(o.type==='dfront'){const u=byId(o.unit);$('selInfo').innerHTML=`${who} defensive line · ${dkm(lengthKm(o))} long`+(u?`<br>Held by ${goUnit(u)}${u.going?' (on its way)':''}. Delete it to release the unit.`:'');return}
   const kindTxt={front:'frontline',arrow:'arrow',zone:'zone'}[o.type];
   const sz=o.type==='zone'?`${dArea(areaKm2(o))}`:`${dkm(lengthKm(o))} long`;
   $('selInfo').innerHTML=`${who} ${kindTxt} · ${sz}`;

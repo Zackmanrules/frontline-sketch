@@ -243,7 +243,7 @@ el.addEventListener('pointercancel',endUdrag);
 function nearestLine(p,maxD,only){
   let best=null,bd=maxD;
   for(let k=feats.length-1;k>=0;k--){
-    if(only&&feats[k].type!==only)continue;
+    if(only&&feats[k].type!==only||!only&&feats[k].type==='dfront')continue;
     const f=feats[k],pts=f.pts.map(lp),P=f.type==='zone'?pts.concat([pts[0]]):pts;
     for(let i=1;i<P.length;i++){
       const a=P[i-1],b=P[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
@@ -468,7 +468,7 @@ el.addEventListener('pointerdown',e=>{
   }
   if((tool==='order'&&e.button===0)||e.button===2){
     const u=unitAt(e);
-    if(!u){if(tool==='order')flash('Start the arrow on a unit.');return}
+    if(!u){if(tool==='order')flash('Start the arrow on a unit.');else if(e.button===2&&tool==='pan'&&mmode==='order')startDline(e);return}
     e.preventDefault();el.setPointerCapture(e.pointerId);
     startOrder(u,e,false);
     return;
@@ -523,12 +523,71 @@ const finish=()=>{
 };
 el.addEventListener('pointerup',finish);
 
+/* ---------- defensive lines (Move tool, order mode: right-drag on the map) ----------
+   The selected unit's own front: drawn on ground its side holds (or has taken), at most its frontage long. It holds it
+   as a sector, like a stretch of a front, facing the enemy's side; the unit marches there straight away. It doesn't
+   break open like a front: if the unit is beaten (or leaves it), the line is gone. */
+let dline=null;
+function startDline(e){
+  const u=getSel();
+  if(!u||u.type||!(u.brigs||[]).length){flash('Select a unit first, then right-drag on the map to draw its defensive line.');return}
+  const p=map.mouseEventToLayerPoint(e),own=heldTest(u.side),q=toLL(p);
+  if(!own(q[1],q[0])){flash('A defensive line goes on ground your side holds or has taken.');return}
+  e.preventDefault();el.setPointerCapture(e.pointerId);
+  dline={u,own,pts:[p],m:0,max:frontageKm(u)*1000,full:false,off:false,
+    line:L.polyline([ll(p)],{color:COL[u.side],weight:4,dashArray:'10 6',interactive:false}).addTo(map)};
+}
+el.addEventListener('pointermove',e=>{
+  if(!dline)return;
+  const d=dline,p=map.mouseEventToLayerPoint(e),last=d.pts[d.pts.length-1];
+  if(d.full||p.distanceTo(last)<3)return;
+  const q=toLL(p);
+  if(!d.own(q[1],q[0])){if(!d.off){d.off=true;flash('A defensive line stops where your side’s ground ends.')}return}
+  d.off=false;
+  const seg=map.distance(ll(last),ll(p));let np=p;
+  if(d.m+seg>=d.max){np=last.add(p.subtract(last).multiplyBy((d.max-d.m)/(seg||1)));d.full=true}
+  d.m+=map.distance(ll(last),ll(np));d.pts.push(np);d.line.addLatLng(ll(np));
+  $('hint').textContent=`Defensive line for ${uName(d.u)}: ${dkm(d.m/1000)} of ${dkm(d.max/1000)} frontage`+(d.full?' (full length)':'');
+});
+function endDline(){
+  if(!dline)return;
+  const d=dline,u=d.u;dline=null;d.line.remove();$('hint').textContent=toolHint();
+  if(d.m<1000){if(d.pts.length>1)flash('Too short for a defensive line: drag at least 1 km.');return}
+  let P=L.LineUtil.simplify(chaikin(L.LineUtil.simplify(d.pts,1.5),false),.8);
+  if(P.length<2)return;
+  const f={id:newId(),type:'dfront',side:u.side,unit:u.id,flip:false,pts:P.map(toLL),name:`${uShort(u)} defensive line`};
+  f.flip=dlineFlip(f,P);
+  commit();feats.push(f);
+  u.sector={front:f.id,a:f.pts[0].slice(),b:f.pts[f.pts.length-1].slice()};
+  // the unit stands just behind the middle of its line
+  const arc=arcs(P),tot=arc[arc.length-1],mid=subPath(P,arc,tot/2,tot/2)[0],i=Math.max(1,project(P,arc,mid).i);
+  let S=behind([P[i-1],mid,P[i]],f,38)[1];
+  for(const k of[24,56,80]){if(!wetLL(toLL(S)))break;S=behind([P[i-1],mid,P[i]],f,k)[1]}
+  const msg=`${dkm(pathKm(f.pts))} defensive line`;
+  if(optJump){delete u.going;u.pos=toLL(S);u.order=null;u.exec=false;flash(`${uName(u)} now holds a ${msg}.`)}
+  else{toSector(u,u.pos.slice(),toLL(S));if(!running)setRunning(true);flash(`${uName(u)} is heading for its ${msg}.`)}
+  selId=u.id;quietUntil=Date.now()+300;renderAll();save();
+}
+el.addEventListener('pointerup',endDline);
+el.addEventListener('pointercancel',endDline);
+// which way a defensive line faces: toward the enemy's ground on one side (the nearer), else toward the nearest enemy unit
+function dlineFlip(f,P){
+  const arc=arcs(P),tot=arc[arc.length-1],mid=subPath(P,arc,tot/2,tot/2)[0],i=Math.max(1,project(P,arc,mid).i);
+  const back=behind([P[i-1],mid,P[i]],f,1)[1].subtract(mid),en=heldTest(other(f.side)),mpp=mppAt(mid);
+  for(const km of[1,2,4,7,12,20,35,60,100]){
+    const off=back.multiplyBy(km*1000/mpp),a=toLL(mid.add(off)),b=toLL(mid.subtract(off)),ea=en(a[1],a[0]),eb=en(b[1],b[0]);
+    if(ea!==eb)return ea; // the enemy is on the side it would stand on: turn it round
+  }
+  let best=null;for(const o of units)if(o.side!==f.side&&o.pos){const d=lp(o.pos).distanceTo(mid);if(!best||d<best.d)best={d,o}}
+  if(best){const v=lp(best.o.pos).subtract(mid);return v.x*back.x+v.y*back.y>0}
+  return false;
+}
 /* ---------- no zooming mid-gesture: shapes being edited are held in screen pixels ---------- */
-const busy=()=>!!(bend||udrag||stroke||oext);
+const busy=()=>!!(bend||udrag||stroke||oext||dline);
 el.addEventListener('wheel',e=>{if(busy()){e.preventDefault();e.stopImmediatePropagation()}},{capture:true,passive:false});
 el.addEventListener('dblclick',e=>{if(busy())e.stopImmediatePropagation()},true);
 document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation()}},true);
 // if a zoom starts anyway (e.g. Jump to, pinch), finish the gesture first at the current scale
-map.on('zoomstart',()=>{if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
+map.on('zoomstart',()=>{if(dline)endDline();if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
 el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null;orderGo=false});
 

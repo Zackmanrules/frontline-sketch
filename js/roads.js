@@ -231,5 +231,5 @@ el.addEventListener('pointerdown',e=>{
   if(u===roadUnit){if(u.order){commit();u.order=null;renderAll();save();flash('Order cancelled.')}return}
   const q=map.mouseEventToLatLng(e);roadOrder(roadUnit,[+q.lat.toFixed(5),+q.lng.toFixed(5)]);
 },true);
-const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':tool==='pan'&&mmode==='order'?'Order move: drag from a unit to draw its path; it sets off at once. Drag an order\u2019s end to move or extend it. Drag empty ground to pan.':TOOLS.find(x=>x.id===tool).hint;
+const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':tool==='pan'&&mmode==='order'?'Order move: drag from a unit to draw its path; it sets off at once. Drag an order\u2019s end to move or extend it. Right-drag on the map to draw the selected unit\u2019s defensive line. Drag empty ground to pan.':TOOLS.find(x=>x.id===tool).hint;
 

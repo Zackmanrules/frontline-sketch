@@ -249,7 +249,7 @@ function refreshFronts(){
   }
   feats=fronts.concat(feats.filter(f=>f.type!=='front'));
   // sectors stay with the nearest front of their side; anchors re-home onto it
-  for(const u of units){if(!u.sector)continue;
+  for(const u of units){if(!u.sector||feats.find(f=>f.id===u.sector.front)?.type==='dfront')continue;
     const a=toW(u.sector.a),b=toW(u.sector.b),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];let best=null;
     for(const f of fronts){if(f.side!==u.side)continue;const pr=projW(f.w,m);if(pr.d<8000*kAt(m)&&(!best||pr.d<best.pr.d))best={f,pr}}
     if(!best){u.sector=null;continue}
