@@ -151,7 +151,8 @@ async function computeSupply(side){
   for(const u of us){
     // where it links to the roads from: itself, or, holding a sector, the point of its stretch of front nearest a road
     const Q=linkPts(u),friendly=c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])};
-    const near=(R,ok)=>{let best=null;for(const q of Q){const c=nearRoads(q[1],q[0],R).filter(c=>!dupe(c.e)&&ok(c));if(c.length&&(!best||c[0].d<best.C[0].d))best={q,C:c}}return best};
+    // (every road in reach, not just the nearest few: in a strip of taken ground the nearest may all be cut off at both ends)
+    const near=(R,ok)=>{let best=null;for(const q of Q){const c=nearRoads(q[1],q[0],R,60).filter(c=>!dupe(c.e)&&ok(c));if(c.length&&(!best||c[0].d<best.C[0].d))best={q,C:c}}return best};
     const any=()=>true,lk=near(5000,friendly)||near(RESUP_MAX_MI*1609.34,friendly)||near(5000,any)||near(RESUP_MAX_MI*1609.34,any);
     if(!lk){res.set(u.id,{ok:false,why:`No road within ${dkm(RESUP_MAX_MI*KM_MI,0)}.`});continue}
     let C=lk.C;const from=lk.q;
@@ -159,7 +160,8 @@ async function computeSupply(side){
     if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[from,[t[1],t[0]]]});continue}
     const w=wayHome(C,T0,all),at=subRoad(E[C[0].e],C[0].s,C[0].s);
     if(!w){const tu=takenAt(u.pos[1],u.pos[0]);
-      res.set(u.id,{ok:false,wait:tu!==null&&tu>-Infinity?await waiting(C):null,why:tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${dkm(OCC_KMH*24,0)} a day along the roads).`):'Cut off: no road back to the depot.',conn:[from,[at[1],at[0]]]});continue}
+      const wt=tu!==null&&tu>-Infinity?await waiting(C):null;
+      res.set(u.id,{ok:false,wait:wt,why:tu!==null&&tu>-Infinity&&!wt?'Cut off: no road leads back to the depot without crossing enemy ground.':tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${dkm(OCC_KMH*24,0)} a day along the roads).`):'Cut off: no road back to the depot.',conn:[from,[at[1],at[0]]]});continue}
     const r={ok:true,conn:[from,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
     res.set(u.id,r);W.push({r,C,w});
   }

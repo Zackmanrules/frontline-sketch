@@ -60,7 +60,7 @@ function tilesIn(lv,x0,y0,x1,y1){
   return out;
 }
 // closest points on roads near (lon,lat), within R metres: one per road stretch, nearest first
-function nearRoads(lon,lat,R){
+function nearRoads(lon,lat,R,max=6){ // the nearest `max` roads within R m
   const kx=MLAT*Math.cos(lat*D2M),out=[],seen=new Set(),rx=Math.ceil(R/kx/RCELL),ry=Math.ceil(R/MLAT/RCELL),cx=Math.floor(lon/RCELL),cy=Math.floor(lat/RCELL);
   for(let i=cx-rx;i<=cx+rx;i++)for(let j=cy-ry;j<=cy+ry;j++)for(const ei of RG.grid.get(i+','+j)||[]){
     if(seen.has(ei))continue;seen.add(ei);
@@ -70,7 +70,7 @@ function nearRoads(lon,lat,R){
         t=l2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/l2)):0,d=Math.hypot(ax+dx*t,ay+dy*t);
       if(!best||d<best.d)best={e:ei,d,s:e.cum[k/2-1]+t*(e.cum[k/2]-e.cum[k/2-1])}}
     if(best&&best.d<=R)out.push(best)}
-  return out.sort((p,q)=>p.d-q.d).slice(0,6);
+  return out.sort((p,q)=>p.d-q.d).slice(0,max);
 }
 // stretch of road e from distance s0 to s1 (either direction), as flat [lon,lat,...]
 function subRoad(e,s0,s1){
