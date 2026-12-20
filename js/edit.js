@@ -645,10 +645,17 @@ function pieceAt(run,s,want){
   const w=Math.min(want,run.tot);let a=s-w/2,b=s+w/2;if(a<0){b-=a;a=0}if(b>run.tot){a-=b-run.tot;b=run.tot}
   return runSpan(run,Math.max(0,a),b);
 }
+// a traced edge, evened out: the bumps the sweeps leave (a kilometre or so) are averaged away over ±600 m; the ends stay put
+function evenOut(Q){
+  if(Q.length<3)return Q;const mpp=mppAt(Q[0]),step=Math.max(1,150/mpp),P=resample(Q,step,false);P.push(Q[Q.length-1]);
+  const w=Math.max(1,Math.round(600/(step*mpp))),n=P.length;let S=P;
+  for(let pass=0;pass<2;pass++)S=S.map((q,i)=>{if(i===0||i===n-1)return q;const h=Math.min(w,i,n-1-i);let x=0,y=0;for(let j=i-h;j<=i+h;j++){x+=S[j].x;y+=S[j].y}return L.point(x/(2*h+1),y/(2*h+1))});
+  return S;
+}
 // a new edge front along Q (layer px), its teeth away from its side's ground
 function makeEdgeFront(sd,Q){
   const n=feats.filter(f=>f.type==='efront').reduce((m,f)=>Math.max(m,+((f.name||'').match(/^Edge front (\d+)$/)||[0,0])[1]),0)+1;
-  const f={id:newId(),type:'efront',side:sd,flip:false,pts:L.LineUtil.simplify(Q,.6).map(toLL),name:`Edge front ${n}`};
+  const f={id:newId(),type:'efront',side:sd,flip:false,pts:L.LineUtil.simplify(evenOut(Q),.6).map(toLL),name:`Edge front ${n}`};
   const P=f.pts.map(lp),arc=arcs(P),tot=arc[arc.length-1],own=heldTest(sd);let vote=0;
   for(const t of[.1,.3,.5,.7,.9]){const m=subPath(P,arc,tot*t,tot*t)[0],i=Math.max(1,project(P,arc,m).i),back=behind([P[i-1],m,P[i]],f,1)[1].subtract(m),mpp=mppAt(m);
     for(const d of[150,400,1000]){const a=toLL(m.add(back.multiplyBy(d/mpp))),b=toLL(m.subtract(back.multiplyBy(d/mpp))),oa=own(a[1],a[0]),ob=own(b[1],b[0]);
