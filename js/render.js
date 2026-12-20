@@ -94,7 +94,11 @@ function drawUnit(u){ugroups.get(u.id)?.remove();ugroups.set(u.id,buildUnit(u).a
 /* while a unit is on the move: shift its existing marker and redraw only its arrow (rebuilding the icon every frame flickers) */
 function moveUnit(u){
   const g=ugroups.get(u.id);if(!g||!g._m)return drawUnit(u);
-  g._m.setLatLng(u.pos);g._a.clearLayers();
+  g._m.setLatLng(u.pos);
+  // the arrow only once the unit has moved 2 px on screen (or its order changed): rebuilding it every frame is costly
+  const at=map.latLngToLayerPoint(u.pos),z=map.getZoom(),key=u.order&&u.order.length+'|'+u.exec+'|'+z;
+  if(g._ap&&g._ak===key&&Math.abs(at.x-g._ap.x)<2&&Math.abs(at.y-g._ap.y)<2)return;
+  g._ap=at;g._ak=key;g._a.clearLayers();
   if(u.order&&u.order.length>1)arrowOn(g._a,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
 }
 /* the gray zone: wherever a Blue front and a Red front face each other (within ~15 km),

@@ -37,25 +37,40 @@ function tick(now){
   if(now-lastSave>2000){lastSave=now;save()}
   requestAnimationFrame(tick);
 }
+/* ground changes while the clock runs are redrawn (fronts rebuilt, edges tidied, territory redrawn) at most every
+   GROUND_MS; paused, at once */
+const GROUND_MS=1000,PUSH_STEP=400; // PUSH_STEP: metres a unit moves between cuts into enemy ground
+let gPend=new Set(),gLast=0,gTimer=null;
+function groundSoon(sides){
+  for(const s of sides)gPend.add(s);
+  const run=()=>{gTimer=null;gLast=performance.now();const s=[...gPend];gPend.clear();if(s.length)groundChanged(s)};
+  if(!running){clearTimeout(gTimer);run();return}
+  if(gTimer)return;const w=GROUND_MS-(performance.now()-gLast);if(w<=0)run();else gTimer=setTimeout(run,w);
+}
 /* one slice of game time: units move (not those in a battle), ground changes, contacts, combat on the hour */
 function simulate(dh){
   clockH+=dh;if(nextCombatH==null||nextCombatH>clockH+1)nextCombatH=Math.floor(clockH)+1;
-  const done=[],pushed=new Set(),busy=inBattle(),movers=[];
+  const done=[],pushed=new Set(),busy=inBattle(),movers=[],pushers=[];
   for(const u of units){
     if(!u.exec||!u.order||(udrag&&udrag.u===u)||busy.has(u.id))continue;
     const prev=u.pos;
-    if(advance(u,speedNow(u)*1000*dh)){done.push(u);delete u.retreat;delete u.going}
-    if(!u.retreat){if(push(u,prev)){pushed.add(other(u.side));pocketDue[u.side].push(toW(u.pos))}movers.push({u,prev});if(u.order&&u.order.length>1){const a=toW(u.pos),b=toW(u.order[1]);if(a[0]!==b[0]||a[1]!==b[1])u.face=Math.atan2(b[1]-a[1],b[0]-a[0])}}
+    const arrived=advance(u,speedNow(u)*1000*dh);if(arrived){done.push(u);delete u.retreat;delete u.going}
+    if(!u.retreat){
+      // cut into enemy ground every PUSH_STEP metres (and on arrival), sweeping from where it last cut
+      if(!u._pp||L.latLng(u._pp).distanceTo(prev)>3*PUSH_STEP)u._pp=prev.slice();
+      if(arrived||L.latLng(u._pp).distanceTo(u.pos)>=PUSH_STEP){const from=u._pp;u._pp=u.pos.slice();
+        if(push(u,from)){pushed.add(other(u.side));pocketDue[u.side].push(toW(u.pos))}pushers.push({u,prev:from})}
+      movers.push({u,prev});if(u.order&&u.order.length>1){const a=toW(u.pos),b=toW(u.order[1]);if(a[0]!==b[0]||a[1]!==b[1])u.face=Math.atan2(b[1]-a[1],b[0]-a[0])}}
     moveUnit(u);
   }
-  for(const s of fillGaps(movers))pushed.add(s);
+  for(const s of fillGaps(pushers))pushed.add(s);
   if(!checkContacts(movers))drawBoxes(new Set(movers.map(m=>m.u.id)));
   if(movers.length&&supConns.size)supFollow(movers.map(m=>m.u));
   while(nextCombatH<=clockH){combatUpdate();nextCombatH+=1}
   resupply(dh,inBattle());
   for(const s of consolidate())pushed.add(s);
   for(const s of pocketTick())pushed.add(s);
-  if(pushed.size)groundChanged([...pushed]);
+  if(pushed.size)groundSoon([...pushed]);
   return done;
 }
 $('play').onclick=()=>{setRunning(!running);save();$('bPlay').textContent=running?'Pause':'Run'};

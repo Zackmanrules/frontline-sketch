@@ -28,7 +28,7 @@ function resupply(dh,busy){
     for(const b of brigsOf(u)){const m=BRIG[b.kind].sup;if(b.sup<m)b.sup=Math.min(m,b.sup+k)}}
 } // supply keeps to the big roads more than orders do: per km, by class
 const SUP_W=[7,6,4.5,3.5];
-const supCache={blue:null,red:null};
+const supCache={blue:null,red:null},SUP_STALE_MS=6000;
 let depots=[],supplyOn=false,supRes={blue:null,red:null},supSig='',supSeq=0,supTimer=null,supLast=0,terrVer=0;
 const supNeed=u=>(u.brigs||[]).reduce((t,b)=>t+BRIG[b.kind].use,0);
 const supCol=left=>`hsl(${Math.round(120*Math.max(0,Math.min(1,left)))},80%,${dark?50:42}%)`;
@@ -53,7 +53,10 @@ async function computeSupply(side){
   await roadIndex();
   const pts=[D.pos,...us.map(u=>u.pos)],lons=pts.map(p=>p[1]),lats=pts.map(p=>p[0]);
   // the area searched, rounded out to whole degrees so it stays put while units move about inside it
-  const bx=[Math.floor(Math.min(...lons))-1,Math.floor(Math.min(...lats))-1,Math.ceil(Math.max(...lons))+1,Math.ceil(Math.max(...lats))+1];
+  let bx=[Math.floor(Math.min(...lons))-1,Math.floor(Math.min(...lats))-1,Math.ceil(Math.max(...lons))+1,Math.ceil(Math.max(...lats))+1];
+  // ...and it only grows (a unit crossing a degree line inside it doesn't start the search over)
+  const pb=supCache[side]&&supCache[side].bx;
+  if(pb)bx=bx[0]>=pb[0]&&bx[1]>=pb[1]&&bx[2]<=pb[2]&&bx[3]<=pb[3]?pb:[Math.min(bx[0],pb[0]),Math.min(bx[1],pb[1]),Math.max(bx[2],pb[2]),Math.max(bx[3],pb[3])];
   // the coarse level (big roads only) over the whole box; near the depot and units, the detailed level for every coarse
   // tile there, all of it, so the detailed roads can stand in for the coarse ones (the same roads, drawn twice)
   const dd=RIDX.levels.d.deg,cd=RIDX.levels.c.deg,dIn=ck=>{const[x,y]=ck.split('_').map(Number);return tilesIn('d',x*cd,y*cd,(x+1)*cd-1e-9,(y+1)*cd-1e-9)};
@@ -62,14 +65,29 @@ async function computeSupply(side){
   // what doesn't depend on where the units are (which roads are in enemy hands, duplicates, twins, the tree out from the
   // depot) is kept between recomputes until the ground, the roads loaded, the depot or the area changes
   const tkN=((marks.taken&&marks.taken[side])||[]).length,ckey=[terrVer,RG.X.length,RG.E.length,rtiles.d.size,bx.join(),D.pos.join(),tkN?Math.floor(clockH):0].join('|');
-  let SC=supCache[side];if(!SC||SC.key!==ckey)SC=supCache[side]={key:ckey,covered:new Map(),edgeBad:new Map(),twinsOf:new Map(),nodeBad:new Int8Array(RG.X.length),nodeReach:new Float64Array(RG.X.length).fill(NaN),T0:null,Tfree:null};
+  // While the clock runs it is rebuilt at most every SUP_STALE_MS: in between, a change (ground taken in a push, road
+  // tiles loaded as units travel) waits for the next rebuild, though each unit's own link to the roads is still checked
+  // against the ground as it is (units keep a degree of the area around them, so none outruns it meanwhile). Paused, or
+  // when the depot moved, it is rebuilt at once.
+  let SC=supCache[side];
+  const fresh=()=>supCache[side]={key:ckey,bx,dep:D.pos.join(),built:performance.now(),covered:new Map(),edgeBad:new Map(),twinsOf:new Map(),nodeBad:new Int8Array(RG.X.length),nodeReach:new Float64Array(RG.X.length).fill(NaN),T0:null,Tfree:null};
+  if(!SC||SC.key!==ckey&&(!running||SC.dep!==D.pos.join()||performance.now()-SC.built>SUP_STALE_MS))SC=fresh();
+  else if(SC.nodeBad.length<RG.X.length){ // roads loaded since: room for them in the per-junction caches (the trees stay as built)
+    const nb=new Int8Array(RG.X.length);nb.set(SC.nodeBad);SC.nodeBad=nb;
+    const nr=new Float64Array(RG.X.length).fill(NaN);nr.set(SC.nodeReach);SC.nodeReach=nr;
+    if(SC.yard){const y=new Int8Array(RG.X.length);y.set(SC.yard);SC.yard=y}}
   const covered=SC.covered,dupe=ei=>{const e=RG.E[ei];if(e.lv!=='c')return false;let v=covered.get(e.tk);
     if(v===undefined)covered.set(e.tk,v=dIn(e.tk).every(k=>rtiles.d.has(k)));return v};
   const {X,Y,adj,E}=RG,n=X.length,nodeBad=SC.nodeBad,edgeBad=SC.edgeBad,foe=heldTest(other(side)),own=(lon,lat)=>!foe(lon,lat),enemyAt=(sd,lon,lat)=>foe(lon,lat);
   // supply never runs through ground the enemy holds, including what it has taken in attacks (no-man's land is open)
   const badNode=v=>{if(!nodeBad[v])nodeBad[v]=own(X[v],Y[v])?1:2;return nodeBad[v]===2};
   // a stretch of road touches enemy ground: checked at every bend and every 500 m between
-  const lineFoe=f=>{for(let i=0;i<f.length;i+=2){if(foe(f[i],f[i+1]))return true;if(i+2>=f.length)break;
+  // (quick out: a stretch whose box touches no tile the enemy holds anything in, and none of its taken ground)
+  const foeSide=other(side),foeG=(gains[foeSide]||[]).map(poly=>bboxMP([poly])),TT=TH&&TH.T;
+  const clear=f=>{if(!TT)return false;let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(let i=0;i<f.length;i+=2){if(f[i]<x0)x0=f[i];if(f[i]>x1)x1=f[i];if(f[i+1]<y0)y0=f[i+1];if(f[i+1]>y1)y1=f[i+1]}
+    const a=toW([y0,x0]),c=toW([y1,x1]);if(foeG.some(g=>g[0]<=c[0]&&g[2]>=a[0]&&g[1]<=c[1]&&g[3]>=a[1]))return false;
+    for(let i=Math.floor(a[0]/TT);i<=Math.floor(c[0]/TT);i++)for(let j=Math.floor(a[1]/TT);j<=Math.floor(c[1]/TT);j++)if(terr[foeSide][i+','+j])return false;return true};
+  const lineFoe=f=>{if(clear(f))return false;for(let i=0;i<f.length;i+=2){if(foe(f[i],f[i+1]))return true;if(i+2>=f.length)break;
       const dx=f[i+2]-f[i],dy=f[i+3]-f[i+1],m=Math.hypot(dx*MLAT*Math.cos(f[i+1]*D2M),dy*MLAT)/500;
       for(let j=1;j<m;j++)if(foe(f[i]+dx*j/m,f[i+1]+dy*j/m))return true}return false};
   const badEdge=ei=>{let b=edgeBad.get(ei);if(b===undefined)edgeBad.set(ei,b=dupe(ei)||lineFoe(E[ei].g));return b};
@@ -124,7 +142,7 @@ async function computeSupply(side){
   function wayHome(C,T,open,free){
     let best=null;
     for(const c of C){if(!open(c.e))continue;const e=E[c.e],at=subRoad(e,c.s,c.s),ra=reachOf(takenAt(at[0],at[1]));
-      for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(T.g[v]===Infinity||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
+      for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(!(T.g[v]<Infinity)||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
         if(ra>=0&&T.occ[v]+dist>ra&&!free)continue;
       const tot=T.g[v]+dist*SUP_K[e.c];if(!best||c.d<best.c.d-1||(Math.abs(c.d-best.c.d)<=1&&tot<best.tot))best={c,v,tot,end:v===e.a?0:e.len}}}
     if(!best)return null;

@@ -120,18 +120,41 @@ function openSeam(side,a,b){
 /* stitch a side's front edges into runs. Edges meet end to start; across a tile seam the shared point
    can differ by a metre after rounding, so ends are matched within 3 m. Interior is always on the left. */
 function chains(side){
-  const E=[];for(const k in terr[side])for(const e of tileEdges(side,k))E.push(e);
-  const B=8,bk=q=>Math.floor(q[0]/B)+','+Math.floor(q[1]/B),starts=new Map(),ends=new Map();
+  // Kept between calls: only the runs through tiles whose edges changed are linked again (a tile's edges are rebuilt,
+  // as a new array, when it or a neighbour changes), with the edges they had in unchanged tiles; the rest stay as they were.
+  const C=chainCache[side],ref=new Map(),changed=new Set();
+  for(const k in terr[side]){const e=tileEdges(side,k);ref.set(k,e);if(!C||C.ref.get(k)!==e)changed.add(k)}
+  if(C)for(const k of C.ref.keys())if(!ref.has(k))changed.add(k);
+  let runs;const one=(e,k)=>({pts:[e[0],e[1]],edges:[e],ek:[k]});
+  if(!C)runs=linkEdges([...ref].flatMap(([k,es])=>es.map(e=>one(e,k))));
+  else if(!changed.size)runs=C.runs;
+  else{const keep=[],items=[];
+    for(const r of C.runs){if(!r.ek.some(k=>changed.has(k))){keep.push(r);continue}
+      // an affected run goes back in as its stretches through unchanged tiles, each already linked
+      let cur=null;
+      for(let i=0;i<r.edges.length;i++){if(changed.has(r.ek[i])){cur=null;continue}
+        const e=r.edges[i];if(!cur){cur={pts:[e[0],e[1]],edges:[e],ek:[r.ek[i]]};items.push(cur)}else{cur.pts.push(e[1]);cur.edges.push(e);cur.ek.push(r.ek[i])}}}
+    for(const k of changed)for(const e of ref.get(k)||[])items.push(one(e,k));
+    runs=keep.concat(linkEdges(items))}
+  chainCache[side]={ref,runs};
+  return runs.filter(r=>r.pts.length>1).map(r=>({pts:r.pts.slice(),closed:r.closed}));
+}
+const chainCache={blue:null,red:null};
+// pieces ({pts, edges and their tiles}) linked end to start into runs
+function linkEdges(E){
+  const B=8,bk=q=>Math.floor(q[0]/B)+','+Math.floor(q[1]/B),starts=new Map(),ends=new Map(),S=x=>x.pts[0],T=x=>x.pts[x.pts.length-1];
   const put=(m,q,e)=>{const k=bk(q);(m.get(k)||m.set(k,[]).get(k)).push(e)};
-  for(const e of E){put(starts,e[0],e);put(ends,e[1],e)}
-  const near=(m,q,idx,skip)=>{const x=Math.floor(q[0]/B),y=Math.floor(q[1]/B);let best=null,bd=3.01;
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const e of m.get((x+i)+','+(y+j))||[]){if(skip&&skip(e))continue;const d=len(sub(e[idx],q));if(d<bd){bd=d;best=e}}return best};
+  for(const e of E){put(starts,S(e),e);put(ends,T(e),e)}
+  const near=(m,q,end,skip)=>{const x=Math.floor(q[0]/B),y=Math.floor(q[1]/B);let best=null,bd=3.01;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const e of m.get((x+i)+','+(y+j))||[]){if(skip&&skip(e))continue;const d=len(sub(end?T(e):S(e),q));if(d<bd){bd=d;best=e}}return best};
   const used=new Set(),out=[];
-  const run=e0=>{const c=[e0[0]];let e=e0;while(e&&!used.has(e)){used.add(e);c.push(e[1]);e=near(starts,e[1],0,x=>used.has(x))}return c};
-  for(const e of E)if(!used.has(e)&&!near(ends,e[0],1,x=>x===e))out.push({pts:run(e)});
-  for(const e of E)if(!used.has(e))out.push({pts:run(e)});
+  const run=e0=>{const c=[S(e0)],edges=[],ek=[];let e=e0;
+    while(e&&!used.has(e)){used.add(e);for(let i=1;i<e.pts.length;i++)c.push(e.pts[i]);edges.push(...e.edges);ek.push(...e.ek);e=near(starts,T(e),false,x=>used.has(x))}
+    return{pts:c,edges,ek}};
+  for(const e of E)if(!used.has(e)&&!near(ends,S(e),true,x=>x===e))out.push(run(e));
+  for(const e of E)if(!used.has(e))out.push(run(e));
   for(const r of out)r.closed=r.pts.length>3&&len(sub(r.pts[0],r.pts[r.pts.length-1]))<3.01;
-  return out.filter(r=>r.pts.length>1);
+  return out;
 }
 /* nearest point on a mercator polyline */
 function projW(P,q){let best={d:Infinity,i:1,q:P[0],s:0},s=0;
@@ -255,6 +278,8 @@ function cutBreaches(side,runs){
 /* ---------- no-man's land: theater minus both sides, drawn per tile (even-odd fill) ---------- */
 const gzTiles=new Map();
 const mpRingsLL=mp=>mp.flatMap(p=>p.map(r=>r.map(fromW)));
+// the same for a whole tile, kept while the tile is unchanged (a changed tile gets a new array)
+const ringsLLOf=new WeakMap(),tileRingsLL=mp=>{let r=ringsLLOf.get(mp);if(!r)ringsLLOf.set(mp,r=mpRingsLL(mp));return r};
 function drawGray(all){
   if(all){for(const l of gzTiles.values())l.remove();gzTiles.clear()}
   const keys=all?Object.keys(TH.tiles):[...dirty];dirty.clear();
@@ -465,12 +490,12 @@ const GROUND_FILL={blue:COL.blue,red:'#ff7566'},GROUND_OP={blue:.16,red:.22};
 function drawGround(){
   for(const side of['blue','red']){
     groundLayers[side]?.remove();
-    const rings=Object.values(terr[side]).flatMap(mpRingsLL);
+    const rings=Object.values(terr[side]).flatMap(tileRingsLL);
     groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:GROUND_FILL[side],fillOpacity:GROUND_OP[side],fillRule:'nonzero',interactive:false}).addTo(map):null;
   }
 }
 function resetGround(){
-  edgeCache.blue.clear();edgeCache.red.clear();dirty.clear();terrVer++;
+  edgeCache.blue.clear();edgeCache.red.clear();chainCache.blue=chainCache.red=null;dirty.clear();terrVer++;
   refreshFronts();drawGray(true);drawGround();drawGains();
 }
 $('optCatchOn').onchange=e=>{CATCHUP_ON=e.target.checked;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;save()};
