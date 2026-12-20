@@ -215,14 +215,14 @@ const supConns=new Map(),connFrom=(u,r)=>linkPts(u).length===1?[u.pos,r.conn[1]]
 function supFollow(us){for(const u of us){const c=supConns.get(u.id);if(!c)continue;const ln=connFrom(u,c[0]);c[1].setLatLngs(ln);c[2].setLatLngs(ln)}}
 function drawSupply(){
   const su=byId(selId),only=!supplyOn&&su&&!su.type?su:null,key=[supSeq,supRes.blue&&1,supRes.red&&1,supplyOn,only&&only.id,dark].join();
-  if(key===supDrawn)return;supDrawn=key;supLayer.clearLayers();supConns.clear();
+  if(key===supDrawn)return;supDrawn=key;supLayer.clearLayers();supConns.clear();supHit=[];supHover(null);
   if(!supplyOn&&!only)return;
   const halo=dark?'#0b0d0a':'#ffffff';
   for(const side of['blue','red']){
     const R=supRes[side];if(!R)continue;
     if(only&&only.side!==side)continue;
     const left=ei=>{const a=R.avail&&R.avail.get(ei);return a===undefined?1-(R.load.get(ei)||0)/R.cap(ei):Math.min(1,a)};
-    const road=(f,ei)=>{const c=RG.E[ei].c;L.polyline(llOf(f),{renderer:supRenderer,color:supCol(left(ei)),weight:SUP_W[c],opacity:.95,lineCap:'round',interactive:false}).addTo(supLayer)};
+    const road=(f,ei)=>{const c=RG.E[ei].c;supHit.push({side,ei,g:f,bb:gBox(f)});L.polyline(llOf(f),{renderer:supRenderer,color:supCol(left(ei)),weight:SUP_W[c],opacity:.95,lineCap:'round',interactive:false}).addTo(supLayer)};
     const shown=new Set(),uu=only?[only]:units.filter(u=>u.side===side);
     for(const u of uu){const r=R.units.get(u.id);if(!r)continue;
       if(r.ok)for(const w of[r,...(r.extra||[])]){for(const ei of w.chain)if(!shown.has(ei)){shown.add(ei);road(RG.E[ei].g,ei)}road(w.first.g,w.first.e);if(w.dep)road(w.dep.g,w.dep.e)}}
@@ -235,6 +235,32 @@ function drawSupply(){
         L.polyline(ln,{renderer:supRenderer,color:r.ok?COL[side]:'#9a9a9a',weight:5.5,dashArray:r.ok?null:'6 7',lineCap:'round',interactive:false}).addTo(supLayer)])}
   }
 }
+/* ---------- testing: hover a road in the supply map mode for what it carries ---------- */
+let supHit=[],supHovAt=null,supHovRaf=0,supHovLine=null;
+const gBox=g=>{let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(let i=0;i<g.length;i+=2){if(g[i]<x0)x0=g[i];if(g[i]>x1)x1=g[i];if(g[i+1]<y0)y0=g[i+1];if(g[i+1]>y1)y1=g[i+1]}return[x0,y0,x1,y1]};
+const supTip=document.createElement('div');supTip.className='suptip';supTip.hidden=true;map.getContainer().appendChild(supTip);
+function supHover(pt){
+  if(!pt||!supplyOn||!optSupHov||!supHit.length){supTip.hidden=true;if(supHovLine){supHovLine.remove();supHovLine=null}return}
+  // the nearest drawn road within 10 px
+  const tol=10,ll=map.containerPointToLatLng(pt),d0=map.containerPointToLatLng([pt.x+tol,pt.y+tol]),dx=Math.abs(d0.lng-ll.lng),dy=Math.abs(d0.lat-ll.lat);
+  let best=null;
+  for(const h of supHit){const b=h.bb;if(ll.lng<b[0]-dx||ll.lng>b[2]+dx||ll.lat<b[1]-dy||ll.lat>b[3]+dy)continue;
+    let prev=null;for(let i=0;i<h.g.length;i+=2){const q=map.latLngToContainerPoint([h.g[i+1],h.g[i]]);
+      if(prev){const ex=q.x-prev.x,ey=q.y-prev.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((pt.x-prev.x)*ex+(pt.y-prev.y)*ey)/l2)),d=Math.hypot(pt.x-prev.x-ex*t,pt.y-prev.y-ey*t);
+        if(d<=tol&&(!best||d<best.d))best={d,h}}prev=q}}
+  if(!best){supTip.hidden=true;if(supHovLine){supHovLine.remove();supHovLine=null}return}
+  const{side,ei}=best.h,R=supRes[side],e=RG.E[ei],cap=R.cap(ei),load=R.load.get(ei)||0,av=R.avail&&R.avail.get(ei),br=x=>(x/SUP_BRIG).toFixed(1);
+  const users=units.filter(u=>{const r=u.side===side&&R.units.get(u.id);return r&&r.ok&&[r,...(r.extra||[])].some(w=>w.chain.includes(ei)||w.first.e===ei||w.dep&&w.dep.e===ei)});
+  supTip.innerHTML=`<b>${RCLS[e.c].n}</b> · <span style="color:${COL[side]}">${side}</span> supply<br>`+
+    `Carries up to ${br(cap)} brigades · now ${br(load)} (${Math.round(100*load/cap)}%)<br>`+
+    `Room left here: ${br(Math.max(0,cap-load))} brigades`+(av!==undefined?`<br>Tightest stretch from the depot to here: ${Math.round(100*Math.min(1,av))}% free`:'')+
+    `<br>Drawn on by ${users.length} unit${users.length===1?'':'s'}`+(users.length?': '+users.slice(0,6).map(u=>esc(uName(u))).join(', ')+(users.length>6?', …':''):'')+
+    `<br><span class="dim">road #${ei} · ${dkm(e.len/1000,1)} long</span>`;
+  supTip.hidden=false;const W=map.getSize();supTip.style.left=Math.min(pt.x+16,W.x-supTip.offsetWidth-8)+'px';supTip.style.top=Math.min(pt.y+16,W.y-supTip.offsetHeight-8)+'px';
+  if(!supHovLine||supHovLine._ei!==ei){if(supHovLine)supHovLine.remove();supHovLine=L.polyline(llOf(e.g),{renderer:supRenderer,color:dark?'#ffffff':'#111',weight:SUP_W[e.c]+5,opacity:.55,interactive:false}).addTo(supLayer);supHovLine._ei=ei;supHovLine.bringToBack()}
+}
+map.on('mousemove',e=>{supHovAt=e.containerPoint;if(!supHovRaf)supHovRaf=requestAnimationFrame(()=>{supHovRaf=0;supHover(supHovAt)})});
+map.on('mouseout',()=>supHover(null));
 function drawDepots(){
   depLayer.clearLayers();
   for(const d of depots){
