@@ -257,6 +257,7 @@ function refreshFronts(){
   }
 }
 /* where an attack broke through, a side's front is cut open: the stretches inside the hole are not front */
+const FRAG_KM=10;
 function cutBreaches(side,runs){
   const B=(marks.breaches||[]).filter(b=>b.side===side);if(!B.length)return runs;
   const inB=q=>B.some(b=>b.mp?inMP(q,b.mp):inRing(q,b.ring)),out=[];
@@ -265,15 +266,17 @@ function cutBreaches(side,runs){
     if(!r.pts.some(inB)){out.push(r);continue}
     let P=r.pts;
     if(r.closed){const Q=len(sub(P[0],P[P.length-1]))<1?P.slice(0,-1):P.slice(),i=Q.findIndex(inB);P=[...Q.slice(i),...Q.slice(0,i),Q[i]]}
-    let cur=[],was=inB(P[0]);if(!was)cur.push(P[0]);
+    let cur=[],was=inB(P[0]),sc=was;if(!was)cur.push(P[0]);
     for(let j=1;j<P.length;j++){
       const q=P[j],is=inB(q);
-      if(is!==was){cur.push(cross(P[j-1],q));if(is){out.push({...r,pts:cur,closed:false});cur=[]}}
+      if(is!==was){cur.push(cross(P[j-1],q));if(is){out.push({...r,pts:cur,closed:false,frag:sc});cur=[]}else sc=true}
       if(!is)cur.push(q);was=is;
     }
     if(cur.length>1)out.push({...r,pts:cur,closed:false});
   }
-  return out.filter(r=>r.pts.length>1);
+  // a short scrap of front left between two stretches of a hole (where the edge of the gap wanders out of it) isn't a front
+  const km=P=>{let l=0;for(let i=1;i<P.length;i++)l+=len(sub(P[i],P[i-1]));return l/kAt(P[0])/1000};
+  return out.filter(r=>r.pts.length>1&&!(r.frag&&km(r.pts)<FRAG_KM));
 }
 /* ---------- no-man's land: theater minus both sides, drawn per tile (even-odd fill) ---------- */
 const gzTiles=new Map();
@@ -348,6 +351,8 @@ function push(u,prev){
   if(!u.pos||!prev)return false;
   const P0=toW(prev),U=toW(u.pos),mv=sub(U,P0);if(len(mv)<1)return false;
   const k=kAt(U),v=unit(mv),n=[-v[1],v[0]],h=BREACH_KM*500*k,lead=LEAD_KM*1000*k;
+  // already through the line, or setting off from inside a hole in it (a new order inside a corridor): exploit at once
+  if(!u.broke&&(marks.breaches||[]).some(b=>b.side===other(u.side)&&b.mp&&inMP(P0,b.mp))){u.broke=true;u.cutAt=prev.slice()}
   if(u.broke)return exploit(u,U,h,k);
   // the spearhead's sweep: a half-ellipse ahead of the old and new spot, flat at the back, so a unit takes ground
   // only at its sides and ahead (a round back bit into enemy ground behind a unit moving away from it)
@@ -374,13 +379,15 @@ function push(u,prev){
   if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
   return true;
 }
+// a capsule flat at A's end: takes ground beside A and ahead of it, not behind
+const sweepFrom=(A,B,r)=>{const v=unit(sub(B,A)),n=[-v[1],v[0]],out=[add(A,n,r),add(A,n,-r)];for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([B[0]+Math.cos(t)*r,B[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
 const capsule=(A,B,r)=>{const out=[];for(const c of[A,B])for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([c[0]+Math.cos(t)*r,c[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
 /* through the line: the unit keeps cutting its corridor, a kilometre at a time (and at the end of its move),
    and the hole in the enemy front grows with it, so the enemy front doesn't wrap around the corridor */
 function exploit(u,U,h,k){
   const A=toW(u.cutAt||u.pos);if(u.order&&len(sub(U,A))<1000*k)return false;
   u.cutAt=u.pos.slice();
-  const took=removeFrom(other(u.side),[[capsule(A,U,h)]]),B=marks.breaches||(marks.breaches=[]);
+  const took=removeFrom(other(u.side),[[len(sub(U,A))>1?sweepFrom(A,U,h):capsule(A,U,h)]]),B=marks.breaches||(marks.breaches=[]);
   let b=B.findLast(x=>x.unit===u.id);if(!b)B.push(b={side:other(u.side),unit:u.id,mp:[]});
   b.mp=pc('union',b.mp,[[capsule(A,U,h+700*k)]])||b.mp;
   if(!took.length)return false;
