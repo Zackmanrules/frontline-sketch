@@ -56,11 +56,15 @@ function unitSVG(k,sz,s){
   const ech=`<text x="26" y="10.5" text-anchor="middle" font-size="11.5" font-weight="700" font-family="Inter,sans-serif" fill="${d}" stroke="#fff" stroke-width="2.5" paint-order="stroke">${sz}</text>`;
   return `<svg width="52" height="41" viewBox="0 0 52 41">${ech}<rect x="6" y="13" width="40" height="26" fill="${TINT[s]}" stroke="${d}" stroke-width="2.2"/>${inner}</svg>`;
 }
+// the symbol turns to the way the unit faces (its box's facing: where it's heading, or across its front), its top
+// (the size mark) forward; screen degrees clockwise from up. The label stays level.
+function uDeg(u){let a;try{const b=boxOf(u);a=b?b.face:faceOf(u)}catch(e){a=Math.PI/2}return Math.round(90-a*180/Math.PI)}
+const uRot=d=>`transform:rotate(${d}deg)`;
 function buildUnit(u){
   const g=L.layerGroup(),ag=L.layerGroup().addTo(g);g._a=ag;
   if(u.order&&u.order.length>1&&!u._oext)arrowOn(ag,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
-  const icon=L.divIcon({className:'unit-icon',iconSize:[62,72],iconAnchor:[31,31],
-    html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uShort(u))}</span></div>`});
+  const icon=L.divIcon({className:'unit-icon',iconSize:[62,82],iconAnchor:[31,31],
+    html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}"><i style="${uRot(u._deg=uDeg(u))}">${unitSVG(u.kind,u.size,u.side)}</i><span>${esc(uShort(u))}</span></div>`});
   const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);g._m=m;
   m.on('click',()=>{
     if(tool==='erase'){commit();removeUnit(u.id);renderAll();save()}
@@ -98,6 +102,7 @@ function movedPx(u,tag,px){const q=map.project(u.pos),z=map.getZoom(),o=u['_px'+
 function moveUnit(u){
   const g=ugroups.get(u.id);if(!g||!g._m)return drawUnit(u);
   if(!u.exec||movedPx(u,'m',1))g._m.setLatLng(u.pos);
+  const d=uDeg(u);if(d!==u._deg){u._deg=d;const el=g._m.getElement()?.querySelector('.u>i');if(el)el.style.transform=`rotate(${d}deg)`}
   if(u._oext)return; // its order's end is being dragged: the preview stands in for the arrow
   // the arrow only once the unit has moved 2 px on screen (or its order changed): rebuilding it every frame is costly
   const at=map.latLngToLayerPoint(u.pos),z=map.getZoom(),key=u.order&&u.order.length+'|'+u.exec+'|'+z;

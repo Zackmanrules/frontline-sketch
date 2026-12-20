@@ -132,6 +132,8 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .mlbl.end small{font:400 11px/1.4 Inter,sans-serif;color:#a9b09c}
 .u{display:flex;flex-direction:column;align-items:center;cursor:pointer}
 #map.bend .u,#map:not(.draw) .u,#map.unitmode .u{cursor:grab}
+.u>i{display:block;transform-origin:31px 31px}
+.u>i+span{margin-top:12px}
 .u svg{display:block;width:62px;height:49px;filter:drop-shadow(0 1px 2px #0006)}
 .u span{font:700 13.5px/1.15 Inter,sans-serif;color:#f6f2e2;background:rgba(14,16,13,.84);border:1px solid #ffffff30;border-radius:4px;padding:2px 6px 2px;white-space:nowrap;margin-top:2px;letter-spacing:.01em;box-shadow:0 1px 3px #0007}
 .u.sel span{background:#f6f2e2;color:#111;border-color:#111}
