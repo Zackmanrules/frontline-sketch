@@ -349,8 +349,9 @@ function push(u,prev){
   const P0=toW(prev),U=toW(u.pos),mv=sub(U,P0);if(len(mv)<1)return false;
   const k=kAt(U),v=unit(mv),n=[-v[1],v[0]],h=BREACH_KM*500*k,lead=LEAD_KM*1000*k;
   if(u.broke)return exploit(u,U,h,k);
-  // the spearhead's sweep: an 'egg' at the old and new spot (round at the back, half-ellipse in front)
-  const egg=c=>{const out=[];for(let i=0;i<32;i++){const t=i/32*2*Math.PI,ca=Math.cos(t),sa=Math.sin(t);out.push(add(add(c,v,ca*(ca>0?lead:h)),n,sa*h))}return out};
+  // the spearhead's sweep: a half-ellipse ahead of the old and new spot, flat at the back, so a unit takes ground
+  // only at its sides and ahead (a round back bit into enemy ground behind a unit moving away from it)
+  const egg=c=>{const out=[];for(let i=0;i<32;i++){const t=i/32*2*Math.PI,ca=Math.cos(t),sa=Math.sin(t);out.push(add(add(c,v,ca>0?ca*lead:0),n,sa*h))}return out};
   const C=[[close(hull([...egg(P0),...egg(U)]).map(rnd))]];
   // the claim behind it: a narrower round-ended strip, held back so a standoff remains at the tip
   const hc=h*.6,s=STANDOFF_KM*1000*k-lead+hc,circ=c=>{const out=[];for(let i=0;i<20;i++){const t=i/20*2*Math.PI;out.push([c[0]+Math.cos(t)*hc,c[1]+Math.sin(t)*hc])}return out};
