@@ -221,7 +221,16 @@ function despike(P,closed){
     R.push(Q[Q.length-1]);Q=R;if(!ch)break}
   return Q.length>1?Q:P;
 }
+/* holes in a side's taken ground under 2 km² (specks of enemy ground or no-man's land its sweeps missed) are filled:
+   it takes them. Left, each is a ragged little edge of its own. */
+function fillGainHoles(){
+  for(const side of['blue','red']){const G=gains[side];if(!G||!G.length)continue;let took=[],ch=false;
+    const out=G.map(poly=>{if(poly.length<2)return poly;const k=kAt(poly[0][0]),keep=[poly[0]];
+      for(const h of poly.slice(1)){if(Math.abs(ringA(h))<2e6*k*k){ch=true;took.push(...removeFrom(other(side),[[h]]))}else keep.push(h)}return keep});
+    if(!ch)continue;gains[side]=out;if(took.length)noteTaken(side,took)}
+}
 function refreshFronts(){
+  fillGainHoles();
   const fronts=[];
   for(const side of['blue','red']){
     let runs=chains(side);
@@ -475,17 +484,27 @@ function gainEdges(sd,B){
   const open=(a,b)=>{if(!inB(a)&&!inB(b))return false;const d=sub(b,a),L=len(d);if(L<1)return false;
     // probed 40 m and 150 m out each way (a ring left a little inside the real edge by its jitter still counts)
     const m=[(a[0]+b[0])/2,(a[1]+b[1])/2],n=[-d[1]/L,d[0]/L];
-    for(const dm of[40,150]){const k=dm*kAt(m),p1=add(m,n,k),p2=add(m,n,-k),o1=ownW(p1),o2=ownW(p2);if(o1!==o2&&land(o1?p2:p1))return true}
+    for(const dm of[40,150,400]){const k=dm*kAt(m),p1=add(m,n,k),p2=add(m,n,-k),o1=ownW(p1),o2=ownW(p2);if(o1!==o2&&land(o1?p2:p1))return true}
     return false};
   for(const poly of gains[sd]||[]){const b=bboxMP([poly]);if(b[0]>B[2]||b[2]<B[0]||b[1]>B[3]||b[3]<B[1])continue;
-    for(const r0 of poly){const r=unspike(r0),n=r.length-1;if(n<2)continue;const ok=[];for(let i=0;i<n;i++)ok.push(open(r[i],r[i+1]));
+    for(const r0 of poly){const r=simpRing(unspike(r0)),n=r.length-1;if(n<2)continue;const ok=[];for(let i=0;i<n;i++)ok.push(open(r[i],r[i+1]));
       // a jog of a few metres between two open stretches (a seam or a corner) doesn't break the edge
       for(let i=0;i<n;i++)if(!ok[i]&&ok[(i+n-1)%n]&&ok[(i+1)%n]&&len(sub(r[i+1],r[i]))<100*kAt(r[i]))ok[i]=true;
       if(ok.every(Boolean)){out.push({pts:r.slice(),closed:true});continue}
       let st=ok.indexOf(false); // start just after a closed segment, so a run doesn't wrap
       let cur=null;for(let j=1;j<=n;j++){const i=(st+j)%n;if(ok[i]){if(!cur){cur=[r[i]];out.push({pts:cur,closed:false})}cur.push(r[i+1])}else cur=null}}}
-  return out.filter(x=>x.pts.length>1);
+  // pieces that nearly meet (split by a notch or a sharp corner) are one edge
+  const runs=out.filter(x=>x.pts.length>1),gap=q=>300*kAt(q);
+  for(let again=true;again;){again=false;
+    for(const a of runs){if(a.closed)continue;const e=a.pts[a.pts.length-1];
+      const b=runs.find(x=>x!==a&&!x.closed&&len(sub(x.pts[0],e))<gap(e));
+      if(b){a.pts.push(...b.pts);runs.splice(runs.indexOf(b),1);again=true;break}}}
+  for(const a of runs)if(!a.closed&&a.pts.length>3&&len(sub(a.pts[0],a.pts[a.pts.length-1]))<gap(a.pts[0])){a.pts.push(a.pts[0]);a.closed=true}
+  return runs;
 }
+// a closed ring simplified (to about 30 m), for finding edges: jitter smaller than that doesn't matter there
+function simpRing(r){const k=kAt(r[0]),Q=L.LineUtil.simplify(r.map(q=>L.point(q[0],q[1])),30*k).map(p=>[p.x,p.y]);
+  if(len(sub(Q[0],Q[Q.length-1]))>1)Q.push(Q[0].slice());return Q.length>3?Q:r}
 // a closed ring without out-and-back spikes (taken ground, a union of sweeps, has thin ones: there it is ours on both sides)
 function unspike(r){
   let Q=r.slice(0,-1);
