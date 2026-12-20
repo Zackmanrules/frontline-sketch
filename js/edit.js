@@ -538,9 +538,16 @@ function startDline(e){
     line:L.polyline([ll(p)],{color:COL[u.side],weight:4,dashArray:'10 6',interactive:false}).addTo(map),
     face:L.layerGroup().addTo(map),faceAt:0};
 }
+// after the drawn points change: length, preview line, facing and hint
+function dlineSync(d){
+  d.m=0;for(let i=1;i<d.pts.length;i++)d.m+=map.distance(ll(d.pts[i-1]),ll(d.pts[i]));
+  d.line.setLatLngs(d.pts.map(ll));dlineFace(d);
+  $('hint').textContent=`Defensive line for ${uName(d.u)}: ${dkm(d.m/1000)} of ${dkm(d.max/1000)} frontage`+(d.full?' (full length)':'');
+}
 // while drawing: the teeth show which way the line will face (toward the enemy), worked out again as it grows
 function dlineFace(d,force){
-  const now=Date.now();if(!force&&now-d.faceAt<120)return;d.faceAt=now;
+  const now=Date.now();clearTimeout(d.faceT);
+  if(!force&&now-d.faceAt<120){d.faceT=setTimeout(()=>{if(dline===d)dlineFace(d,true)},130);return}d.faceAt=now;
   d.face.clearLayers();if(d.pts.length<2||d.m<300)return;
   const P=d.pts,f={side:d.u.side,flip:dlineFlip({side:d.u.side,flip:false},P)},dir=f.flip?-1:1,ticks=[];
   walk(P,14,7,(p,[dx,dy])=>ticks.push([ll(p),ll(p.add(L.point(-dy*dir*9,dx*dir*9)))]));
@@ -564,16 +571,22 @@ el.addEventListener('pointermove',e=>{
   const q=toLL(p);
   if(!d.own(q[1],q[0])){if(!d.off){d.off=true;flash('A defensive line stops where your side’s ground ends.')}return}
   d.off=false;
+  // no doubling back: coming back over the line drawn so far cuts it back to there (the last 30 px don't count)
+  if(d.pts.length>2){const arc=arcs(d.pts),tot=arc[arc.length-1];let k=d.pts.length;while(k>1&&tot-arc[k-1]<30)k--;
+    if(k>1){const P=d.pts.slice(0,k),pr=project(P,arcs(P),p);
+      if(pr.d<8){d.pts=[...P.slice(0,pr.i),pr.q];d.full=false;dlineSync(d);return}}}
   const seg=map.distance(ll(last),ll(p));let np=p;
   if(d.m+seg>=d.max){np=last.add(p.subtract(last).multiplyBy((d.max-d.m)/(seg||1)));d.full=true}
-  d.m+=map.distance(ll(last),ll(np));d.pts.push(np);d.line.addLatLng(ll(np));dlineFace(d,d.full);
-  $('hint').textContent=`Defensive line for ${uName(d.u)}: ${dkm(d.m/1000)} of ${dkm(d.max/1000)} frontage`+(d.full?' (full length)':'');
+  d.pts.push(np);
+  // nor crossing itself: a loop is cut out where the new stretch crosses an earlier one
+  const n0=d.pts.length;d.pts=removeLoops(d.pts);if(d.pts.length<n0)d.full=false;
+  dlineSync(d);
 });
 function endDline(){
   if(!dline)return;
   const d=dline,u=d.u;dline=null;d.line.remove();d.face.remove();$('hint').textContent=toolHint();
   if(d.m<1000){if(d.pts.length>1)flash('Too short for a defensive line: drag at least 1 km.');return}
-  let P=L.LineUtil.simplify(chaikin(L.LineUtil.simplify(d.pts,1.5),false),.8);
+  let P=removeLoops(L.LineUtil.simplify(chaikin(L.LineUtil.simplify(removeLoops(d.pts),1.5),false),.8));
   if(P.length<2)return;
   const f={id:newId(),type:'dfront',side:u.side,unit:u.id,flip:false,pts:P.map(toLL),name:`${uShort(u)} defensive line`};
   f.flip=dlineFlip(f,P);
