@@ -92,9 +92,12 @@ function mergeInto(bu,d){
 function removeUnit(id){units=units.filter(x=>x.id!==id);for(const c of units)if(c.parent===id)c.parent=null;if(selId===id)selId=null}
 function drawUnit(u){ugroups.get(u.id)?.remove();ugroups.set(u.id,buildUnit(u).addTo(map))}
 /* while a unit is on the move: shift its existing marker and redraw only its arrow (rebuilding the icon every frame flickers) */
+// has u moved at least px screen pixels since this was last true for `tag`? (a sub-pixel move still costs a repaint)
+function movedPx(u,tag,px){const q=map.project(u.pos),z=map.getZoom(),o=u['_px'+tag];
+  if(o&&o.z===z&&Math.abs(q.x-o.x)<px&&Math.abs(q.y-o.y)<px)return false;u['_px'+tag]={x:q.x,y:q.y,z};return true}
 function moveUnit(u){
   const g=ugroups.get(u.id);if(!g||!g._m)return drawUnit(u);
-  g._m.setLatLng(u.pos);
+  if(!u.exec||movedPx(u,'m',1))g._m.setLatLng(u.pos);
   // the arrow only once the unit has moved 2 px on screen (or its order changed): rebuilding it every frame is costly
   const at=map.latLngToLayerPoint(u.pos),z=map.getZoom(),key=u.order&&u.order.length+'|'+u.exec+'|'+z;
   if(g._ap&&g._ak===key&&Math.abs(at.x-g._ap.x)<2&&Math.abs(at.y-g._ap.y)<2)return;

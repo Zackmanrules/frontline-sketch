@@ -44,8 +44,9 @@ let gPend=new Set(),gLast=0,gTimer=null;
 function groundSoon(sides){
   for(const s of sides)gPend.add(s);
   const run=()=>{gTimer=null;gLast=performance.now();const s=[...gPend];gPend.clear();if(s.length)groundChanged(s)};
-  if(!running){clearTimeout(gTimer);run();return}
-  if(gTimer)return;const w=GROUND_MS-(performance.now()-gLast);if(w<=0)run();else gTimer=setTimeout(run,w);
+  const staged=()=>{const s=[...gPend];gPend.clear();if(!s.length){gTimer=null;return}gTimer=true;groundChangedStaged(s,()=>{gTimer=null;gLast=performance.now();if(gPend.size&&!running)groundSoon([])})}; // (paused meanwhile: the rest at once)
+  if(!running){if(gTimer&&gTimer!==true)clearTimeout(gTimer);if(gTimer!==true)run();return}
+  if(gTimer)return;const w=GROUND_MS-(performance.now()-gLast);if(w<=0)staged();else gTimer=setTimeout(staged,w);
 }
 /* one slice of game time: units move (not those in a battle), ground changes, contacts, combat on the hour */
 function simulate(dh){
@@ -64,8 +65,9 @@ function simulate(dh){
     moveUnit(u);
   }
   for(const s of fillGaps(pushers))pushed.add(s);
-  if(!checkContacts(movers))drawBoxes(new Set(movers.map(m=>m.u.id)));
-  if(movers.length&&supConns.size)supFollow(movers.map(m=>m.u));
+  // boxes and supply links follow a unit once it has moved a whole pixel on screen
+  if(!checkContacts(movers)){const B=movers.filter(m=>movedPx(m.u,'b',1)).map(m=>m.u.id);if(B.length)drawBoxes(new Set(B))}
+  if(movers.length&&supConns.size){const F=movers.filter(m=>movedPx(m.u,'s',1)).map(m=>m.u);if(F.length)supFollow(F)}
   while(nextCombatH<=clockH){combatUpdate();nextCombatH+=1}
   resupply(dh,inBattle());
   for(const s of consolidate())pushed.add(s);

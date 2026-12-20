@@ -96,11 +96,11 @@ const PLACES=[
   ['Sinai Peninsula',29.8,33.6,7],['Gettysburg, USA',39.82,-77.23,12],['Falkland Islands',-51.7,-59.0,8]
 ];
 
-const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,renderer:L.svg({padding:1.5})}).setView([50.15,5.75],9);
+const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:false,renderer:L.svg({padding:1.5})}).setView([50.15,5.75],9);
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=96;
+const BUILD=97;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -123,9 +123,9 @@ function ensureData(id){
   return new Promise((ok,no)=>{const s=document.createElement('script');s.src=SCEN_FILES[id];s.onload=()=>SCENARIO_DATA[id]?ok():no(new Error('no data'));s.onerror=()=>no(new Error('could not load '+id));document.head.appendChild(s)});
 }
 const BASES={
-  map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],
-  sat:['Satellite',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'})],
-  topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
+  map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,keepBuffer:4,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],
+  sat:['Satellite',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,keepBuffer:4,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'})],
+  topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,keepBuffer:4,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
 };
 
 // units shown: miles (mph, square miles, feet) or kilometres; everything is kept in metric underneath

@@ -137,7 +137,7 @@ function chains(side){
     for(const k of changed)for(const e of ref.get(k)||[])items.push(one(e,k));
     runs=keep.concat(linkEdges(items))}
   chainCache[side]={ref,runs};
-  return runs.filter(r=>r.pts.length>1).map(r=>({pts:r.pts.slice(),closed:r.closed}));
+  return runs.filter(r=>r.pts.length>1).map(r=>({pts:r.pts,closed:r.closed})); // (callers replace pts, never change them)
 }
 const chainCache={blue:null,red:null};
 // pieces ({pts, edges and their tiles}) linked end to start into runs
@@ -461,6 +461,11 @@ function groundChanged(sides){
   terrVer++;
   for(const s of sides)softenSide(s);
   refreshFronts();redrawFronts();drawGray(false);drawGround();drawGains();tally();
+}
+// the same spread over a few frames (while the clock runs), so it isn't one long stall; done() when finished
+function groundChangedStaged(sides,done){
+  const steps=[...sides.map(s=>()=>{terrVer++;softenSide(s)}),()=>refreshFronts(),()=>{redrawFronts();drawGray(false)},()=>{drawGround();drawGains();tally()}];
+  const next=()=>{const f=steps.shift();if(!f)return done&&done();f();requestAnimationFrame(next)};next();
 }
 const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',padding:1.5});
 // when each piece of ground was taken in battle (marks.taken[side]: {t: clock hours, mp}), for supply into it; pieces
