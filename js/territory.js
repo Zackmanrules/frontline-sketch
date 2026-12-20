@@ -370,8 +370,8 @@ function push(u,prev){
   // the claim behind it: a narrower round-ended strip, held back so a standoff remains at the tip
   const hc=h*.6,s=STANDOFF_KM*1000*k-lead+hc,circ=c=>{const out=[];for(let i=0;i<20;i++){const t=i/20*2*Math.PI;out.push([c[0]+Math.cos(t)*hc,c[1]+Math.sin(t)*hc])}return out};
   if(CATCHUP_ON)claim(u.side,[[close(hull([...circ(add(P0,v,-s)),...circ(add(U,v,-s))]).map(rnd))]]);
-  const took=removeFrom(other(u.side),C);
-  if(!took.length)return false;
+  const took=removeFrom(other(u.side),C),rec=recapture(u.side,C);
+  if(!took.length)return rec;
   // the enemy front bends back ahead of the attack until it has gone BREAK_MI deep, then breaks open
   if(!u.pen){u.pen=0;u.penAt=prev.slice()}
   u.pen+=len(mv)/k;
@@ -390,16 +390,34 @@ function push(u,prev){
 }
 // a capsule flat at A's end: takes ground beside A and ahead of it, not behind
 const sweepFrom=(A,B,r)=>{const v=unit(sub(B,A)),n=[-v[1],v[0]],out=[add(A,n,r),add(A,n,-r)];for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([B[0]+Math.cos(t)*r,B[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
+/* recapture: ground of side's that the enemy had taken (the enemy's gains) and side's sweep mp now covers goes back to
+   side, as its own ground straight away (no waiting for supply). Returns true if any did. */
+function recapture(side,mp){
+  const o=other(side),G=gains[o];if(!G||!G.length)return false;
+  const b=bboxMP(mp),over=poly=>{const g=bboxMP([poly]);return!(g[0]>b[2]||g[2]<b[0]||g[1]>b[3]||g[3]<b[1])};
+  const near=G.filter(over);if(!near.length)return false;
+  const x=pc('intersection',near,mp);if(!x||!x.length)return false;
+  const left=pc('difference',near,mp);if(!left)return false;
+  gains[o]=G.filter(p=>!over(p)).concat(left);
+  const T=marks.taken&&marks.taken[o];if(T)for(const e of T)e.mp=pc('difference',e.mp,mp)||e.mp;
+  addTo(side,x,false);
+  // the hole cut in side's front closes over ground it has back (grown a little, to take in the front on its edge)
+  const B=marks.breaches;if(B&&B.some(b=>b.side===side)){
+    const r=400*kAt(x[0][0][0]),g=x.map(poly=>{const P=[];for(const q of poly[0])for(let i=0;i<8;i++){const t=i*Math.PI/4;P.push([q[0]+Math.cos(t)*r,q[1]+Math.sin(t)*r])}return[close(hull(P).map(rnd))]});
+    for(const b of B)if(b.side===side&&b.mp)b.mp=pc('difference',b.mp,g)||b.mp;
+    marks.breaches=B.filter(b=>!b.mp||b.mp.length)}
+  return true;
+}
 const capsule=(A,B,r)=>{const out=[];for(const c of[A,B])for(let i=0;i<24;i++){const t=i/24*2*Math.PI;out.push([c[0]+Math.cos(t)*r,c[1]+Math.sin(t)*r])}return close(hull(out).map(rnd))};
 /* through the line: the unit keeps cutting its corridor, a kilometre at a time (and at the end of its move),
    and the hole in the enemy front grows with it, so the enemy front doesn't wrap around the corridor */
 function exploit(u,U,h,k){
   const A=toW(u.cutAt||u.pos);if(u.order&&len(sub(U,A))<1000*k)return false;
   u.cutAt=u.pos.slice();
-  const took=removeFrom(other(u.side),[[len(sub(U,A))>1?sweepFrom(A,U,h):capsule(A,U,h)]]),B=marks.breaches||(marks.breaches=[]);
+  const S=[[len(sub(U,A))>1?sweepFrom(A,U,h):capsule(A,U,h)]],took=removeFrom(other(u.side),S),rec=recapture(u.side,S),B=marks.breaches||(marks.breaches=[]);
   let b=B.findLast(x=>x.unit===u.id);if(!b)B.push(b={side:other(u.side),unit:u.id,mp:[]});
   b.mp=pc('union',b.mp,[[capsule(A,U,h+700*k)]])||b.mp;
-  if(!took.length)return false;
+  if(!took.length)return rec;
   noteTaken(u.side,took);
   gains[u.side]=pc('union',gains[u.side],took)||gains[u.side];
   if(gains[other(u.side)].length)gains[other(u.side)]=pc('difference',gains[other(u.side)],took)||gains[other(u.side)];
@@ -415,7 +433,7 @@ function fillGaps(movers){
     const A=toW(a.u.pos),B=toW(b.u.pos),k=kAt(A),h=BREACH_KM*500*k;
     if(len(sub(A,B))-2*h>GAP_KM*1000*k)continue;
     const ring=r=>{const pts=[];for(const c of[toW(a.prev),A,toW(b.prev),B])for(let t=0;t<16;t++){const q=t/16*2*Math.PI;pts.push([c[0]+Math.cos(q)*r,c[1]+Math.sin(q)*r])}return[[close(hull(pts).map(rnd))]]};
-    const en=other(a.u.side),took=removeFrom(en,ring(h));
+    const en=other(a.u.side),took=removeFrom(en,ring(h));if(recapture(a.u.side,ring(h)))out.add(en);
     // if either is already through the line, the enemy front stays cut across the joined stretch too
     for(const u of[a.u,b.u])if(u.broke){const br=(marks.breaches||[]).findLast(x=>x.unit===u.id);if(br)br.mp=pc('union',br.mp,ring(h+700*k))||br.mp}
     if(!took.length)continue;
@@ -449,9 +467,9 @@ function takePockets(side,pts){
       if(km2>=POCKET_KM2){const W=marks.pockets||(marks.pockets=[]),c=[(b[0]+b[2])/2,(b[1]+b[3])/2];
         let w=W.find(x=>x.side===side&&len(sub(x.c,c))<5000*k);if(!w)W.push(w={side,c,t:clockH});w.c=c;w.seen=clockH;
         if(clockH-w.t<km2/POCKET_RATE)continue;W.splice(W.indexOf(w),1)}
-      const mp=[poly];removeFrom(en,mp);noteTaken(side,mp);
-      gains[side]=pc('union',gains[side],mp)||gains[side];
-      if(gains[en].length)gains[en]=pc('difference',gains[en],mp)||gains[en];
+      // the enemy's own ground in it is taken; ground of ours it had taken comes straight back (recapture)
+      const mp=[poly],t=removeFrom(en,mp);recapture(side,mp);
+      if(t.length){noteTaken(side,t);gains[side]=pc('union',gains[side],t)||gains[side]}
       took=true}}
   return took;
 }
