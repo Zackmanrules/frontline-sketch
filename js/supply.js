@@ -6,7 +6,7 @@
    tightest road of its route, up to its needs (its brigades' use).
    The supply map mode shows each side's network: thickness by road class, green to red by what the road has left. */
 const SUP_BRIG=BRIG.inf.use; // road capacity is counted in basic infantry brigades (mechanised use 1.5 times as much, armour twice)
-const SUP_BRIGS=[30,12,6,6]; // brigades each class of road can keep supplied: motorway, highway, rural highway, main road
+const SUP_BRIGS=[30,18,9,6]; // brigades each class of road can keep supplied: motorway, highway, rural highway, main road
 const SUPCAP=SUP_BRIGS.map(n=>n*SUP_BRIG);
 const SUP_K=[1,1.1,1.5,2];
 // ground taken in battle: supply follows a day after the fighting, then pushes into it along the roads about OCC_KMH km
