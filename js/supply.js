@@ -239,7 +239,8 @@ function drawSupply(){
   for(const side of['blue','red']){
     const R=supRes[side];if(!R)continue;
     if(only&&only.side!==side)continue;
-    const left=ei=>{const a=R.avail&&R.avail.get(ei);return a===undefined?1-(R.load.get(ei)||0)/R.cap(ei):Math.min(1,a)};
+    // each road by its own load: the bottleneck shows red, roads past it show what they themselves carry
+    const left=ei=>Math.max(0,1-(R.load.get(ei)||0)/R.cap(ei));
     const road=(f,ei)=>{const c=RG.E[ei].c;supHit.push({side,ei,g:f,bb:gBox(f)});L.polyline(llOf(f),{renderer:supRenderer,color:supCol(left(ei)),weight:SUP_W[c],opacity:.95,lineCap:'round',interactive:false}).addTo(supLayer)};
     const shown=new Set(),uu=only?[only]:units.filter(u=>u.side===side);
     for(const u of uu){const r=R.units.get(u.id);if(!r)continue;
@@ -303,6 +304,6 @@ function setSupplyOn(on){
 }
 $('supLegend').innerHTML=`<div class="sup-grad"></div><div class="sup-ends"><span>Plenty left</span><span>None left</span></div>`+
   RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${SUP_BRIGS[i]} inf. brigades</span>`).join('')+
-  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: on the way from the depot to that road, the share of its capacity still free on the fullest stretch.</small>';
+  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: the share of each road\'s own capacity still free (red: full, though the units it feeds may still get all they need).</small>';
 $('supplyTog').onclick=()=>{setSupplyOn(!supplyOn);save()};
 
