@@ -8,7 +8,7 @@ const RCLS=[ // cost multiplier: bigger roads are preferred
   {n:'Rural highway',c:'#ffd23f',w:2.6,k:1.15},
   {n:'Main road',c:'#b8e07a',w:1.8,k:1.35}];
 const OFF_K=3,MLAT=111320,RCELL=.02,D2M=Math.PI/180;
-let RIDX=null,ridxP=null,omode='draw',roadsOn=false,roadUnit=null;
+let RIDX=null,ridxP=null,omode='draw',mmode='instant',roadsOn=false,roadUnit=null;
 const RG={key:new Map(),X:[],Y:[],adj:[],E:[],grid:new Map()}; // the joined network, lon/lat degrees
 const rtiles={d:new Map(),c:new Map()};
 function roadIndex(){
@@ -218,6 +218,9 @@ function setOmode(m){
   if(m==='roads')roadIndex().catch(()=>flash('Could not load the road data.'));
 }
 document.querySelectorAll('[data-omode]').forEach(b=>b.onclick=()=>{setOmode(b.dataset.omode);save()});
+// the Move tool: instant (drag a unit to set it down elsewhere) or order (draw its path, as the Order tool does, and it sets off at once)
+function setMmode(m){mmode=m==='order'?'order':'instant';document.querySelectorAll('[data-mmode]').forEach(b=>b.classList.toggle('on',b.dataset.mmode===mmode));if(tool==='pan')$('hint').textContent=toolHint()}
+document.querySelectorAll('[data-mmode]').forEach(b=>b.onclick=()=>{setMmode(b.dataset.mmode);save()});
 // Roads mode: left-click picks the unit, right-click sends it; runs before the drawing handlers
 el.addEventListener('pointerdown',e=>{
   if(tool!=='order'||omode!=='roads'||(e.button!==0&&e.button!==2)||space||e.target.closest('.leaflet-control'))return;
@@ -228,5 +231,5 @@ el.addEventListener('pointerdown',e=>{
   if(u===roadUnit){if(u.order){commit();u.order=null;renderAll();save();flash('Order cancelled.')}return}
   const q=map.mouseEventToLatLng(e);roadOrder(roadUnit,[+q.lat.toFixed(5),+q.lng.toFixed(5)]);
 },true);
-const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':TOOLS.find(x=>x.id===tool).hint;
+const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':tool==='pan'&&mmode==='order'?'Order move: drag from a unit to where it should go; it sets off straight away (the clock starts if it was paused). Drag a line to bend it. Drag empty ground, or middle-drag anywhere, to pan.':TOOLS.find(x=>x.id===tool).hint;
 

@@ -77,6 +77,7 @@ el.addEventListener('pointerdown',e=>{
   if((tool!=='pan'&&tool!=='unit')||e.button!==0||space||e.target.closest('.leaflet-control'))return;
   const u=unitAt(e);if(!u)return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
+  if(tool==='pan'&&mmode==='order'){startOrder(u,e,true);return} // order move: draw its path, executed on release
   let o=null;
   if(u.order){const raw=[lp(u.pos),...u.order.slice(1).map(lp)],orig=resample(raw,stepFor(raw,false),false),arc=arcs(orig);o={orig,arc,total:arc[arc.length-1]}}
   udrag={u,p0:map.mouseEventToLayerPoint(e),start:lp(u.pos),o,moved:false,was:{pos:u.pos.slice(),order:u.order&&u.order.map(q=>q.slice()),sector:u.sector}};
@@ -394,7 +395,11 @@ el.addEventListener('pointerup',endBend);
 el.addEventListener('pointercancel',endBend);
 
 /* ---------- freehand drawing: lines, arrows, zones and unit orders ---------- */
-let stroke=null,temp=null,orderUnit=null,orderBtn=0,strokeOb=null;
+let stroke=null,temp=null,orderUnit=null,orderBtn=0,orderGo=false,strokeOb=null;
+function startOrder(u,e,go){
+  orderUnit=u;orderBtn=e.button;orderGo=go;stroke=[lp(u.pos)];
+  temp=L.polyline([u.pos],{color:COL[u.side],weight:4,dashArray:go?null:'9 6'}).addTo(map);
+}
 el.addEventListener('pointerdown',e=>{
   if(e.target.closest('.leaflet-control'))return;
   if(tool==='front'&&e.button===2&&!unitAt(e)){
@@ -405,8 +410,7 @@ el.addEventListener('pointerdown',e=>{
     const u=unitAt(e);
     if(!u){if(tool==='order')flash('Start the arrow on a unit.');return}
     e.preventDefault();el.setPointerCapture(e.pointerId);
-    orderUnit=u;orderBtn=e.button;stroke=[lp(u.pos)];
-    temp=L.polyline([u.pos],{color:COL[u.side],weight:4,dashArray:'9 6'}).addTo(map);
+    startOrder(u,e,false);
     return;
   }
   if(!['front','arrow','zone'].includes(tool)||e.button>0)return;
@@ -426,13 +430,16 @@ const finish=()=>{
   temp.remove();
   let pts=L.LineUtil.simplify(stroke,1.8);stroke=null;
   if(orderUnit){
-    const u=orderUnit;orderUnit=null;
+    const u=orderUnit,go=orderGo;orderUnit=null;orderGo=false;
     if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<20){
       if(orderBtn===2&&u.order){commit();u.order=null;selId=u.id;renderAll();save();flash('Order cancelled.')}
+      else if(go){selId=u.id;renderAll()} // a click in order-move mode just selects the unit
       return;
     }
     const raw=chaikin(pts,false).map(toLL);raw[0]=u.pos.slice();
-    const set=(P,msg)=>{commit();u.order=P;u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;renderAll();save();if(msg)flash(msg)};
+    const set=(P,msg)=>{commit();u.order=P;u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;
+      if(go){execute([u],null,true);if(msg)flash(msg);return} // order move: it sets off now
+      renderAll();save();if(msg)flash(msg)};
     routeOrderOverWater(raw).then(r=>{
       if(!r.bridges&&!r.round&&!r.stopped){set(raw);return}
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);
@@ -463,5 +470,5 @@ el.addEventListener('dblclick',e=>{if(busy())e.stopImmediatePropagation()},true)
 document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation()}},true);
 // if a zoom starts anyway (e.g. Jump to, pinch), finish the gesture first at the current scale
 map.on('zoomstart',()=>{if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
-el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null});
+el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null;orderGo=false});
 

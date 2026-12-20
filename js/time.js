@@ -77,9 +77,9 @@ function simulate(dh){
 }
 $('play').onclick=()=>{setRunning(!running);save();$('bPlay').textContent=running?'Pause':'Run'};
 $('rate').onchange=e=>{rate=+e.target.value;save()};
-function execute(go,what){
+function execute(go,what,noCommit){
   if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
-  commit();
+  if(!noCommit)commit();
   for(const u of go){u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
   flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'5 mph':'8 km/h'}.`:''));
   renderAll();save();if(!running)setRunning(true);else showClock();
