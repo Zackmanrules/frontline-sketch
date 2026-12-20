@@ -370,8 +370,9 @@ function hit(id){
   if(tool==='erase'){commit();feats=feats.filter(f=>f.id!==id);if(selId===id)selId=null;renderAll();save();return}
   if(tool==='pan'){selId=id;renderAll()}
 }
-let quietUntil=0;
+let quietUntil=0,eatClickUntil=0;
 map.on('click',e=>{
+  if(Date.now()<eatClickUntil){eatClickUntil=0;return}
   if(Date.now()<quietUntil)return;
   if(tool==='measure'){if(mDone){mPts=[];mDone=false}mPts.push(e.latlng);drawMeasure();return}
   if(tool==='unit'){placeUnit(e.latlng);return}

@@ -535,10 +535,30 @@ function startDline(e){
   if(!own(q[1],q[0])){flash('A defensive line goes on ground your side holds or has taken.');return}
   e.preventDefault();el.setPointerCapture(e.pointerId);
   dline={u,own,pts:[p],m:0,max:frontageKm(u)*1000,full:false,off:false,
-    line:L.polyline([ll(p)],{color:COL[u.side],weight:4,dashArray:'10 6',interactive:false}).addTo(map)};
+    line:L.polyline([ll(p)],{color:COL[u.side],weight:4,dashArray:'10 6',interactive:false}).addTo(map),
+    face:L.layerGroup().addTo(map),faceAt:0};
 }
+// while drawing: the teeth show which way the line will face (toward the enemy), worked out again as it grows
+function dlineFace(d,force){
+  const now=Date.now();if(!force&&now-d.faceAt<120)return;d.faceAt=now;
+  d.face.clearLayers();if(d.pts.length<2||d.m<300)return;
+  const P=d.pts,f={side:d.u.side,flip:dlineFlip({side:d.u.side,flip:false},P)},dir=f.flip?-1:1,ticks=[];
+  walk(P,14,7,(p,[dx,dy])=>ticks.push([ll(p),ll(p.add(L.point(-dy*dir*9,dx*dir*9)))]));
+  L.polyline(ticks,{color:COL[d.u.side],weight:3,interactive:false,lineCap:'butt'}).addTo(d.face);
+  // and an arrow from the middle, pointing toward the enemy
+  const arc=arcs(P),tot=arc[arc.length-1],m=subPath(P,arc,tot/2,tot/2)[0],i=Math.max(1,project(P,arc,m).i),v=P[i].subtract(P[i-1]),l=Math.hypot(v.x,v.y)||1;
+  const n=L.point(-v.y*dir/l,v.x*dir/l),tip=m.add(n.multiplyBy(34)),base=m.add(n.multiplyBy(20)),s=L.point(-n.y,n.x).multiplyBy(8);
+  L.polyline([ll(m.add(n.multiplyBy(10))),ll(base)],{color:COL[d.u.side],weight:3,interactive:false}).addTo(d.face);
+  L.polygon([ll(tip),ll(base.add(s)),ll(base.subtract(s))],{color:halo(),weight:1.5,fillColor:COL[d.u.side],fillOpacity:1,interactive:false}).addTo(d.face);
+}
+// a left click while drawing cancels it (pressed with the right button held, it can come as a pointermove or a mousedown)
+// (the left button's release then mustn't count as a click on the map, which would deselect the unit)
+function cancelDline(){if(!dline)return;const d=dline;dline=null;d.line.remove();d.face.remove();eatClickUntil=Date.now()+5000;flash('Defensive line cancelled.')}
+el.addEventListener('mousedown',e=>{if(dline&&e.button===0){e.preventDefault();e.stopImmediatePropagation();cancelDline()}},true);
+el.addEventListener('pointerdown',e=>{if(dline&&e.button===0){e.preventDefault();e.stopImmediatePropagation();cancelDline()}},true);
 el.addEventListener('pointermove',e=>{
   if(!dline)return;
+  if(e.buttons&1){cancelDline();return}
   const d=dline,p=map.mouseEventToLayerPoint(e),last=d.pts[d.pts.length-1];
   if(d.full||p.distanceTo(last)<3)return;
   const q=toLL(p);
@@ -546,12 +566,12 @@ el.addEventListener('pointermove',e=>{
   d.off=false;
   const seg=map.distance(ll(last),ll(p));let np=p;
   if(d.m+seg>=d.max){np=last.add(p.subtract(last).multiplyBy((d.max-d.m)/(seg||1)));d.full=true}
-  d.m+=map.distance(ll(last),ll(np));d.pts.push(np);d.line.addLatLng(ll(np));
+  d.m+=map.distance(ll(last),ll(np));d.pts.push(np);d.line.addLatLng(ll(np));dlineFace(d,d.full);
   $('hint').textContent=`Defensive line for ${uName(d.u)}: ${dkm(d.m/1000)} of ${dkm(d.max/1000)} frontage`+(d.full?' (full length)':'');
 });
 function endDline(){
   if(!dline)return;
-  const d=dline,u=d.u;dline=null;d.line.remove();$('hint').textContent=toolHint();
+  const d=dline,u=d.u;dline=null;d.line.remove();d.face.remove();$('hint').textContent=toolHint();
   if(d.m<1000){if(d.pts.length>1)flash('Too short for a defensive line: drag at least 1 km.');return}
   let P=L.LineUtil.simplify(chaikin(L.LineUtil.simplify(d.pts,1.5),false),.8);
   if(P.length<2)return;
