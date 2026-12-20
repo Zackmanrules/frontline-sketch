@@ -227,6 +227,8 @@ function battlesUi(){
     :'<p class="rempty">No contacts yet. When two enemy units\u2019 boxes touch, it is listed here.</p>';
   const n=activeB().length;$('battlesBtn').textContent=`Battles${battles.length?` (${n} on${battles.length>n?`, ${battles.length-n} over`:''})`:''}`;
   if(!$('battle').classList.contains('show'))return;
+  const all=battleView==='all';$('bList').textContent=all?'Back':'All battles';$('bTitle').textContent=all?'Battles':'Battle';$('bSel').style.display=all?'none':'';
+  if(all)return battleList();
   const sel=$('bSel'),b=battles.find(x=>x.id===battleSel)||activeB()[0]||battles[battles.length-1];
   if(!b){$('bBody').innerHTML='<p class="note">No battles yet. A unit attacks an enemy holding a front once its contact box reaches that unit\'s stretch of front.</p>';sel.innerHTML='';return}
   battleSel=b.id;
@@ -257,7 +259,30 @@ function battlesUi(){
     `<div class="btug"><i style="width:${share}%;background:${cA}"></i><i style="width:${100-share}%;background:${cD}"></i></div>`+
     `<div class="bsides"><div><div class="lbl">Attacking · ${sideName(b.side)}</div>${atkCards||'<p class="note">None left.</p>'}</div><div><div class="lbl">Defending · ${sideName(other(b.side))}</div>${card(D,dRows,cD)}</div></div>`+br+hist;
 }
-function openBattle(id){if(id)battleSel=id;$('battle').classList.add('show');battlesUi()}
+// every battle, newest first, in short: who, how long, men lost, attack and defense at the start and the end
+let battleView='one';
+function battleList(){
+  if(!battles.length){$('bBody').innerHTML='<p class="note">No battles yet.</p>';return}
+  const lost={blue:0,red:0},dur=h=>h<1?Math.round(h*60)+' min':h.toFixed(1)+' h';
+  const rows=battles.slice().reverse().map(b=>{
+    const f=b.log[0],l=b.log[b.log.length-1],aS=b.side,dS=other(aS),cA=COL[aS],cD=COL[dS];
+    const tA=b.log.reduce((t,x)=>t+x.lossA,0),tD=b.log.reduce((t,x)=>t+x.lossD,0);lost[aS]+=tA;lost[dS]+=tD;
+    const ft=(v,d=1)=>v==null?'–':(+v).toFixed(d),span=(a,z,d)=>a==null?'–':a===z?ft(a,d):`${ft(a,d)} → ${ft(z,d)}`,end=b.done?b.done.t:clockH;
+    const fr=b.front&&feats.find(x=>x.id===b.front);
+    return `<button class="bsum${b.done?'':' going'}" data-bsum="${b.id}"><div class="bsh"><span>${b.done?'Over':'<b class="live">On</b>'}</span> `+
+      `<span style="color:${cA}">${b.att.map(id=>esc(bName(b,id))).join(', ')||esc(Object.values(b.names)[0]||'')}</span> vs <span style="color:${cD}">${esc(bName(b,b.def))}</span></div>`+
+      `<div class="bsr">${b.done?esc(b.done.result):'Still going.'}</div>`+
+      `<div class="bsm">Began ${hhmm(b.start)} · ${b.done?'lasted':'so far'} ${dur(end-b.start)} · ${b.log.length} update${b.log.length===1?'':'s'}${fr?' · '+esc(frontName(fr)):b.front?'':' · in the open'}</div>`+
+      `<table class="bst"><tr><th></th><th style="color:${cA}">Attacker</th><th style="color:${cD}">Defender</th></tr>`+
+      `<tr><td>Men lost</td><td>${num(tA)}</td><td>${num(tD)}</td></tr>`+
+      `<tr><td>Attack / defense${l&&l!==f?' (start → end)':''}</td><td>${span(f&&f.atkP,l&&l.atkP)}</td><td>${span(f&&f.defP,l&&l.defP)}</td></tr>`+
+      `<tr><td>Odds${l&&l!==f?' (start → end)':''}</td><td colspan="2">${f?span(f.odds,l.odds,2):'–'}</td></tr>`+
+      `<tr><td>Organisation at the end</td><td>${l?l.orgA:'–'}</td><td>${l?l.orgD:'–'}</td></tr></table></button>`});
+  $('bBody').innerHTML=`<p class="bstat">${battles.length} battle${battles.length===1?'':'s'} (${activeB().length} still going) · men lost: <span style="color:${COL.blue}">Blue ${num(lost.blue)}</span> · <span style="color:${COL.red}">Red ${num(lost.red)}</span></p>`+rows.join('');
+}
+$('bList').onclick=()=>{battleView=battleView==='all'?'one':'all';battlesUi()};
+$('bBody').addEventListener('click',e=>{const r=e.target.closest('[data-bsum]');if(!r)return;battleView='one';battleSel=r.dataset.bsum;battlesUi()});
+function openBattle(id){if(id){battleSel=id;battleView='one'}$('battle').classList.add('show');battlesUi()}
 $('battlesBtn').onclick=()=>{$('battle').classList.contains('show')?$('battle').classList.remove('show'):openBattle()};
 $('bClose').onclick=()=>$('battle').classList.remove('show');
 $('bSel').onchange=e=>{battleSel=e.target.value;battlesUi()};

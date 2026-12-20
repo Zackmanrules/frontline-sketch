@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=97">
+<link rel="stylesheet" href="css/style.css?v=98">
 </head>
 <body>
 <div id="map"></div>
@@ -75,7 +75,7 @@
   <div id="olist"></div>
 </div>
 <div class="panel" id="battle" aria-label="Battle">
-  <header class="bhead"><h2>Battle</h2><select id="bSel" aria-label="Which battle"></select><button id="bClose" aria-label="Close battle panel">×</button></header>
+  <header class="bhead"><h2 id="bTitle">Battle</h2><select id="bSel" aria-label="Which battle"></select><button id="bList" title="A summary of every battle">All battles</button><button id="bClose" aria-label="Close battle panel">×</button></header>
   <div class="bctl"><button id="bStep" title="Run the game one hour: one combat update">Step 1 h</button><button id="bStep2">Step 4 h</button><button id="bPlay">Run</button></div>
   <div id="bBody"></div>
   <details id="bBalD"><summary>Balance</summary><div id="bBal"></div></details>
@@ -156,17 +156,17 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="lib/polygon-clipping.umd.min.js"></script>
 <script src="scenarios/normandy.js"></script><!-- polygon-clipping 0.15.7, MIT, github.com/mfogel/polygon-clipping -->
-<script src="js/core.js?v=97"></script>
-<script src="js/render.js?v=97"></script>
-<script src="js/height.js?v=97"></script>
-<script src="js/edit.js?v=97"></script>
-<script src="js/roads.js?v=97"></script>
-<script src="js/ui.js?v=97"></script>
-<script src="js/time.js?v=97"></script>
-<script src="js/combat.js?v=97"></script>
-<script src="js/territory.js?v=97"></script>
-<script src="js/water.js?v=97"></script>
-<script src="js/supply.js?v=97"></script>
-<script src="js/boot.js?v=97"></script>
+<script src="js/core.js?v=98"></script>
+<script src="js/render.js?v=98"></script>
+<script src="js/height.js?v=98"></script>
+<script src="js/edit.js?v=98"></script>
+<script src="js/roads.js?v=98"></script>
+<script src="js/ui.js?v=98"></script>
+<script src="js/time.js?v=98"></script>
+<script src="js/combat.js?v=98"></script>
+<script src="js/territory.js?v=98"></script>
+<script src="js/water.js?v=98"></script>
+<script src="js/supply.js?v=98"></script>
+<script src="js/boot.js?v=98"></script>
 </body>
 </html>
