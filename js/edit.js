@@ -82,6 +82,66 @@ el.addEventListener('pointerdown',e=>{
   if(u.order){const raw=[lp(u.pos),...u.order.slice(1).map(lp)],orig=resample(raw,stepFor(raw,false),false),arc=arcs(orig);o={orig,arc,total:arc[arc.length-1]}}
   udrag={u,p0:map.mouseEventToLayerPoint(e),start:lp(u.pos),o,moved:false,was:{pos:u.pos.slice(),order:u.order&&u.order.map(q=>q.slice()),sector:u.sector}};
 },true);
+/* ---------- drag the end of a unit's order (Order tool, or Move in order mode): put the end somewhere else,
+   run it further, or pull it back along the route. Works on orders already under way too ---------- */
+let oext=null;
+const orderEdit=()=>(tool==='order'&&omode==='draw')||(tool==='pan'&&mmode==='order');
+function orderEndAt(p){let best=null,bd=14;
+  for(const u of units){if(!u.order||u.order.length<2||u.retreat)continue;const d=lp(u.order[u.order.length-1]).distanceTo(p);if(d<bd){bd=d;best=u}}
+  return best}
+el.addEventListener('pointerdown',e=>{
+  if(!orderEdit()||e.button!==0||space||e.target.closest('.leaflet-control')||unitAt(e))return;
+  const p=map.mouseEventToLayerPoint(e),u=orderEndAt(p);if(!u)return;
+  e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
+  const raw=[lp(u.pos),...u.order.slice(1).map(lp)],orig=resample(raw,stepFor(raw,false),false);
+  oext={u,orig,arc:arcs(orig),p0:p,moved:false,cut:{i:orig.length-1,q:orig[orig.length-1]},tail:[]};
+},true);
+el.addEventListener('pointermove',e=>{
+  if(!oext)return;
+  const b=oext,p=map.mouseEventToLayerPoint(e);
+  if(!b.moved){if(p.distanceTo(b.p0)<4)return;b.moved=true;commit();selId=b.u.id;el.classList.add('bending');
+    b.u._oext=true;ugroups.get(b.u.id)?._a.clearLayers();
+    b.line=L.polyline([],{color:COL[b.u.side],weight:4,dashArray:'9 6',interactive:false}).addTo(map)}
+  const last=b.tail[b.tail.length-1]||b.cut.q;if(p.distanceTo(last)<3)return;
+  // back along the old route shortens it (cut where the pointer last touched it); off it, a new tail is drawn from the cut
+  const pr=project(b.orig,b.arc,p);
+  if(pr.d<10){b.cut={i:pr.i,q:pr.q};b.tail=[]}
+  else{const path=[b.cut.q,...b.tail];pushGuarded(path,p,null);b.tail=path.slice(1)}
+  b.cur=removeLoops([...b.orig.slice(0,b.cut.i),b.cut.q,...b.tail]);
+  b.line.setLatLngs(b.cur.map(ll));
+});
+const endOext=()=>{
+  if(!oext)return;
+  const b=oext,u=b.u;oext=null;delete u._oext;el.classList.remove('bending');if(b.line)b.line.remove();
+  if(!b.moved){selId=u.id;quietUntil=Date.now()+300;renderAll();return}
+  if(!b.cur||!u.order){renderAll();return} // it arrived while the end was being dragged
+  let pts=b.cur;
+  if(b.tail.length){const j=Math.max(0,b.cut.i-3);
+    pts=removeLoops(b.orig.slice(0,j).concat(chaikin(L.LineUtil.simplify([...b.orig.slice(j,b.cut.i),b.cut.q,...b.tail],1.8),false)))}
+  pts=L.LineUtil.simplify(pts,.8);
+  // the unit may have moved on meanwhile: the order starts where it is now
+  const at=lp(u.pos),k=pts.length>1?project(pts,arcs(pts),at).i:1,P=[u.pos.slice(),...pts.slice(k).map(toLL)];
+  quietUntil=Date.now()+300;
+  if(P.length<2||pathKm(P)<.05){u.order=null;u.exec=false;delete u.going;renderAll();save();flash('Order pulled back to the unit: cancelled.');return}
+  const go=tool==='pan'&&!u.exec; // order-move mode: a waiting order sets off
+  if(u.going){delete u.going;u.sector=null} // redirected on its way to a sector: it no longer holds it
+  u.order=P;const tok=u._otok=(u._otok||0)+1;
+  if(go)execute([u],null,true);else{renderAll();save()}
+  routeOrderOverWater(P).then(r=>{
+    if(u._otok!==tok||!u.order||(!r.bridges&&!r.round&&!r.stopped))return;
+    const Q=L.LineUtil.simplify(r.pts.map(lp),.8),i=project(Q,arcs(Q),lp(u.pos)).i,R=[u.pos.slice(),...Q.slice(i).map(toLL)],ob=inWay(r);
+    if(R.length<2||pathKm(R)<.2){flash(`Order left as drawn: ${ob} in the way.`);return}
+    u.order=R;renderAll();save();
+    flash(r.stopped?`Order stops short of the ${ob}: no bridge or way round nearby.`:r.bridges?`Order crosses the water by ${r.bridges>1?r.bridges+' bridges':'a bridge'}.`:`Order goes round the ${ob}.`);
+  },()=>{});
+};
+el.addEventListener('pointerup',endOext);
+el.addEventListener('pointercancel',endOext);
+el.addEventListener('pointermove',e=>{
+  // hovering over an order's end where it can be dragged
+  if(oext||bend||udrag||stroke||!orderEdit()||tool==='pan')return;
+  el.classList.toggle('bend',!!orderEndAt(map.mouseEventToLayerPoint(e)));
+});
 el.addEventListener('pointermove',e=>{
   if(!udrag)return;
   const d=map.mouseEventToLayerPoint(e).subtract(udrag.p0),dist=Math.hypot(d.x,d.y),{u,o}=udrag;
@@ -312,9 +372,9 @@ el.addEventListener('pointerdown',e=>{
   bend={f,mode:'bend',closed,orig,arc,total,s0,p0:p,moved:false,ob:null,w0:f.w,pin:f.type==='front'&&optJoin?[joinedEnd(f,0),joinedEnd(f,1)]:[false,false],rs:f.type==='front'?riders(f,orig,arc):[]};
 },true);
 el.addEventListener('pointermove',e=>{
-  if(stroke||mpan||udrag)return;
+  if(stroke||mpan||udrag||oext)return;
   const p=map.mouseEventToLayerPoint(e);
-  if(!bend){if(tool==='pan'||tool==='front')el.classList.toggle('bend',!!nearestLine(p,14,tool==='front'?'front':null));return}
+  if(!bend){if(tool==='pan'||tool==='front')el.classList.toggle('bend',!!nearestLine(p,14,tool==='front'?'front':null)||(orderEdit()&&!!orderEndAt(p)));return}
   const d=p.subtract(bend.p0),dist=Math.hypot(d.x,d.y);
   if(!bend.moved){if(dist<4)return;bend.moved=true;commit();selId=bend.f.id;el.classList.add('bending')}
   if(bend.mode==='extend'){
@@ -464,11 +524,11 @@ const finish=()=>{
 el.addEventListener('pointerup',finish);
 
 /* ---------- no zooming mid-gesture: shapes being edited are held in screen pixels ---------- */
-const busy=()=>!!(bend||udrag||stroke);
+const busy=()=>!!(bend||udrag||stroke||oext);
 el.addEventListener('wheel',e=>{if(busy()){e.preventDefault();e.stopImmediatePropagation()}},{capture:true,passive:false});
 el.addEventListener('dblclick',e=>{if(busy())e.stopImmediatePropagation()},true);
 document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation()}},true);
 // if a zoom starts anyway (e.g. Jump to, pinch), finish the gesture first at the current scale
-map.on('zoomstart',()=>{if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
+map.on('zoomstart',()=>{if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
 el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null;orderGo=false});
 

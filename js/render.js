@@ -58,7 +58,7 @@ function unitSVG(k,sz,s){
 }
 function buildUnit(u){
   const g=L.layerGroup(),ag=L.layerGroup().addTo(g);g._a=ag;
-  if(u.order&&u.order.length>1)arrowOn(ag,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
+  if(u.order&&u.order.length>1&&!u._oext)arrowOn(ag,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
   const icon=L.divIcon({className:'unit-icon',iconSize:[62,72],iconAnchor:[31,31],
     html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uShort(u))}</span></div>`});
   const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);g._m=m;
@@ -98,6 +98,7 @@ function movedPx(u,tag,px){const q=map.project(u.pos),z=map.getZoom(),o=u['_px'+
 function moveUnit(u){
   const g=ugroups.get(u.id);if(!g||!g._m)return drawUnit(u);
   if(!u.exec||movedPx(u,'m',1))g._m.setLatLng(u.pos);
+  if(u._oext)return; // its order's end is being dragged: the preview stands in for the arrow
   // the arrow only once the unit has moved 2 px on screen (or its order changed): rebuilding it every frame is costly
   const at=map.latLngToLayerPoint(u.pos),z=map.getZoom(),key=u.order&&u.order.length+'|'+u.exec+'|'+z;
   if(g._ap&&g._ak===key&&Math.abs(at.x-g._ap.x)<2&&Math.abs(at.y-g._ap.y)<2)return;
