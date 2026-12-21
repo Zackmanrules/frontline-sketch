@@ -101,12 +101,15 @@ function movedPx(u,tag,px){const q=map.project(u.pos),z=map.getZoom(),o=u['_px'+
   if(o&&o.z===z&&Math.abs(q.x-o.x)<px&&Math.abs(q.y-o.y)<px)return false;u['_px'+tag]={x:q.x,y:q.y,z};return true}
 function moveUnit(u){
   const g=ugroups.get(u.id);if(!g||!g._m)return drawUnit(u);
-  if(!u.exec||movedPx(u,'m',1))g._m.setLatLng(u.pos);
+  // placed to a fraction of a pixel: Leaflet's own setLatLng snaps to whole ones, which shows as judder at marching speed
+  if(!u.exec)g._m.setLatLng(u.pos);
+  else if(movedPx(u,'m',.2)){g._m._latlng=L.latLng(u.pos);if(g._m._icon)L.DomUtil.setPosition(g._m._icon,map.project(u.pos).subtract(map.getPixelOrigin()))}
   const d=uDeg(u);if(d!==u._deg){u._deg=d;const el=g._m.getElement()?.querySelector('.u>i');if(el)el.style.transform=`rotate(${d}deg)`}
   if(u._oext)return; // its order's end is being dragged: the preview stands in for the arrow
-  // the arrow only once the unit has moved 2 px on screen (or its order changed): rebuilding it every frame is costly
+  // the arrow only once the unit has moved 10 px on screen (or its order changed): its tail is under the symbol, and each
+  // change to it repaints the fronts, which share its layer
   const at=map.latLngToLayerPoint(u.pos),z=map.getZoom(),key=u.order&&u.order.length+'|'+u.exec+'|'+z;
-  if(g._ap&&g._ak===key&&Math.abs(at.x-g._ap.x)<2&&Math.abs(at.y-g._ap.y)<2)return;
+  if(g._ap&&g._ak===key&&Math.abs(at.x-g._ap.x)<10&&Math.abs(at.y-g._ap.y)<10)return;
   g._ap=at;g._ak=key;g._a.clearLayers();
   if(u.order&&u.order.length>1)arrowOn(g._a,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
 }

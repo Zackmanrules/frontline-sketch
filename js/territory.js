@@ -28,12 +28,28 @@ function cleanMP(mp){
 }
 /* run a clipper operation; null if it fails on a degenerate input (the caller then skips that change) */
 const pcRaw=(op,...g)=>{try{return cleanMP(PC[op](...g))}catch(e){return null}};
+// (polygons whose box doesn't reach the other side of the operation come through as they are, or drop out of an
+// intersection: a small change to a lot of ground costs only the polygons it touches)
 function pc(op,a,...rest){
   rest=rest.filter(x=>x&&x.length);a=a&&a.length?a:null;
-  if(op==='intersection')return a&&rest.length?pcRaw(op,a,...rest):[];
-  if(op==='difference')return!a?[]:rest.length?pcRaw(op,a,...rest):a;
+  if(op==='intersection'||op==='difference'){
+    const cut=op==='difference';if(!a)return[];if(!rest.length)return cut?a:[];
+    const B=rest.map(bboxMP),near=[],far=[];
+    for(const p of a)((cut?B.some(b=>boxesMeet(polyBox(p),b)):B.every(b=>boxesMeet(polyBox(p),b)))?near:far).push(p);
+    if(!near.length)return cut?a:[];
+    const nb=bboxMP(near),R=rest.map(m=>m.filter(p=>boxesMeet(polyBox(p),nb))).filter(m=>m.length||!cut);
+    if(R.some(m=>!m.length))return[];if(!R.length)return a;
+    const x=pcRaw(op,near,...R);return x&&(cut&&far.length?far.concat(x):x);
+  }
+  if(op==='union'&&a&&rest.length===1){
+    const b=bboxMP(rest[0]),near=a.filter(p=>boxesMeet(polyBox(p),b));if(!near.length)return a.concat(rest[0]);
+    if(near.length<a.length){const x=pcRaw(op,near,rest[0]);return x&&a.filter(p=>!boxesMeet(polyBox(p),b)).concat(x)}}
   const g=a?[a,...rest]:rest;return!g.length?[]:g.length===1?g[0]:pcRaw(op,...g); // union, xor
 }
+// a polygon's box, kept with it (polygons are never changed in place)
+const boxKept=new WeakMap(),polyBox=p=>{let b=boxKept.get(p);if(!b){b=[Infinity,Infinity,-Infinity,-Infinity];
+  for(const q of p[0]){if(q[0]<b[0])b[0]=q[0];if(q[1]<b[1])b[1]=q[1];if(q[0]>b[2])b[2]=q[0];if(q[1]>b[3])b[3]=q[1]}boxKept.set(p,b)}return b};
+const boxesMeet=(a,b)=>a[0]<=b[2]+1&&a[2]>=b[0]-1&&a[1]<=b[3]+1&&a[3]>=b[1]-1;
 let theaterId=null,TH=null;
 let terr={blue:{},red:{}},marks={tags:[],splits:[]},claims={blue:[],red:[]};
 // territory tiles changed since the scenario started: saves hold only these, on top of the scenario's own ground
@@ -44,12 +60,13 @@ function terrFromDiff(id,D){const b=SCENARIO_DATA[id],t={blue:structuredClone(b.
 // a whole territory from elsewhere (an old save, a file): note every tile that differs from the scenario's
 function markAllMod(id){terrMod={blue:new Set(),red:new Set()};const b=SCENARIO_DATA[id];if(!b)return;
   for(const sd of['blue','red'])for(const k of new Set([...Object.keys(b[sd]),...Object.keys(terr[sd])]))if(JSON.stringify(b[sd][k]||0)!==JSON.stringify(terr[sd][k]||0))terrMod[sd].add(k)}
+const groundDirty=new Set(['blue','red']); // sides whose ground changed since it was last drawn
 const dirty=new Set(),edgeCache={blue:new Map(),red:new Map()};
-function bboxMP(mp){const b=[Infinity,Infinity,-Infinity,-Infinity];for(const p of mp)for(const q of p[0]){b[0]=Math.min(b[0],q[0]);b[1]=Math.min(b[1],q[1]);b[2]=Math.max(b[2],q[0]);b[3]=Math.max(b[3],q[1])}return b}
+function bboxMP(mp){const b=[Infinity,Infinity,-Infinity,-Infinity];for(const p of mp){const q=polyBox(p);if(q[0]<b[0])b[0]=q[0];if(q[1]<b[1])b[1]=q[1];if(q[2]>b[2])b[2]=q[2];if(q[3]>b[3])b[3]=q[3]}return b}
 function keysIn(b){const T=TH.T,out=[];for(let i=Math.floor(b[0]/T);i<=Math.floor(b[2]/T);i++)for(let j=Math.floor(b[1]/T);j<=Math.floor(b[3]/T);j++)out.push(i+','+j);return out}
 const keyAt=q=>Math.floor(q[0]/TH.T)+','+Math.floor(q[1]/TH.T);
 const holds=(side,q)=>{const t=terr[side][keyAt(q)];return!!t&&inMP(q,t)};
-function setTile(side,k,mp){if(mp.length)terr[side][k]=mp;else delete terr[side][k];dirty.add(k);terrMod[side].add(k);
+function setTile(side,k,mp){if(mp.length)terr[side][k]=mp;else delete terr[side][k];dirty.add(k);groundDirty.add(side);terrMod[side].add(k);
   const[i,j]=k.split(',').map(Number);for(const n of[k,(i-1)+','+j,(i+1)+','+j,i+','+(j-1),i+','+(j+1)])edgeCache[side].delete(n)}
 /* load a theater: its tiles, plus a grid of its edges (coast and borders) so fronts can skip them */
 function useTheater(id){
@@ -229,11 +246,12 @@ function fillGainHoles(){
       for(const h of poly.slice(1)){if(Math.abs(ringA(h))<2e6*k*k){ch=true;took.push(...removeFrom(other(side),[[h]]))}else keep.push(h)}return keep});
     if(!ch)continue;gains[side]=out;if(took.length)noteTaken(side,took)}
 }
-function refreshFronts(){
+function refreshFronts(){for(const _ of frontSteps());}
+function*frontSteps(){ // in steps, so it can be spread over frames; the fronts are swapped in at the end
   fillGainHoles();
   const fronts=[];
   for(const side of['blue','red']){
-    let runs=chains(side);
+    yield;let runs=chains(side);yield;
     // specks of ground left behind (under 2 km²) are tidied away
     const small=r=>r.closed&&Math.abs(ringA(r.pts))<2e6*kAt(r.pts[0])**2;
     const specks=runs.filter(r=>small(r)&&ringA(r.pts)>0),holes=runs.filter(r=>small(r)&&ringA(r.pts)<0);
@@ -249,13 +267,15 @@ function refreshFronts(){
       else addTo(side,[[close(t)]],false);
     }
     if(fixed)runs=chains(side);
+    yield;
     for(const r of runs)r.pts=despike(r.pts,r.closed);
-    runs=cutBreaches(side,runs);
+    runs=cutBreaches(side,runs);yield;
     // scraps a few hundred metres long (where ground just touches a seam or the coast) aren't fronts
     runs=runs.filter(r=>{let l=0;for(let i=1;i<r.pts.length;i++)l+=len(sub(r.pts[i],r.pts[i-1]));return l>400*kAt(r.pts[0])});
     runs=applySplits(side,runs);assignTags(side,runs);
     for(const r of runs)fronts.push({id:r.tag.id,type:'front',side,flip:false,closed:!!r.closed,w:r.pts,pts:r.pts.map(fromW),name:r.tag.name});
   }
+  yield;
   feats=fronts.concat(feats.filter(f=>f.type!=='front'));
   // sectors stay with the nearest front of their side; anchors re-home onto it
   for(const u of units){if(!u.sector||['dfront','efront'].includes(feats.find(f=>f.id===u.sector.front)?.type))continue;
@@ -308,11 +328,18 @@ function drawGray(all){
   }
 }
 function redrawFronts(){
-  for(const[id,g]of groups)if(!feats.some(f=>f.id===id&&f.type!=='front')){g.remove();groups.delete(id)}
-  for(const f of feats)if(f.type==='front')groups.set(f.id,build(f).addTo(map));
+  const ids=new Set(feats.map(f=>f.id));for(const[id,g]of groups)if(!ids.has(id)){g.remove();groups.delete(id)}
+  const z=map.getZoom(),cutUp=marks.splits.length; // (a split front's end bar also depends on the front it meets)
+  for(const f of feats){if(f.type!=='front')continue;
+    // one that looks just as it did stays as it is
+    const key=[z,dark,f.id===selId,f.closed,f.flip,...secUnits(f).map(u=>[u.id,u.id===selId,u.sector.a,u.sector.b]),'|',f.pts].join(),was=groups.get(f.id);
+    if(was&&was._key===key&&!cutUp)continue;
+    was?.remove();const g=build(f).addTo(map);g._key=key;groups.set(f.id,g)}
 }
 /* round off corners that turn more than 35 degrees with a short curve (up to 800 m each side), except near
-   keep(q) (a spearhead). Once rounded, a corner's steps are gentle enough not to be rounded again. */
+   keep(q) (a spearhead). Once rounded, a corner's steps are gentle enough not to be rounded again; one that could
+   only be cut SOFT_MIN metres back is left alone (cutting those left ever smaller corners to cut next time). */
+const SOFT_MIN=50;
 function soften(P,closed,keep,pieces){
   const n=P.length,out=[],lim=Math.cos(35*D2R);
   for(let i=0;i<n;i++){
@@ -320,7 +347,8 @@ function soften(P,closed,keep,pieces){
     if(!closed&&(i===0||i===n-1)||keep(b)){out.push(b);continue}
     const a=P[(i-1+n)%n],c=P[(i+1)%n],d1=sub(b,a),d2=sub(c,b),l1=len(d1),l2=len(d2);
     if(!l1||!l2||(d1[0]*d2[0]+d1[1]*d2[1])/(l1*l2)>lim){out.push(b);continue}
-    const r=Math.min(800*kAt(b),l1*.45,l2*.45),p1=add(b,d1,-r/l1),p2=add(b,d2,r/l2);
+    const r=Math.min(800*kAt(b),l1*.45,l2*.45);if(r<SOFT_MIN*kAt(b)){out.push(b);continue}
+    const p1=add(b,d1,-r/l1),p2=add(b,d2,r/l2);
     const arc=[];for(let k=0;k<=4;k++){const t=k/4,w0=(1-t)*(1-t),w1=2*t*(1-t),w2=t*t;arc.push([w0*p1[0]+w1*b[0]+w2*p2[0],w0*p1[1]+w1*b[1]+w2*p2[1]])}
     out.push(...arc);pieces.push({inside:[(b[0]+arc[2][0])/2,(b[1]+arc[2][1])/2],ring:close([...arc,b].map(rnd))});
   }
@@ -328,15 +356,25 @@ function soften(P,closed,keep,pieces){
 }
 /* soften a side's sharp corners away from units on the move: a corner of its ground is trimmed off,
    a notch in it filled in (never taking the other side's ground). Trimmed ground counts as the other side's gain. */
-function softenSide(side){
+// a corner whose cut changed nothing is skipped until the ground in its tiles changes (softSeen).
+const softSeen={blue:new Map(),red:new Map()};
+function*softenSteps(side){ // in steps, a tile's corners at a time, so it can be spread over frames
   const movers=units.filter(u=>u.exec).map(u=>toW(u.pos)),keep=q=>movers.some(m=>len(sub(q,m))<6000*kAt(q));
-  const pieces=[];
+  const pieces=[],o=other(side),seen=softSeen[side],now=new Map(),todo=new Map();
   for(const r of chains(side))soften(r.closed?r.pts.slice(0,-1):r.pts,r.closed,keep,pieces);
-  for(const pcs of pieces){
-    if(holds(side,pcs.inside)){const t=removeFrom(side,[[pcs.ring]]);if(t.length)gains[other(side)]=pc('union',gains[other(side)],t)||gains[other(side)]}
-    else addTo(side,[[pcs.ring]],false);
-  }
+  const state=p=>keysIn(bboxMP([[p.ring]])).flatMap(k=>[terr[side][k],terr[o][k]]);
+  for(const p of pieces){p.key=p.ring.join();const was=seen.get(p.key);
+    if(was){const st=state(p);if(st.length===was.length&&st.every((x,i)=>x===was[i])){now.set(p.key,was);continue}}
+    const k=(holds(side,p.inside)?'-':'+')+keyAt(p.inside);(todo.get(k)||todo.set(k,[]).get(k)).push(p)}
+  yield;
+  for(const[k,ps]of todo){const mp=ps.map(p=>[p.ring]);
+    if(k[0]==='-'){const t=removeFrom(side,mp);if(t.length)gains[o]=pc('union',gains[o],t)||gains[o]}
+    else addTo(side,mp,false);
+    yield}
+  for(const ps of todo.values())for(const p of ps)now.set(p.key,state(p));
+  softSeen[side]=now;
 }
+function softenSide(side){for(const _ of softenSteps(side));}
 /* ---------- attacks ---------- */
 // No combat yet. A moving unit sweeps a corridor BREACH_KM wide reaching LEAD_KM ahead of it: whatever enemy
 // ground it covers becomes no-man's land at once, and counts as captured. Behind the spearhead the unit stakes a
@@ -548,14 +586,21 @@ function pruneEdgeFronts(){
 }
 /* after any change to the ground: tidy corners, rebuild fronts, redraw */
 function groundChanged(sides){
-  terrVer++;
+  terrVer++;groundGen++;
   for(const s of sides)softenSide(s);
   refreshFronts();pruneEdgeFronts();redrawFronts();drawGray(false);drawGround();drawGains();tally();
 }
 // the same spread over a few frames (while the clock runs), so it isn't one long stall; done() when finished
+// (dropped if the ground is replaced or redrawn at once meanwhile: an undo, a scenario loaded, an edit)
+const STAGE_MS=6;let groundGen=0;
 function groundChangedStaged(sides,done){
-  const steps=[...sides.map(s=>()=>{terrVer++;softenSide(s)}),()=>{refreshFronts();pruneEdgeFronts()},()=>{redrawFronts();drawGray(false)},()=>{drawGround();drawGains();tally()}];
-  const next=()=>{const f=steps.shift();if(!f)return done&&done();f();requestAnimationFrame(next)};next();
+  const soft=[...sides.map(softenSteps),frontSteps()],gen=groundGen;
+  const steps=[()=>{terrVer++;pruneEdgeFronts()},()=>redrawFronts(),()=>drawGray(false),()=>drawGround(1),()=>{drawGround();drawGains()},()=>tally()];
+  const next=()=>{
+    if(gen!==groundGen)return done&&done();
+    if(soft.length){const t=performance.now();while(soft.length&&performance.now()-t<STAGE_MS)if(soft[0].next().done)soft.shift()}
+    else{const f=steps.shift();if(!f)return done&&done();f()}
+    requestAnimationFrame(next)};next();
 }
 const gainLayer=L.layerGroup().addTo(map),gainRenderer=L.svg({pane:'gains',padding:1.5});
 // when each piece of ground was taken in battle (marks.taken[side]: {t: clock hours, mp}), for supply into it; pieces
@@ -588,15 +633,15 @@ function outline(side,ptsW){
 const groundRenderer=L.svg({pane:'ground',padding:1.5}),groundLayers={};
 // territory fill: red a lighter, brighter shade than its unit colour, which comes out a dark muddy maroon on the dark map
 const GROUND_FILL={blue:COL.blue,red:'#ff7566'},GROUND_OP={blue:.16,red:.22};
-function drawGround(){
-  for(const side of['blue','red']){
-    groundLayers[side]?.remove();
+function drawGround(max=2){ // only sides whose ground changed since, up to `max` of them
+  for(const side of[...groundDirty].slice(0,max)){
+    groundDirty.delete(side);groundLayers[side]?.remove();
     const rings=Object.values(terr[side]).flatMap(tileRingsLL);
     groundLayers[side]=rings.length?L.polygon(rings,{renderer:groundRenderer,stroke:false,fillColor:GROUND_FILL[side],fillOpacity:GROUND_OP[side],fillRule:'nonzero',interactive:false}).addTo(map):null;
   }
 }
 function resetGround(){
-  edgeCache.blue.clear();edgeCache.red.clear();chainCache.blue=chainCache.red=null;dirty.clear();terrVer++;
+  edgeCache.blue.clear();edgeCache.red.clear();chainCache.blue=chainCache.red=null;dirty.clear();groundDirty.add('blue').add('red');terrVer++;groundGen++;
   refreshFronts();drawGray(true);drawGround();drawGains();
 }
 $('optCatchOn').onchange=e=>{CATCHUP_ON=e.target.checked;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;save()};
