@@ -136,7 +136,7 @@ function drawBoxes(only){
 }
 /* ---------- combat: engagements, resolved every hour of game time ----------
    A moving unit whose contact box reaches the line of an enemy unit holding a sector attacks it (see checkContacts);
-   a mover touching a unit in the open attacks it there (no front bonus); a beaten attacker falls back through its own ground. Units in a battle don't move. Each update:
+   a mover touching a unit in the open attacks it there (no front bonus); a beaten attacker stays, stepping back just clear. Units in a battle don't move. Each update:
    odds = attack power / defense power × √(engaged manpower ratio); losses and organisation drain scale with
    odds^1.5 (defender) and odds^-1.5 (attacker), times a roll between 0.5 and 1.5; armour takes half losses.
    A defender whose engaged organisation falls to BAL.breakOrg retreats 10 km; an attacker that low stops. */
@@ -211,41 +211,21 @@ function resolve(b){
     atk:atkParts,atkMP:Math.round(atkMP),defMP:Math.round(defMP),ratio:+ratio.toFixed(2),rA,rD,lossA,lossD,orgA:Math.round(orgA),orgD:Math.round(orgD),
     dEng:dRows.map(([br,f])=>+f.toFixed(2))});
   if(orgD<=BAL.breakOrg){retreat(D,C.map(x=>x.A));b.done={t:clockH,result:`${uName(D)} broke and fell back ${dkm(RETREAT_KM,0)}.`}}
-  else if(orgA<=BAL.breakOrg){for(const{A}of C)fallBack(A,D);b.done={t:clockH,result:`The attack failed: ${C.map(x=>uName(x.A)).join(', ')} fell back ${dkm(RETREAT_KM,0)}.`}}
+  else if(orgA<=BAL.breakOrg){for(const{A}of C)fallBack(A,D);b.done={t:clockH,result:'The attack ran out of steam and stopped.'}}
 }
 function retreat(D,As){
   const W=toW(D.pos),m=As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]),v=unit(sub(W,m)),k=kAt(W);
   D.sector=null;D.retreat=true;D.order=[D.pos.slice(),fromW(add(W,v,RETREAT_KM*1000*k))];D.exec=true;
 }
-/* a beaten attacker falls back RETREAT_KM along the ground its side holds (its own and what it has taken), turning
-   where it must: over a 500 m grid of that ground, the point it can reach within RETREAT_KM that is furthest from the
-   enemy and nearest its side's own ground (back the way it came, not into a dead end). With no held ground about it,
-   straight back. */
+/* a beaten attacker stays where it is, its order dropped; it only steps back (straight away from where it met the enemy's
+   line) as far as it takes for the two boxes to stop overlapping, plus 200 m */
 function fallBack(A,D){
-  const W=toW(A.pos),k=kAt(W),cs=500*k,n=Math.ceil(RETREAT_KM*5),E=toW(D.pos),w=2*n+1,held=heldTest(A.side);
-  const ok=new Int8Array(w*w),dist=new Float64Array(w*w).fill(Infinity),via=new Int32Array(w*w).fill(-1);
-  const at=c=>[W[0]+((c%w)-n)*cs,W[1]+(Math.floor(c/w)-n)*cs],okAt=c=>{if(!ok[c]){const g=fromW(at(c));ok[c]=held(g[1],g[0])?1:2}return ok[c]===1};
-  // how far (in cells, as the crow flies) each cell is from the side's own ground: a sweep out from it
-  const home=new Float64Array(w*w).fill(Infinity),H=[];
-  for(let c=0;c<w*w;c++)if(holds(A.side,at(c))){home[c]=0;H.push(c)}
-  for(let h=0;h<H.length;h++){const c=H[h],x=c%w,y=Math.floor(c/w);
-    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if((!dx&&!dy)||X<0||Y<0||X>=w||Y>=w)continue;const c2=Y*w+X,d2=home[c]+(dx&&dy?Math.SQRT2:1);if(d2<home[c2]-.01){home[c2]=d2;H.push(c2)}}}
-  const score=c=>len(sub(at(c),E))/cs-(H.length?Math.min(home[c],2*w):0);
-  const s0=n*w+n,lim=RETREAT_KM*2;dist[s0]=0;const Q=[[0,s0]];
-  const pop=()=>{let m=0;for(let i=1;i<Q.length;i++)if(Q[i][0]<Q[m][0])m=i;const t=Q[m];Q[m]=Q[Q.length-1];Q.pop();return t};
-  let best=null;
-  while(Q.length){const[d,c]=pop();if(d>dist[c])continue;
-    if(c!==s0){const sc=score(c);if(!best||sc>best.sc)best={c,sc}}
-    const x=c%w,y=Math.floor(c/w);
-    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=w)continue;
-      const c2=Y*w+X,d2=d+(dx&&dy?Math.SQRT2:1);if(d2>lim||d2>=dist[c2]||!okAt(c2))continue;
-      if(dx&&dy&&!(okAt(y*w+X)||okAt(Y*w+x)))continue; // no slipping diagonally between two cells of enemy ground
-      dist[c2]=d2;via[c2]=c;Q.push([d2,c2])}}
-  A.sector=null;A.going=false;A.retreat=true;A.exec=true;
-  if(!best||best.sc<=score(s0)+1){const v=unit(sub(W,E));A.order=[A.pos.slice(),fromW(add(W,v,RETREAT_KM*1000*k))];return}
-  const P=[];for(let c=best.c;c!==-1&&c!==s0;c=via[c])P.push(at(c));P.push(W);P.reverse();
-  const S=L.LineUtil.simplify(P.map(q=>L.point(q[0],q[1])),cs*.4).map(q=>[q.x,q.y]);
-  A.order=[A.pos.slice(),...S.slice(1).map(fromW)];
+  A.order=null;A.exec=false;A.going=false;
+  const db=boxOf(D);if(!db)return;
+  const W=toW(A.pos),k=kAt(W),c=contact(A,D),v=unit(sub(W,toW(c.at)).map(x=>x||1e-9)),p0=A.pos;
+  let d=0;for(;d<=8000;d+=100){A.pos=fromW(add(W,v,d*k));const ab=boxOf(A);if(!ab||!boxesTouch(ab,db))break}
+  A.pos=p0;if(!d)return;
+  A.retreat=true;A.exec=true;A.order=[p0.slice(),fromW(add(W,v,(d+200)*k))];
 }
 function combatUpdate(){
   for(const b of activeB())resolve(b);
