@@ -96,6 +96,14 @@ function checkContacts(movers=[]){
   for(const[A,B,M]of closing)if(M.exec&&!busy.has(M.id))fresh.push([A,B]);
   // a retreating unit isn't stopped by contact, and doesn't stop whoever follows it
   for(let i=fresh.length-1;i>=0;i--)if(fresh[i][0].retreat||fresh[i][1].retreat)fresh.splice(i,1);
+  // a mover meeting an enemy in the open attacks it (the one closing in, if both move); the attacker's order stands, to
+  // go on with if it wins. An enemy already attacking someone else isn't taken on: that's just a contact.
+  const closeBy=(M,E)=>{const eb=boxNow.get(E.id),pv=prevOf.get(M.id);return pv&&eb?nearness(toW(pv),eb)-nearness(toW(M.pos),eb):0};
+  for(let i=fresh.length-1;i>=0;i--){const[A,B]=fresh[i];
+    const st=[A,B].filter(u=>u.exec&&!busy.has(u.id)&&(u.brigs||[]).length).sort((x,y)=>closeBy(y,x===A?B:A)-closeBy(x,x===A?B:A)),M=st[0];if(!M)continue;
+    const E=M===A?B:A;if(!(E.brigs||[]).length||(busy.has(E.id)&&!activeB().some(b=>b.def===E.id)))continue;
+    startBattle(M,E);busy.add(M.id);busy.add(E.id);started++;fresh.splice(i,1);
+    const P=toW(A.pos),Q=toW(B.pos);contacts.push({id:newId(),t:clockH,a:A.id,b:B.id,names:{[A.id]:uName(A),[B.id]:uName(B)},at:fromW([(P[0]+Q[0])/2,(P[1]+Q[1])/2]),stopped:[],battle:true})}
   for(const[A,B]of fresh){const st=[A,B].filter(u=>u.exec&&!busy.has(u.id));for(const u of st)u.exec=false;
     const P=toW(A.pos),Q=toW(B.pos);
     contacts.push({id:newId(),t:clockH,a:A.id,b:B.id,names:{[A.id]:uName(A),[B.id]:uName(B)},at:fromW([(P[0]+Q[0])/2,(P[1]+Q[1])/2]),stopped:st.map(u=>u.id)})}
@@ -128,7 +136,7 @@ function drawBoxes(only){
 }
 /* ---------- combat: engagements, resolved every hour of game time ----------
    A moving unit whose contact box reaches the line of an enemy unit holding a sector attacks it (see checkContacts);
-   touching a unit in the open only stops it, for now. Units in a battle don't move. Each update:
+   a mover touching a unit in the open attacks it there (no front bonus); a beaten attacker falls back through its own ground. Units in a battle don't move. Each update:
    odds = attack power / defense power × √(engaged manpower ratio); losses and organisation drain scale with
    odds^1.5 (defender) and odds^-1.5 (attacker), times a roll between 0.5 and 1.5; armour takes half losses.
    A defender whose engaged organisation falls to BAL.breakOrg retreats 10 km; an attacker that low stops. */
@@ -175,7 +183,7 @@ function detectContacts(){
 const engOrg=(rows)=>{let w=0,o=0;for(const[br,f]of rows)if(f>0){w+=f;o+=br.org*f}return w?o/w:100};
 function resolve(b){
   const D=byId(b.def),As=b.att.map(byId).filter(A=>A&&!A.retreat);
-  const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>onSector(D)?boxOnLine(boxOf(x.A),D):x.c.dist<=BAL.contact*1000*1.5):[];
+  const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>onSector(D)?boxOnLine(boxOf(x.A),D):(()=>{const a=boxOf(x.A),d=boxOf(D);return!!(a&&d&&boxesTouch(a,d))})()):[];
   if(!D||!C.length){b.done={t:clockH,result:!D?'The defender is gone.':'The attackers moved off.'};return}
   b.att=C.map(x=>x.A.id);
   const dA=agg(D),sf=D.sector&&!D.going&&feats.find(x=>x.id===D.sector.front),onFront=!!sf;
@@ -203,11 +211,41 @@ function resolve(b){
     atk:atkParts,atkMP:Math.round(atkMP),defMP:Math.round(defMP),ratio:+ratio.toFixed(2),rA,rD,lossA,lossD,orgA:Math.round(orgA),orgD:Math.round(orgD),
     dEng:dRows.map(([br,f])=>+f.toFixed(2))});
   if(orgD<=BAL.breakOrg){retreat(D,C.map(x=>x.A));b.done={t:clockH,result:`${uName(D)} broke and fell back ${dkm(RETREAT_KM,0)}.`}}
-  else if(orgA<=BAL.breakOrg){for(const{A}of C){A.order=null;A.exec=false}b.done={t:clockH,result:'The attack ran out of steam and stopped.'}}
+  else if(orgA<=BAL.breakOrg){for(const{A}of C)fallBack(A,D);b.done={t:clockH,result:`The attack failed: ${C.map(x=>uName(x.A)).join(', ')} fell back ${dkm(RETREAT_KM,0)}.`}}
 }
 function retreat(D,As){
   const W=toW(D.pos),m=As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]),v=unit(sub(W,m)),k=kAt(W);
   D.sector=null;D.retreat=true;D.order=[D.pos.slice(),fromW(add(W,v,RETREAT_KM*1000*k))];D.exec=true;
+}
+/* a beaten attacker falls back RETREAT_KM along the ground its side holds (its own and what it has taken), turning
+   where it must: over a 500 m grid of that ground, the point it can reach within RETREAT_KM that is furthest from the
+   enemy and nearest its side's own ground (back the way it came, not into a dead end). With no held ground about it,
+   straight back. */
+function fallBack(A,D){
+  const W=toW(A.pos),k=kAt(W),cs=500*k,n=Math.ceil(RETREAT_KM*5),E=toW(D.pos),w=2*n+1,held=heldTest(A.side);
+  const ok=new Int8Array(w*w),dist=new Float64Array(w*w).fill(Infinity),via=new Int32Array(w*w).fill(-1);
+  const at=c=>[W[0]+((c%w)-n)*cs,W[1]+(Math.floor(c/w)-n)*cs],okAt=c=>{if(!ok[c]){const g=fromW(at(c));ok[c]=held(g[1],g[0])?1:2}return ok[c]===1};
+  // how far (in cells, as the crow flies) each cell is from the side's own ground: a sweep out from it
+  const home=new Float64Array(w*w).fill(Infinity),H=[];
+  for(let c=0;c<w*w;c++)if(holds(A.side,at(c))){home[c]=0;H.push(c)}
+  for(let h=0;h<H.length;h++){const c=H[h],x=c%w,y=Math.floor(c/w);
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if((!dx&&!dy)||X<0||Y<0||X>=w||Y>=w)continue;const c2=Y*w+X,d2=home[c]+(dx&&dy?Math.SQRT2:1);if(d2<home[c2]-.01){home[c2]=d2;H.push(c2)}}}
+  const score=c=>len(sub(at(c),E))/cs-(H.length?Math.min(home[c],2*w):0);
+  const s0=n*w+n,lim=RETREAT_KM*2;dist[s0]=0;const Q=[[0,s0]];
+  const pop=()=>{let m=0;for(let i=1;i<Q.length;i++)if(Q[i][0]<Q[m][0])m=i;const t=Q[m];Q[m]=Q[Q.length-1];Q.pop();return t};
+  let best=null;
+  while(Q.length){const[d,c]=pop();if(d>dist[c])continue;
+    if(c!==s0){const sc=score(c);if(!best||sc>best.sc)best={c,sc}}
+    const x=c%w,y=Math.floor(c/w);
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=w)continue;
+      const c2=Y*w+X,d2=d+(dx&&dy?Math.SQRT2:1);if(d2>lim||d2>=dist[c2]||!okAt(c2))continue;
+      if(dx&&dy&&!(okAt(y*w+X)||okAt(Y*w+x)))continue; // no slipping diagonally between two cells of enemy ground
+      dist[c2]=d2;via[c2]=c;Q.push([d2,c2])}}
+  A.sector=null;A.going=false;A.retreat=true;A.exec=true;
+  if(!best||best.sc<=score(s0)+1){const v=unit(sub(W,E));A.order=[A.pos.slice(),fromW(add(W,v,RETREAT_KM*1000*k))];return}
+  const P=[];for(let c=best.c;c!==-1&&c!==s0;c=via[c])P.push(at(c));P.push(W);P.reverse();
+  const S=L.LineUtil.simplify(P.map(q=>L.point(q[0],q[1])),cs*.4).map(q=>[q.x,q.y]);
+  A.order=[A.pos.slice(),...S.slice(1).map(fromW)];
 }
 function combatUpdate(){
   for(const b of activeB())resolve(b);
@@ -223,7 +261,7 @@ function battlesUi(){
   const ent=battles.flatMap(b=>b.log.map(l=>({b,l}))).sort((x,y)=>y.l.t-x.l.t).slice(0,80);
   const ends=battles.filter(b=>b.done);
   $('cloglist').innerHTML=ent.length||ends.length||contacts.length?[...ends.map(b=>({b,t:b.done.t,end:1})),...ent.map(e=>({b:e.b,t:e.l.t,l:e.l})),...contacts.map(c=>({c,t:c.t}))].sort((x,y)=>y.t-x.t||(y.end||0)-(x.end||0)).slice(0,80).map(e=>e.c?
-    `<button class="clrow" data-contact="${e.c.id}"><b>${hhmm(e.t)}</b> Contact: ${cNm(e.c,e.c.a)} and ${cNm(e.c,e.c.b)}`+(e.c.stopped.length?` · ${e.c.stopped.map(id=>cNm(e.c,id)).join(' and ')} stopped`:' · neither was moving')+'</button>':
+    `<button class="clrow" data-contact="${e.c.id}"><b>${hhmm(e.t)}</b> Contact: ${cNm(e.c,e.c.a)} and ${cNm(e.c,e.c.b)}`+(e.c.battle?' · a battle in the open':e.c.stopped.length?` · ${e.c.stopped.map(id=>cNm(e.c,id)).join(' and ')} stopped`:' · neither was moving')+'</button>':
     `<button class="clrow" data-battle="${e.b.id}"><b>${hhmm(e.t)}</b> ${esc(bName(e.b,e.b.att[0]))} vs ${esc(bName(e.b,e.b.def))}: `+(e.end?esc(e.b.done.result):`odds ${e.l.odds.toFixed(2)}, lost ${e.l.lossA} / ${e.l.lossD}, org ${e.l.orgA} / ${e.l.orgD}`)+'</button>').join('')
     :'<p class="rempty">No contacts yet. When two enemy units\u2019 boxes touch, it is listed here.</p>';
   const n=activeB().length;$('battlesBtn').textContent=`Battles${battles.length?` (${n} on${battles.length>n?`, ${battles.length-n} over`:''})`:''}`;
