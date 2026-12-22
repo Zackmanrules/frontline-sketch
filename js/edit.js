@@ -53,11 +53,11 @@ function unitAt(e){
 }
 
 /* ---------- middle-mouse (or Space + drag) pans in any tool ---------- */
-let mpan=null,space=false;
+let mpan=null,space=false,spaceTap=false; // spaceTap: Space is down and hasn't been used to pan
 el.addEventListener('pointerdown',e=>{
   if(!(e.button===1||(space&&e.button===0))||e.target.closest('.leaflet-control'))return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
-  mpan={x:e.clientX,y:e.clientY};el.classList.add('bending');
+  mpan={x:e.clientX,y:e.clientY};spaceTap=false;el.classList.add('bending');
 },true);
 el.addEventListener('pointermove',e=>{
   if(!mpan)return;
@@ -68,8 +68,15 @@ const endPan=()=>{if(mpan){mpan=null;el.classList.remove('bending')}};
 el.addEventListener('pointerup',endPan,true);
 el.addEventListener('pointercancel',endPan,true);
 el.addEventListener('auxclick',e=>e.button===1&&e.preventDefault());
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.matches('textarea,input,select,button')){e.preventDefault();space=true}});
-document.addEventListener('keyup',e=>{if(e.code==='Space')space=false});
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.matches('textarea,input,select,button,summary')&&!document.querySelector('dialog[open]')){e.preventDefault();if(!e.repeat)spaceTap=true;space=true}});
+// a tap of Space (not held to pan) starts and pauses the clock
+document.addEventListener('keyup',e=>{if(e.code!=='Space')return;const tap=spaceTap;space=spaceTap=false;if(tap)$('play').click()});
+window.addEventListener('blur',()=>{space=spaceTap=false});
+// a control used with the mouse gives the keyboard back, so Space doesn't press it again (reached with Tab, it keeps it)
+let byMouse=false;
+document.addEventListener('pointerdown',()=>{byMouse=true},true);document.addEventListener('keydown',()=>{byMouse=false},true);
+document.addEventListener('click',e=>{const c=e.detail&&e.target.closest?.('button,summary,input[type=checkbox]');if(c)c.blur()});
+document.addEventListener('change',e=>{if(byMouse&&e.target.matches('select'))e.target.blur()});
 
 /* ---------- drag a unit (its order bends to follow, objective stays put) ---------- */
 let udrag=null;
