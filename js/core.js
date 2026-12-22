@@ -4,7 +4,7 @@ const ico=d=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke
 const TOOLS=[
   {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them (onto a front, or the edge of taken ground, to hold it). Drag a line to bend it (Shift = tight bend); drag an arrow\u2019s end to extend it. D toggles the dark map. Drag empty ground, or middle-drag anywhere, to pan.'},
   {id:'unit',name:'Unit',key:'U',icon:'<rect x="3" y="6" width="18" height="12"/><path d="M3 6l18 12M21 6L3 18"/>',hint:'Click empty ground to place a unit (type and size above). Drag a unit to move it.'},
-  {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Drag an order\u2019s end to move or extend it. Right-drag from a unit works in any tool. Click an order group first and the orders you draw join it.'},
+  {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Shift-drag from a unit on a front to an enemy sector for a holding attack. Drag an order\u2019s end to move or extend it. Right-drag from a unit works in any tool. Click an order group first and the orders you draw join it.'},
   {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'A front is the edge of a side\u2019s ground. Drag a front to bend it (the ground between changes hands). Draw a loop to add ground for the side below, or inside its ground to cut some away. Right-click a front to split it.'},
   {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
   {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
@@ -52,7 +52,7 @@ const BRIG={
 const BRIGS_PER={X:1,XX:3,XXX:0};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5};
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5};
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
 const newBrig=(kind,i)=>({id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100});
 const brigStr=b=>STR_MP*b.mp/BRIG[b.kind].mp+STR_SUP*b.sup/BRIG[b.kind].sup;
@@ -81,7 +81,7 @@ const uSort=(a,b)=>RANK[b.size]-RANK[a.size]||Object.keys(KINDS).indexOf(a.kind)
 function normalize(list){
   for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name}
   for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
-  for(const u of list){if(typeof u.face!=='number'||!isFinite(u.face))delete u.face;u.exec=!!(u.exec&&u.order);const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
+  for(const u of list){if(typeof u.face!=='number'||!isFinite(u.face))delete u.face;u.exec=!!(u.exec&&u.order);if(typeof u.pin!=='string'||!u.order)delete u.pin;const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
   for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
   // brigades: units from before brigades get a full set; loaded ones are kept within bounds
   for(const u of list){delete u.stats;
@@ -100,7 +100,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=117;
+const BUILD=118;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units

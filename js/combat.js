@@ -160,11 +160,71 @@ function contact(A,D){
   return{dist,lineLen,lo:Math.max(0,s-half),hi:Math.min(lineLen,s+half),front:ln.f,at:fromW(c)};
 }
 function inBattle(){const s=new Set();for(const b of activeB()){s.add(b.def);for(const x of b.att)s.add(x)}return s}
-function startBattle(A,D){
+function startBattle(A,D,pin){
   const c=contact(A,D);let b=activeB().find(x=>x.def===D.id);
   if(!b){b={id:newId(),def:D.id,att:[],side:A.side,start:clockH,at:c.at,front:c.front?.id||null,log:[],done:null,names:{}};battles.push(b)}
   if(!b.att.includes(A.id))b.att.push(A.id);b.names[A.id]=uName(A);b.names[D.id]=uName(D);
-  flash(`Battle: ${uName(A)} attacks ${uName(D)}.`);
+  if(pin)(b.pins=b.pins||[]).push(A.id);
+  flash(pin?`Holding attack: ${uName(A)} pins ${uName(D)}.`:`Battle: ${uName(A)} attacks ${uName(D)}.`);
+}
+/* ---------- holding attacks (Order tool, Shift-drag) ----------
+   A unit on a front attacks an enemy sector facing it from where it stands, to pin the unit there: nobody moves, whoever
+   wins. The order keeps its arrow (u.pin = the target's id) but is never walked. Both sides fight at BAL.hold % of the
+   usual losses, drain and supply use, down to BAL.holdOrg, so it lasts. If someone else assaults the same unit it's an
+   ordinary battle, which the holding attackers support with that share of their men. */
+const PIN_KM=15,PIN_AIM_KM=6; // how far apart the two lines may be; how near a sector an order may end to mean it
+const isPin=u=>!!(u&&u.pin&&u.order);
+const holdOnly=b=>!!b.pins?.length&&b.att.every(id=>b.pins.includes(id));
+const pinText=u=>{const D=byId(u.pin);return`${u.exec?'pinning':'to pin'} ${D?uShort(D):'a unit gone'} (holding attack)`};
+const secLine=u=>sectorW(u,feats.find(x=>x.id===u.sector.front));
+const canPin=D=>!!D&&!D.retreat&&(D.brigs||[]).length>0&&onSector(D);
+// why unit u can't pin D from where it stands, or null if it can
+function pinWhy(u,D){
+  if(!onSector(u)||!(u.brigs||[]).length)return'A holding attack needs a unit that holds a stretch of front.';
+  if(!canPin(D))return`${D?uName(D):'The target'} holds no front there any more.`;
+  const a=secLine(u),b=secLine(D),k=kAt(a[0]);let d=Infinity;
+  for(const p of a)d=Math.min(d,projW(b,p).d);for(const p of b)d=Math.min(d,projW(a,p).d);
+  return d/k>PIN_KM*1000?`${uName(D)} is too far off: a holding attack reaches ${dkm(PIN_KM,0)} from the unit\u2019s front.`:null;
+}
+// the enemy sector an order points at: the first its path crosses, else the one nearest its end
+function pinTarget(u,path){
+  const P=path.map(toW),E=P[P.length-1];let hit=null,near=null;
+  const X=(a,b,c,d)=>{const r=sub(b,a),s=sub(d,c),z=r[0]*s[1]-r[1]*s[0];if(!z)return null;const q=sub(c,a),t=(q[0]*s[1]-q[1]*s[0])/z,v=(q[0]*r[1]-q[1]*r[0])/z;return t>=0&&t<=1&&v>=0&&v<=1?t:null};
+  for(const D of units){if(D.side===u.side||!canPin(D))continue;const S=secLine(D);if(S.length<2)continue;
+    for(let i=1;i<P.length;i++)for(let j=1;j<S.length;j++){const t=X(P[i-1],P[i],S[j-1],S[j]);if(t!=null&&(!hit||i+t<hit.at))hit={D,at:i+t}}
+    const d=projW(S,E).d/kAt(E);if(d<=PIN_AIM_KM*1000&&(!near||d<near.d))near={D,d}}
+  return(hit||near||{}).D||null;
+}
+// give u a holding attack along `path`; says why and returns false if it can't be
+function aimPin(u,path,also){
+  const D=pinTarget(u,path),why=!onSector(u)?pinWhy(u,D):!D?'No enemy unit holds the front there: point the holding attack at a sector.':pinWhy(u,D);
+  if(why){flash(why);return false}
+  commit();u.order=path;u.pin=D.id;u.exec=false;also?.();selId=u.id;renderAll();save();
+  flash(`${uName(u)}: holding attack on ${uName(D)}. It stays on its front; Execute orders starts it.`);return true;
+}
+// while the order is drawn: light up the sector it points at
+function showPinTarget(u,path){
+  pinMark?.remove();pinMark=null;if(!onSector(u))return;
+  const D=pinTarget(u,path),why=D&&pinWhy(u,D);
+  if(D&&!why)pinMark=L.polyline(secLine(D).map(fromW),{color:'#ffd84a',weight:7,interactive:false}).addTo(map);
+  $('hint').textContent=why||(D?`Holding attack on ${uName(D)}: let go to give the order.`:'Holding attack: point it at a sector an enemy unit holds.');
+}
+// executed holding attacks open their battle at once, from where the unit stands
+function startPins(){
+  for(const u of units){if(!u.pin||!u.order||!u.exec||activeB().some(b=>b.def===u.pin&&b.pins?.includes(u.id)))continue;
+    const D=byId(u.pin),why=pinWhy(u,D);
+    if(why){dropPin(u);flash('Holding attack called off. '+why);renderAll()}else{startBattle(u,D,true);battlesUi()}}
+}
+function dropPin(u){delete u.pin;u.order=null;u.exec=false}
+// a unit that left its front, or got another order, is no longer pinning anyone
+function cleanPins(){
+  for(const u of units)if(u.pin){if(!u.order)dropPin(u);else if(!onSector(u))dropPin(u)}
+  let ch=false;
+  for(const b of activeB()){if(!b.pins?.length)continue;
+    const out=b.pins.filter(id=>{const u=byId(id);return!(isPin(u)&&u.exec&&u.pin===b.def)});if(!out.length)continue;ch=true;
+    if(out.length===b.att.length)b.done={t:clockH,result:'The holding attack was called off.'};
+    else{b.att=b.att.filter(id=>!out.includes(id));b.pins=b.pins.filter(id=>!out.includes(id))}}
+  if(ch)battlesUi();
 }
 function detectContacts(){
   const busy=inBattle();
@@ -182,10 +242,11 @@ function detectContacts(){
 }
 const engOrg=(rows)=>{let w=0,o=0;for(const[br,f]of rows)if(f>0){w+=f;o+=br.org*f}return w?o/w:100};
 function resolve(b){
-  const D=byId(b.def),As=b.att.map(byId).filter(A=>A&&!A.retreat);
-  const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>onSector(D)?boxOnLine(boxOf(x.A),D):(()=>{const a=boxOf(x.A),d=boxOf(D);return!!(a&&d&&boxesTouch(a,d))})()):[];
-  if(!D||!C.length){b.done={t:clockH,result:!D?'The defender is gone.':'The attackers moved off.'};return}
+  const D=byId(b.def),As=b.att.map(byId).filter(A=>A&&!A.retreat),pins=new Set(b.pins||[]);
+  const C=D?As.map(A=>({A,c:contact(A,D)})).filter(x=>pins.has(x.A.id)?!pinWhy(x.A,D):onSector(D)?boxOnLine(boxOf(x.A),D):(()=>{const a=boxOf(x.A),d=boxOf(D);return!!(a&&d&&boxesTouch(a,d))})()):[];
+  if(!D||!C.length){b.done={t:clockH,result:!D?'The defender is gone.':holdOnly(b)?(canPin(D)?'The two lines no longer face each other.':`${uName(D)} left its line.`):'The attackers moved off.'};return}
   b.att=C.map(x=>x.A.id);
+  const hold=holdOnly(b),share=BAL.hold/100,I=hold?share:1,brk0=hold?BAL.holdOrg:BAL.breakOrg; // only holding attacks: a slow fight
   const dA=agg(D),sf=D.sector&&!D.going&&feats.find(x=>x.id===D.sector.front),onFront=!!sf;
   const held=sf?sectorKm(D,sf):0,over=sf&&held>dA.w*1.03?dA.w/held:1; // a sector longer than its front width thins the defense
   const defP=dA.def*dA.str*(onFront?1+BAL.frontDef/100:1)*over;
@@ -195,23 +256,27 @@ function resolve(b){
   const dRows=D.brigs.map((br,k,arr)=>{const s0=k*lineLen/arr.length,s1=(k+1)*lineLen/arr.length;let cov=0;for(const[a,z]of U)cov+=Math.max(0,Math.min(z,s1)-Math.max(a,s0));return[br,Math.min(1,cov/((s1-s0)||1))]});
   const defMP=dRows.reduce((t,[br,f])=>t+br.mp*f,0)||1;
   const aRows=[];let atkMP=0,atkPW=0;
-  const atkParts=C.map(({A,c})=>{const a=agg(A),f=Math.min(1,(c.hi-c.lo)/(attackKm(A)*1000)),p=(a.atk+(onFront?a.brk:0))*a.str,mp=a.mp*f;
-    atkMP+=mp;atkPW+=p*mp;for(const br of A.brigs)aRows.push([br,f,A]);
-    return{u:A.id,atk:Math.round(a.atk),brk:onFront?Math.round(a.brk):0,str:+a.str.toFixed(2),power:+p.toFixed(1),eng:+f.toFixed(2),mp:Math.round(mp)}});
+  const atkParts=C.map(({A,c})=>{const a=agg(A),f=Math.min(1,(c.hi-c.lo)/(attackKm(A)*1000)),pin=pins.has(A.id),brk=onFront&&!pin?a.brk:0,p=(a.atk+brk)*a.str,mp=a.mp*f*(pin&&!hold?share:1);
+    atkMP+=mp;atkPW+=p*mp;for(const br of A.brigs)aRows.push([br,f,pin]);
+    return{u:A.id,atk:Math.round(a.atk),brk:Math.round(brk),str:+a.str.toFixed(2),power:+p.toFixed(1),eng:+f.toFixed(2),mp:Math.round(mp)}});
   const atkP=atkPW/(atkMP||1),ratio=atkMP/defMP,odds=atkP/defP*Math.sqrt(ratio);
   const rD=roll(),rA=roll(),hitD=odds**1.5*rD,hitA=odds**-1.5*rA;
   let lossD=0,lossA=0;
-  for(const[br,f]of dRows)if(f>0){const l=Math.round(BAL.loss/100*br.mp*f*hitD*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossD+=l;
-    br.org=Math.max(0,Math.round(br.org-BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-BRIG[br.kind].use)}
-  for(const[br,f]of aRows)if(f>0){const l=Math.round(BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
-    br.org=Math.max(0,Math.round(br.org-BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-BRIG[br.kind].use)}
-  const orgD=engOrg(dRows),orgA=engOrg(aRows.map(([br,f])=>[br,f]));
-  b.log.push({t:clockH,odds:+odds.toFixed(3),atkP:+atkP.toFixed(1),defP:+defP.toFixed(1),
+  for(const[br,f]of dRows)if(f>0){const l=Math.round(I*BAL.loss/100*br.mp*f*hitD*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossD+=l;
+    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*BRIG[br.kind].use))}
+  for(const[br,f,pin]of aRows)if(f>0){const I=pin?share:1,l=Math.round(I*BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
+    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*BRIG[br.kind].use))}
+  const orgD=engOrg(dRows),orgA=engOrg(aRows.filter(r=>hold||!r[2]).map(([br,f])=>[br,f])); // an assault goes on as long as those assaulting can
+  b.log.push({t:clockH,brk0,...(hold?{hold:BAL.hold}:{}),odds:+odds.toFixed(3),atkP:+atkP.toFixed(1),defP:+defP.toFixed(1),
     def:{d:Math.round(dA.def),str:+dA.str.toFixed(2),front:onFront?BAL.frontDef:0,over:+over.toFixed(2),held:+held.toFixed(1),w:+dA.w.toFixed(1)},
     atk:atkParts,atkMP:Math.round(atkMP),defMP:Math.round(defMP),ratio:+ratio.toFixed(2),rA,rD,lossA,lossD,orgA:Math.round(orgA),orgD:Math.round(orgD),
     dEng:dRows.map(([br,f])=>+f.toFixed(2))});
+  if(hold){ // nobody gives ground either way
+    if(orgD<=brk0)b.done={t:clockH,result:`${uName(D)} is worn down, but still holds its line.`};
+    else if(orgA<=brk0)b.done={t:clockH,result:'The holding attack ran out of steam.'};
+    return}
   if(orgD<=BAL.breakOrg){retreat(D,C.map(x=>x.A));b.done={t:clockH,result:`${uName(D)} broke and fell back ${dkm(RETREAT_KM,0)}.`}}
-  else if(orgA<=BAL.breakOrg){for(const{A}of C)fallBack(A,D);b.done={t:clockH,result:'The attack ran out of steam and stopped.'}}
+  else if(orgA<=BAL.breakOrg){for(const{A}of C)if(!pins.has(A.id))fallBack(A,D);b.done={t:clockH,result:'The attack ran out of steam and stopped.'}}
 }
 function retreat(D,As){
   const W=toW(D.pos),m=As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]),v=unit(sub(W,m)),k=kAt(W);
@@ -252,9 +317,12 @@ function homeSpot(side,W,ok){
   return null;
 }
 function combatUpdate(){
-  for(const b of activeB())resolve(b);
+  let over=null;
+  for(const b of activeB()){resolve(b);
+    if(b.done&&b.pins?.length){over=b;for(const id of b.pins){const u=byId(id);if(u&&u.pin===b.def)dropPin(u)}}}
   const busy=inBattle();
   for(const u of units)if(!busy.has(u.id))for(const br of u.brigs||[])br.org=Math.min(100,br.org+BAL.rec);
+  if(over){renderAll();flash(over.done.result)}
   battlesUi();
 }
 /* ---------- battle panel ---------- */
@@ -279,7 +347,7 @@ function battlesUi(){
   const D=byId(b.def),last=b.log[b.log.length-1],dur=((b.done?b.done.t:clockH)-b.start);
   const totA=b.log.reduce((t,l)=>t+l.lossA,0),totD=b.log.reduce((t,l)=>t+l.lossD,0);
   const oA=last?last.orgA:100,oD=last?last.orgD:100,share=oA+oD?oA/(oA+oD)*100:50,cA=COL[b.side],cD=COL[other(b.side)];
-  const status=b.done?b.done.result:!last?'Contact made: the first update comes on the next full hour.':last.orgD<35?'The defender is wavering.':last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
+  const status=b.done?b.done.result:!last?'Contact made: the first update comes on the next full hour.':last.orgD<35?(holdOnly(b)?'The defender is wearing down.':'The defender is wavering.'):last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
   const card=(u,rows,c)=>!u?'<p class="note">Gone.</p>':`<div class="bcard"><div class="bch">${unitSVG(u.kind,u.size,u.side)}<b>${esc(uName(u))}</b></div>`+
     rows.map(([br,f])=>{const t=BRIG[br.kind];return `<div class="bbr"><span>${esc(brigName(u,br))}${f!=null?`<em>${Math.round(f*100)}% engaged</em>`:''}</span><span>${num(br.mp)} <small>${pct(br.mp,t.mp)}%</small></span><span class="bar"><i style="width:${br.org}%;background:${c}"></i></span><span>Org ${br.org} · Sup ${pct(br.sup,t.sup)}%</span></div>`}).join('')+'</div>';
   const atkCards=b.att.map(id=>{const A=byId(id);if(!A)return '';const p=last&&last.atk.find(x=>x.u===id);return card(A,(A.brigs.length?A.brigs:brigsOf(A)).map(br=>[br,p?p.eng:null]),cA)}).join('');
@@ -293,11 +361,11 @@ function battlesUi(){
       `<div class="hi"><span>Odds</span><b>${L.atkP} ÷ ${L.defP} × ${Math.sqrt(L.ratio).toFixed(2)} = ${L.odds.toFixed(2)}</b></div>`+
       `<div><span>Rolls (attacker / defender)</span><b>${L.rA} / ${L.rD}</b></div>`+
       `<div><span>Losses (attacker / defender)</span><b>${L.lossA} / ${L.lossD} men</b></div>`+
-      `<div><span>Engaged organisation (attacker / defender)</span><b>${L.orgA} / ${L.orgD} · breaks at ${BAL.breakOrg}</b></div></div>`;
+      `<div><span>Engaged organisation (attacker / defender)</span><b>${L.orgA} / ${L.orgD} · ${L.hold?'ends':'breaks'} at ${L.brk0??BAL.breakOrg}</b></div>${L.hold?`<div><span>Holding attack</span><b>losses, drain and supply use × ${L.hold/100}</b></div>`:''}</div>`;
   }
   const hist=b.log.length?`<table class="bhist"><tr><th>Time</th><th>Odds</th><th>Rolls A/D</th><th>Losses A/D</th><th>Org A/D</th></tr>`+
     b.log.slice().reverse().map(l=>`<tr><td>${hhmm(l.t)}</td><td>${l.odds.toFixed(2)}</td><td>${l.rA} / ${l.rD}</td><td>${l.lossA} / ${l.lossD}</td><td>${l.orgA} / ${l.orgD}</td></tr>`).join('')+'</table>':'';
-  $('bBody').innerHTML=`<p class="bstat"><b>${esc(status)}</b><br>Began ${hhmm(b.start)} · ${dur<1?Math.round(dur*60)+' min':dur.toFixed(1)+' h'} · ${b.log.length} update${b.log.length===1?'':'s'}${b.front?` · on ${esc(frontName(feats.find(f=>f.id===b.front)||{}))}`:' · in the open'}</p>`+
+  $('bBody').innerHTML=`<p class="bstat"><b>${esc(status)}</b><br>Began ${hhmm(b.start)} · ${dur<1?Math.round(dur*60)+' min':dur.toFixed(1)+' h'} · ${b.log.length} update${b.log.length===1?'':'s'}${b.front?` · on ${esc(frontName(feats.find(f=>f.id===b.front)||{}))}`:' · in the open'}${holdOnly(b)?' · holding attack: nobody gives ground':''}</p>`+
     `<div class="bprog"><span style="color:${cA}">Attacker · org ${oA} · lost ${num(totA)}</span><span style="color:${cD}">Defender · org ${oD} · lost ${num(totD)}</span></div>`+
     `<div class="btug"><i style="width:${share}%;background:${cA}"></i><i style="width:${100-share}%;background:${cD}"></i></div>`+
     `<div class="bsides"><div><div class="lbl">Attacking · ${sideName(b.side)}</div>${atkCards||'<p class="note">None left.</p>'}</div><div><div class="lbl">Defending · ${sideName(other(b.side))}</div>${card(D,dRows,cD)}</div></div>`+br+hist;
@@ -315,7 +383,7 @@ function battleList(){
     return `<button class="bsum${b.done?'':' going'}" data-bsum="${b.id}"><div class="bsh"><span>${b.done?'Over':'<b class="live">On</b>'}</span> `+
       `<span style="color:${cA}">${b.att.map(id=>esc(bName(b,id))).join(', ')||esc(Object.values(b.names)[0]||'')}</span> vs <span style="color:${cD}">${esc(bName(b,b.def))}</span></div>`+
       `<div class="bsr">${b.done?esc(b.done.result):'Still going.'}</div>`+
-      `<div class="bsm">Began ${hhmm(b.start)} · ${b.done?'lasted':'so far'} ${dur(end-b.start)} · ${b.log.length} update${b.log.length===1?'':'s'}${fr?' · '+esc(frontName(fr)):b.front?'':' · in the open'}</div>`+
+      `<div class="bsm">Began ${hhmm(b.start)} · ${b.done?'lasted':'so far'} ${dur(end-b.start)} · ${b.log.length} update${b.log.length===1?'':'s'}${fr?' · '+esc(frontName(fr)):b.front?'':' · in the open'}${holdOnly(b)?' · holding attack':''}</div>`+
       `<table class="bst"><tr><th></th><th style="color:${cA}">Attacker</th><th style="color:${cD}">Defender</th></tr>`+
       `<tr><td>Men lost</td><td>${num(tA)}</td><td>${num(tD)}</td></tr>`+
       `<tr><td>Attack / defense${l&&l!==f?' (start → end)':''}</td><td>${span(f&&f.atkP,l&&l.atkP)}</td><td>${span(f&&f.defP,l&&l.defP)}</td></tr>`+
@@ -341,7 +409,7 @@ $('bStep').onclick=()=>stepSim(1);$('bStep2').onclick=()=>stepSim(4);
 $('bPlay').onclick=()=>{$('play').click();$('bPlay').textContent=running?'Pause':'Run'};
 // balance: tune while watching
 const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1],['org','Organisation drain at even odds','/ update',0,50,1],['frontDef','Defense bonus holding a front','%',0,100,1],
-  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['contact','Contact distance','km',.2,10,.1]];
+  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['contact','Contact distance','km',.2,10,.1]];
 $('bBal').innerHTML=BAL_UI.map(([k,l,u,mn,mx,st])=>`<label class="num">${l} <input type="number" data-bal="${k}" min="${mn}" max="${mx}" step="${st}"> ${u}</label>`).join('');
 const balShow=()=>document.querySelectorAll('[data-bal]').forEach(i=>i.value=BAL[i.dataset.bal]);
 $('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k);BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});

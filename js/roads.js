@@ -147,7 +147,7 @@ function roadOrder(u,to){
     if(n!==routing)return;
     if(!r){flash('No way there: no major road nearby, or water in the way with no bridge. Road data covers western Europe and the lower 48 US states so far.');return}
     const pts=thinPath(r.path);if(pts.length<2)return;
-    commit();u.order=[u.pos.slice(),...pts.slice(1)];u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;roadUnit=u;quietUntil=Date.now()+300;renderAll();save();
+    commit();u.order=[u.pos.slice(),...pts.slice(1)];u.exec=false;delete u.pin;if(activeOg)u.og=activeOg;selId=u.id;roadUnit=u;quietUntil=Date.now()+300;renderAll();save();
     const km=pathKm(u.order);flash(r.road?`Road route: ${dkm(km)}, ${dkm(Math.min(km,r.road/1000))} of it on major roads.`:`No useful road: going cross-country, ${dkm(km)}.`);
   },()=>{if(n===routing)flash('Could not load the road data.')});
 }

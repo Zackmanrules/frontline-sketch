@@ -60,9 +60,18 @@ function unitSVG(k,sz,s){
 // (the size mark) forward; screen degrees clockwise from up. The label stays level.
 function uDeg(u){let a;try{const b=boxOf(u);a=b?b.face:faceOf(u)}catch(e){a=Math.PI/2}return Math.round(90-a*180/Math.PI)}
 const uRot=d=>`transform:rotate(${d}deg)`;
+// a unit's order; a holding attack's has a zigzag in the middle (the map sign for "fix"), since nobody walks it
+function orderArrow(g,u){const P=[u.pos,...u.order.slice(1)];arrowOn(g,isPin(u)?zigzag(P):P,COL[u.side],4,u.exec?null:'9 6')}
+function zigzag(lls){
+  const P=lls.map(lp),arc=arcs(P),tot=arc[arc.length-1],n=5,w=Math.min(12,tot*.4/n);if(w<5)return lls;
+  const s0=(tot-n*w)*.45,out=subPath(P,arc,0,s0);
+  for(let i=0;i<n;i++){const[a,b]=(q=>[q[0],q[q.length-1]])(subPath(P,arc,s0+i*w,s0+(i+1)*w)),d=b.subtract(a),l=Math.hypot(d.x,d.y)||1,h=(i%2?-1:1)*w*.8;
+    out.push(L.point((a.x+b.x)/2-d.y/l*h,(a.y+b.y)/2+d.x/l*h))}
+  return[...out,...subPath(P,arc,s0+n*w,tot)].map(ll);
+}
 function buildUnit(u){
   const g=L.layerGroup(),ag=L.layerGroup().addTo(g);g._a=ag;
-  if(u.order&&u.order.length>1&&!u._oext)arrowOn(ag,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
+  if(u.order&&u.order.length>1&&!u._oext)orderArrow(ag,u);
   const icon=L.divIcon({className:'unit-icon',iconSize:[62,82],iconAnchor:[31,31],
     html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}"><i style="${uRot(u._deg=uDeg(u))}">${unitSVG(u.kind,u.size,u.side)}</i><span>${esc(uShort(u))}</span></div>`});
   const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);g._m=m;
@@ -111,7 +120,7 @@ function moveUnit(u){
   const at=map.latLngToLayerPoint(u.pos),z=map.getZoom(),key=u.order&&u.order.length+'|'+u.exec+'|'+z;
   if(g._ap&&g._ak===key&&Math.abs(at.x-g._ap.x)<10&&Math.abs(at.y-g._ap.y)<10)return;
   g._ap=at;g._ak=key;g._a.clearLayers();
-  if(u.order&&u.order.length>1)arrowOn(g._a,[u.pos,...u.order.slice(1)],COL[u.side],4,u.exec?null:'9 6');
+  if(u.order&&u.order.length>1)orderArrow(g._a,u);
 }
 /* the gray zone: wherever a Blue front and a Red front face each other (within ~15 km),
    shade the strip between them. Each pair is clipped to the stretch where they overlap,
@@ -198,7 +207,7 @@ function loadScenario(sc,quiet){
 function renderAll(){
   // a unit that stopped on its way to a sector (order cancelled or cut short) doesn't hold it
   for(const u of units)if(u.going&&!(u.exec&&u.order)){delete u.going;u.sector=null}
-  nameFronts();cleanSectors();showClock();ordersPanel();
+  nameFronts();cleanSectors();cleanPins();showClock();ordersPanel();
   drawGains();
   for(const g of groups.values())g.remove();groups.clear();
   for(const g of ugroups.values())g.remove();ugroups.clear();
@@ -280,7 +289,7 @@ function unitPanel(u){
   statsPanel(u);
   $('upSym').innerHTML=unitSVG(u.kind,u.size,u.side);
   $('upName').textContent=uName(u);
-  $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · `+(u.order?`${u.exec?'moving':'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]))} · ${eta(u)}`:'holding position');
+  $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · `+(isPin(u)?pinText(u):u.order?`${u.exec?'moving':'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]))} · ${eta(u)}`:'holding position');
   $('upOrder').style.display=u.order?'':'none';
   let h='';
   const sf=u.sector&&feats.find(x=>x.id===u.sector.front);
@@ -310,7 +319,7 @@ function ordersPanel(){
   for(const u of units)if(u.og&&(!u.order||!ogroups.some(g=>g.id===u.og)))delete u.og; // finished or cancelled orders leave their group
   if(odrag)return; // don't rebuild under a drag
   const ord=units.filter(u=>u.order).sort(uSort);
-  const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${u.exec?'moving':'ready'} · ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)} · ${eta(u)}</i></span></div>`;
+  const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${isPin(u)?esc(pinText(u)):`${u.exec?'moving':'ready'} · ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)} · ${eta(u)}`}</i></span></div>`;
   let h='';
   for(const g of ogroups){const us=ord.filter(u=>u.og===g.id),ready=us.filter(u=>!u.exec).length;
     h+=`<section class="og${g.id===activeOg?' act':''}" data-og="${esc(g.id)}"><div class="oghead" data-ogsel="${esc(g.id)}" title="${g.id===activeOg?'Orders you draw join this group. Click to stop.':'Click, then draw orders with the Order tool to add them here'}"><b>${esc(g.name)}</b><div class="ogbar"><small>${us.length} order${us.length===1?'':'s'}${g.id===activeOg?' · drawing into':''}</small>`+
@@ -359,7 +368,7 @@ $('olist').addEventListener('drop',e=>{const sec=e.target.closest('[data-og]');i
 function roster(){
   $('rcount').textContent=units.length?`${units.length} unit${units.length===1?'':'s'}`:'';
   const row=(u,depth)=>{const n=kids(u).length;
-    return `<button class="rrow${u.id===selId?' on':''}"${u.order?' draggable="true"':''} data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${u.order?`${u.exec?'moving':'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)}`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
+    return `<button class="rrow${u.id===selId?' on':''}"${u.order?' draggable="true"':''} data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${isPin(u)?esc(pinText(u)):u.order?`${u.exec?'moving':'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)}`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
       kids(u).sort(uSort).map(c=>row(c,depth+1)).join('')};
   const grp=s=>{const us=units.filter(u=>u.side===s);
     return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+us.filter(u=>!byId(u.parent)).sort(uSort).map(u=>row(u,0)).join(''):''};

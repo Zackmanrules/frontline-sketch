@@ -59,7 +59,7 @@ const swapSel=()=>getSel()?.type==='front'||getSel()?.kind?null:edit(o=>{o.side=
 const delSel=()=>{if(!selId||getSel()?.type==='front')return;commit();feats=feats.filter(f=>f.id!==selId);removeUnit(selId);selId=null;renderAll();save()};
 $('swap').onclick=swapSel;
 $('del').onclick=delSel;$('upDel').onclick=delSel;
-$('upOrder').onclick=()=>edit(u=>u.order=null);
+$('upOrder').onclick=()=>edit(u=>{u.order=null;u.exec=false});
 $('upClose').onclick=()=>{selId=null;renderAll()};
 const secClick=e=>{
   const r=e.target.closest('[data-unsector]'),gf=e.target.closest('[data-gofront]'),gu=e.target.closest('[data-goto]');
@@ -146,7 +146,7 @@ $('load').onclick=()=>{
     commit();
     feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair),...(typeof f.name==='string'?{name:f.name.slice(0,40)}:{})}));
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
-      exec:!!u.exec,pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
+      exec:!!u.exec,...(typeof u.pin==='string'?{pin:u.pin}:{}),pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
       sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null,
       ...(Array.isArray(u.brigs)?{brigs:u.brigs}:{}),
       ...(typeof u.og==='string'?{og:u.og}:{})})));

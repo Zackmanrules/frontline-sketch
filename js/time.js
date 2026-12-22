@@ -51,9 +51,10 @@ function groundSoon(sides){
 /* one slice of game time: units move (not those in a battle), ground changes, contacts, combat on the hour */
 function simulate(dh){
   clockH+=dh;if(nextCombatH==null||nextCombatH>clockH+1)nextCombatH=Math.floor(clockH)+1;
+  startPins();
   const done=[],pushed=new Set(),busy=inBattle(),movers=[],pushers=[];
   for(const u of units){
-    if(!u.exec||!u.order||(udrag&&udrag.u===u)||busy.has(u.id))continue;
+    if(!u.exec||!u.order||u.pin||(udrag&&udrag.u===u)||busy.has(u.id))continue;
     const prev=u.pos,going=!!u.going; // a unit taking up its sector doesn't cut into the enemy's ground on the way
     const arrived=advance(u,speedNow(u)*1000*dh);if(arrived){done.push(u);delete u.retreat;delete u.going}
     if(!u.retreat&&going)movers.push({u,prev});
@@ -81,8 +82,10 @@ $('rate').onchange=e=>{rate=+e.target.value;save()};
 function execute(go,what,noCommit){
   if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
   if(!noCommit)commit();
+  const pins=go.filter(isPin);for(const u of pins)u.exec=true;go=go.filter(u=>!isPin(u));
   for(const u of go){u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
-  flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'5 mph':'8 km/h'}.`:''));
+  if(go.length)flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(pins.length?` ${pins.length} opening a holding attack.`:'')+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'5 mph':'8 km/h'}.`:''));
+  startPins();
   renderAll();save();if(!running)setRunning(true);else showClock();
 }
 $('exec').onclick=()=>execute(units.filter(u=>u.order&&!u.exec));

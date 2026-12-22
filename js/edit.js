@@ -87,7 +87,7 @@ el.addEventListener('pointerdown',e=>{
 let oext=null;
 const orderEdit=()=>(tool==='order'&&omode==='draw')||(tool==='pan'&&mmode==='order');
 function orderEndAt(p){let best=null,bd=14;
-  for(const u of units){if(!u.order||u.order.length<2||u.retreat)continue;const d=lp(u.order[u.order.length-1]).distanceTo(p);if(d<bd){bd=d;best=u}}
+  for(const u of units){if(!u.order||u.order.length<2||u.retreat||(u.pin&&u.exec))continue;const d=lp(u.order[u.order.length-1]).distanceTo(p);if(d<bd){bd=d;best=u}}
   return best}
 el.addEventListener('pointerdown',e=>{
   if(!orderEdit()||e.button!==0||space||e.target.closest('.leaflet-control')||unitAt(e))return;
@@ -123,6 +123,7 @@ const endOext=()=>{
   const at=lp(u.pos),k=pts.length>1?project(pts,arcs(pts),at).i:1,P=[u.pos.slice(),...pts.slice(k).map(toLL)];
   quietUntil=Date.now()+300;
   if(P.length<2||pathKm(P)<.05){u.order=null;u.exec=false;delete u.going;renderAll();save();flash('Order pulled back to the unit: cancelled.');return}
+  if(isPin(u)){if(aimPin(u,P))return;renderAll();return} // a holding attack pointed at another sector
   const go=tool==='pan'&&!u.exec; // order-move mode: a waiting order sets off
   if(u.going){delete u.going;u.sector=null} // redirected on its way to a sector: it no longer holds it
   u.order=P;const tok=u._otok=(u._otok||0)+1;
@@ -186,7 +187,7 @@ el.addEventListener('pointermove',e=>{
 // a unit given a sector goes there itself: back where it was dragged from, with an order to the middle of the sector
 // (by road where that's quicker, the planned road route found in the background), executed straight away
 function toSector(u,from,to){
-  u.pos=from.slice();const direct=[from.slice(),to];u.order=direct;u.exec=true;u.going=true;
+  u.pos=from.slice();const direct=[from.slice(),to];u.order=direct;u.exec=true;u.going=true;delete u.pin;
   // roads where they stay on the unit's own ground, else across country on it; only if neither finds a way does it
   // fall back to the old line (round water and steep ground, wherever that leads)
   findRoute(from,to,true,u.side).then(async r=>{
@@ -464,9 +465,11 @@ el.addEventListener('pointerup',endBend);
 el.addEventListener('pointercancel',endBend);
 
 /* ---------- freehand drawing: lines, arrows, zones and unit orders ---------- */
-let stroke=null,temp=null,orderUnit=null,orderBtn=0,orderGo=false,strokeOb=null;
+let stroke=null,temp=null,orderUnit=null,orderBtn=0,orderGo=false,strokeOb=null,orderPin=false,pinMark=null;
 function startOrder(u,e,go){
   orderUnit=u;orderBtn=e.button;orderGo=go;stroke=[lp(u.pos)];
+  orderPin=e.shiftKey&&!go&&tool==='order'&&omode==='draw'; // Shift: a holding attack
+  if(orderPin&&!onSector(u))flash('A holding attack needs a unit that holds a stretch of front.');
   temp=L.polyline([u.pos],{color:COL[u.side],weight:4,dashArray:go?null:'9 6'}).addTo(map);
 }
 el.addEventListener('pointerdown',e=>{
@@ -492,11 +495,13 @@ el.addEventListener('pointermove',e=>{
   const p=map.mouseEventToLayerPoint(e);
   if(p.distanceTo(stroke[stroke.length-1])<3)return;
   pushGuarded(stroke,p,orderUnit?null:strokeOb,q=>temp.addLatLng(ll(q)));
-  if(orderUnit&&wetLL(toLL(p)))$('hint').textContent='Over water: carry on to the far shore and the order will find a bridge or a way round.';
+  if(orderPin)showPinTarget(orderUnit,stroke.map(toLL));
+  else if(orderUnit&&wetLL(toLL(p)))$('hint').textContent='Over water: carry on to the far shore and the order will find a bridge or a way round.';
 });
-const finish=()=>{
+const finish=e=>{
   if(!stroke||mpan)return;
-  temp.remove();
+  temp.remove();pinMark?.remove();pinMark=null;
+  const pin=orderPin;orderPin=false;
   let pts=L.LineUtil.simplify(stroke,1.8);stroke=null;
   if(orderUnit){
     const u=orderUnit,go=orderGo;orderUnit=null;orderGo=false;
@@ -506,7 +511,8 @@ const finish=()=>{
       return;
     }
     const raw=chaikin(pts,false).map(toLL);raw[0]=u.pos.slice();
-    const set=(P,msg)=>{commit();u.order=P;u.exec=false;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;
+    if(pin){quietUntil=Date.now()+300;aimPin(u,raw,()=>{if(activeOg)u.og=activeOg});return}
+    const set=(P,msg)=>{commit();u.order=P;u.exec=false;delete u.pin;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;
       if(go){execute([u],null,true);if(msg)flash(msg);return} // order move: it sets off now
       renderAll();save();if(msg)flash(msg)};
     routeOrderOverWater(raw).then(r=>{
@@ -696,5 +702,5 @@ el.addEventListener('dblclick',e=>{if(busy())e.stopImmediatePropagation()},true)
 document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation()}},true);
 // if a zoom starts anyway (e.g. Jump to, pinch), finish the gesture first at the current scale
 map.on('zoomstart',()=>{if(etrace)endTrace();if(dline)endDline();if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
-el.addEventListener('pointercancel',()=>{if(temp)temp.remove();stroke=null;orderUnit=null;orderGo=false});
+el.addEventListener('pointercancel',()=>{if(temp)temp.remove();pinMark?.remove();pinMark=null;stroke=null;orderUnit=null;orderGo=false;orderPin=false});
 
