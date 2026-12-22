@@ -218,14 +218,38 @@ function retreat(D,As){
   D.sector=null;D.retreat=true;D.order=[D.pos.slice(),fromW(add(W,v,RETREAT_KM*1000*k))];D.exec=true;
 }
 /* a beaten attacker stays where it is, its order dropped; it only steps back (straight away from where it met the enemy's
-   line) as far as it takes for the two boxes to stop overlapping, plus 200 m */
+   line) as far as it takes for the two boxes to stop overlapping, plus 200 m. If that leaves it in the gray zone (or it
+   was beaten there), it goes back out of it: to its side's own ground, just behind the nearest front. */
 function fallBack(A,D){
   A.order=null;A.exec=false;A.going=false;
   const db=boxOf(D);if(!db)return;
   const W=toW(A.pos),k=kAt(W),c=contact(A,D),v=unit(sub(W,toW(c.at)).map(x=>x||1e-9)),p0=A.pos;
-  let d=0;for(;d<=8000;d+=100){A.pos=fromW(add(W,v,d*k));const ab=boxOf(A);if(!ab||!boxesTouch(ab,db))break}
-  A.pos=p0;if(!d)return;
-  A.retreat=true;A.exec=true;A.order=[p0.slice(),fromW(add(W,v,(d+200)*k))];
+  const clear=q=>{A.pos=fromW(q);const ab=boxOf(A);A.pos=p0;return!ab||!boxesTouch(ab,db)};
+  let d=0;while(d<=8000&&!clear(add(W,v,d*k)))d+=100;
+  let to=d?add(W,v,(d+200)*k):W;
+  const gray=grayTest();if(gray(W)||gray(to))to=homeSpot(A.side,W,clear)||to;
+  if(to===W)return;
+  A.retreat=true;A.exec=true;A.order=[p0.slice(),fromW(to)];
+}
+// is a point (mercator) in no-man's land: in the theater, held or taken by neither side?
+function grayTest(){const b=heldTest('blue'),r=heldTest('red');
+  return q=>{const th=TH&&TH.tiles[keyAt(q)],g=fromW(q);return!!th&&inMP(q,th)&&!b(g[1],g[0])&&!r(g[1],g[0])}}
+/* the spot HOME_KM inside a side's own ground (not what it has taken) nearest to W, reached in a straight line that doesn't
+   cross the enemy's; further in if ok(q) says it isn't clear yet, or it's in water. Null if there's none within 30 km */
+const HOME_KM=1;
+function homeSpot(side,W,ok){
+  const k=kAt(W),foe=heldTest(other(side)),hit=q=>{const g=fromW(q);return foe(g[1],g[0])},st=200*k;
+  let ways=[];for(let i=0;i<72;i++){const t=i/36*Math.PI;ways.push([Math.cos(t),Math.sin(t)])}
+  for(let r=0;r<=30000*k&&ways.length;r+=st){
+    ways=ways.filter(w=>!hit(add(W,w,r)));
+    // of the ways that get there first, the one straightest into its ground (it holds the most on both sides of the spot)
+    const own=ways.filter(w=>holds(side,add(W,w,r)));if(!own.length)continue;
+    const m=own.reduce((t,w)=>add(t,w),[0,0]),w=own.reduce((x,y)=>y[0]*m[0]+y[1]*m[1]>x[0]*m[0]+x[1]*m[1]?y:x);let far=null;
+    for(let x=HOME_KM*1000*k;x<=8000*k;x+=st){const q=add(W,w,r+x);if(!holds(side,q))break;if(!ok(q))continue;far=far||q;if(!wetLL(fromW(q)))return q}
+    if(far)return far;
+    ways=ways.filter(w=>!own.includes(w)); // too thin a strip there: look on
+  }
+  return null;
 }
 function combatUpdate(){
   for(const b of activeB())resolve(b);
