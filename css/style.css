@@ -37,7 +37,7 @@ body.topo.dark .leaflet-ground-pane{mix-blend-mode:color}body.topo .leaflet-grou
 .depot span{position:absolute;left:50%;top:27px;transform:translateX(-50%);white-space:nowrap;font:600 11px/1.2 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
 .depot svg{display:block;filter:drop-shadow(0 1px 2px #0008)}
 #omodes[hidden],#mmodes[hidden],#fmodes[hidden]{display:none}
-#map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.erase{cursor:not-allowed}
+#map.draw{cursor:crosshair}#map.bend,#map.bend .leaflet-interactive{cursor:grab}#map.bending,#map.bending *{cursor:grabbing!important}#map.ondepot{cursor:grab}#map.erase{cursor:not-allowed}
 .panel{position:absolute;z-index:1000;background:var(--hous);border:1px solid #3a4433;border-radius:10px;box-shadow:0 6px 24px #0007;padding:10px}
 h1{font:700 26px/1.05 'Saira Condensed',sans-serif;margin:0 0 2px;letter-spacing:.02em}
 .sub{color:var(--dim);font-size:13px;margin:0 0 10px}

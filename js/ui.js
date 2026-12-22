@@ -133,7 +133,7 @@ $('scFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
   catch(err){flash('That file isn\u2019t a Frontline sketch scenario.')}};
 scenarioMenu();
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
-$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH});$('dlg').showModal()};
+$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH,depots});$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('copy').textContent='Copied'}catch(e){$('json').select();$('copy').textContent='Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy',1500)};
 const pair=p=>[+p[0],+p[1]];
@@ -152,6 +152,7 @@ $('load').onclick=()=>{
       ...(typeof u.og==='string'?{og:u.og}:{})})));
     ogroups=(Array.isArray(d.ogroups)?d.ogroups:[]).filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,40)}));activeOg=null;
     gains=normGains(d.gains);useTheater(d.theater);terr={blue:d.terr.blue||{},red:d.terr.red||{}};markAllMod(d.theater);marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
+    if(Array.isArray(d.depots)){depots=d.depots.filter(x=>x&&Array.isArray(x.pos)).map(x=>({side:x.side==='red'?'red':'blue',name:String(x.name||'Supply').slice(0,40),pos:pair(x.pos)}));drawDepots()}
     selId=null;resetGround();renderAll();save();$('dlg').close();
     const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];
     if(all.length)map.fitBounds(L.latLngBounds(all),{padding:[60,60]});

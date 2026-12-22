@@ -253,10 +253,10 @@ function resolve(b){
   // the defender's brigades stand side by side along its line: each is engaged where an attack covers its stretch
   const lineLen=C[0].c.lineLen,ivs=C.map(x=>[x.c.lo,x.c.hi]).sort((p,q)=>p[0]-q[0]),U=[];
   for(const iv of ivs){const l=U[U.length-1];if(l&&iv[0]<=l[1])l[1]=Math.max(l[1],iv[1]);else U.push(iv.slice())}
-  const dRows=D.brigs.map((br,k,arr)=>{const s0=k*lineLen/arr.length,s1=(k+1)*lineLen/arr.length;let cov=0;for(const[a,z]of U)cov+=Math.max(0,Math.min(z,s1)-Math.max(a,s0));return[br,Math.min(1,cov/((s1-s0)||1))]});
+  const dRows=D.brigs.map((br,k,arr)=>{const s0=k*lineLen/arr.length,s1=(k+1)*lineLen/arr.length;let cov=0;for(const[a,z]of U)cov+=Math.max(0,Math.min(z,s1)-Math.max(a,s0));return[br,hold?1:Math.min(1,cov/((s1-s0)||1))]}); // a holding attack is made, and met, along the whole line
   const defMP=dRows.reduce((t,[br,f])=>t+br.mp*f,0)||1;
   const aRows=[];let atkMP=0,atkPW=0;
-  const atkParts=C.map(({A,c})=>{const a=agg(A),f=Math.min(1,(c.hi-c.lo)/(attackKm(A)*1000)),pin=pins.has(A.id),brk=onFront&&!pin?a.brk:0,p=(a.atk+brk)*a.str,mp=a.mp*f*(pin&&!hold?share:1);
+  const atkParts=C.map(({A,c})=>{const a=agg(A),f=hold?1:Math.min(1,(c.hi-c.lo)/(attackKm(A)*1000)),pin=pins.has(A.id),brk=onFront&&!pin?a.brk:0,p=(a.atk+brk)*a.str,mp=a.mp*f*(pin&&!hold?share:1);
     atkMP+=mp;atkPW+=p*mp;for(const br of A.brigs)aRows.push([br,f,pin]);
     return{u:A.id,atk:Math.round(a.atk),brk:Math.round(brk),str:+a.str.toFixed(2),power:+p.toFixed(1),eng:+f.toFixed(2),mp:Math.round(mp)}});
   const atkP=atkPW/(atkMP||1),ratio=atkMP/defMP,odds=atkP/defP*Math.sqrt(ratio);

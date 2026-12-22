@@ -9,6 +9,7 @@ const SUP_BRIG=BRIG.inf.use; // road capacity is counted in basic infantry briga
 const SUP_BRIGS=[30,18,9,6]; // brigades each class of road can keep supplied: motorway, highway, rural highway, main road
 const SUPCAP=SUP_BRIGS.map(n=>n*SUP_BRIG);
 const SUP_K=[1,1.1,1.5,2];
+const SUP_RANGE=300; // how far from its depot a unit can be supplied, km by road
 // ground taken in battle: supply follows a day after the fighting, then pushes into it along the roads about OCC_KMH km
 // an hour from where it was held before; units standing on it get only OCC_SHARE of what they draw
 const OCC_DELAY=24,OCC_KMH=1,OCC_SHARE=.75;
@@ -125,15 +126,16 @@ async function computeSupply(side){
         const[sh,lo]=f.len<e.len?[f,e]:[e,f];if(along(sh).filter(q=>distTo(q[0],q[1],lo.g)<80).length>=2)T.push(ej)}}
     twinsOf.set(ei,T);return T};
   // from the depot out along the roads `open` allows: the cheapest way to every junction
-  async function grow(open,free,want){ // free: as if all taken ground were already open to supply; want: stop once these junctions are reached
+  async function grow(open,free,want,flat){ // flat: the shortest ways within SUP_RANGE, whatever the road
+    const K=flat?[1,1,1,1]:SUP_K; // free: as if all taken ground were already open to supply; want: stop once these junctions are reached
     const g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),heap=[],dSeed=new Map(),occ=new Float64Array(n); // occ: metres of taken ground on the way // dSeed: node -> the stretch of road from the depot to it
     const hpush=(f,v)=>{heap.push([f,v]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
     const hpop=()=>{const top=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top};
-    for(const s of S){if(!open(s.e)||dupe(s.e))continue;const e=E[s.e];for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=dist*SUP_K[e.c];if(c<g[v]&&!badNode(v)&&!lineFoe(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;dSeed.set(v,{s,end:v===e.a?0:e.len});hpush(c,v)}}}
+    for(const s of S){if(!open(s.e)||dupe(s.e))continue;const e=E[s.e];for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=dist*K[e.c];if(c<g[v]&&!badNode(v)&&!lineFoe(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;dSeed.set(v,{s,end:v===e.a?0:e.len});hpush(c,v)}}}
     const done=new Uint8Array(n);let togo=want?want.size:-1,ops=0;
     while(heap.length&&togo){const[c,v]=hpop();if(done[v])continue;done[v]=1;if(want&&want.has(v))togo--;
       if(!(++ops&511))await supYield();
-      for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a;if(w>=n||!inBox(w)||badNode(w)||badEdge(ei)||!open(ei))continue;const cw=c+e.len*SUP_K[e.c];
+      for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a;if(w>=n||!inBox(w)||badNode(w)||badEdge(ei)||!open(ei))continue;const cw=c+e.len*K[e.c];if(flat&&cw>SUP_RANGE*1000)continue;
         if(cw>=g[w])continue;const rw=reachAt(w),ow=rw<0?0:occ[v]+e.len;if(ow>rw&&rw>=0&&!free)continue;
         g[w]=cw;via[w]=ei;occ[w]=ow;dSeed.delete(w);hpush(cw,w)}}
     return{g,via,dSeed,occ};
@@ -164,8 +166,9 @@ async function computeSupply(side){
       if(r<0||d<=r)live.push({e:ei,g:e.g});
       else{const ok=Math.max(0,r-(d-e.len)),cut=from+(to>from?ok:-ok);if(ok>0)live.push({e:ei,g:subRoad(e,from,cut)});rest.push({g:subRoad(e,cut,to)});stop=true}
       cur=nx}
-    rest.push({g:w.first.g});return{live,rest};
+    rest.push({g:w.first.g});return{live,rest,km:w.km};
   }
+  const tooFar=km=>`Out of supply range: ${dkm(km,0)} by road from ${esc(D.name)} (depots reach ${dkm(SUP_RANGE,0)}).`;
   for(const u of us){
     // where it links to the roads from: itself, or, holding a sector, the point of its stretch of front nearest a road
     const Q=linkPts(u),friendly=c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])};
@@ -176,9 +179,14 @@ async function computeSupply(side){
     let C=lk.C;const from=lk.q;
     const C0=C[0];C=C.filter(c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])});
     if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[from,[t[1],t[0]]]});continue}
-    const w=wayHome(C,T0,all),at=subRoad(E[C[0].e],C[0].s,C[0].s);
+    let w=wayHome(C,T0,all);const at=subRoad(E[C[0].e],C[0].s,C[0].s);
+    // the cheapest way home is out of range: is there a shorter one, by lesser roads?
+    if(w&&w.km>SUP_RANGE){const far=w.km;w=null;
+      if(map.distance(u.pos,D.pos)<SUP_RANGE*1000+RESUP_MAX_MI*1609.34){w=wayHome(C,SC.Tshort||(SC.Tshort=await grow(all,false,null,true)),all);if(w&&w.km>SUP_RANGE)w=null}
+      if(!w){res.set(u.id,{ok:false,why:tooFar(far),conn:[from,[at[1],at[0]]]});continue}}
     if(!w){const tu=takenAt(u.pos[1],u.pos[0]);
       const wt=tu!==null&&tu>-Infinity?await waiting(C):null;
+      if(wt&&wt.km>SUP_RANGE){res.set(u.id,{ok:false,why:tooFar(wt.km),conn:[from,[at[1],at[0]]]});continue}
       res.set(u.id,{ok:false,wait:wt,why:tu!==null&&tu>-Infinity&&!wt?'Cut off: no road leads back to the depot without crossing enemy ground.':tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${dkm(OCC_KMH*24,0)} a day along the roads).`):'Cut off: no road back to the depot.',conn:[from,[at[1],at[0]]]});continue}
     const r={ok:true,conn:[from,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
     res.set(u.id,r);W.push({r,C,w});
@@ -198,7 +206,7 @@ async function computeSupply(side){
     // the junctions their roads lead to: the search can stop once it has reached all of them
     const want=new Set();for(const x of short)for(const c of x.C){want.add(E[c.e].a);want.add(E[c.e].b)}
     for(const x of short){if(!T){if(grows++>=16)break;T=await grow(open,false,want)}
-      const w2=wayHome(x.C,T,open);if(!w2)continue;const t2=take(w2.path,x.want);
+      const w2=wayHome(x.C,T,open);if(!w2||w2.km>SUP_RANGE)continue;const t2=take(w2.path,x.want);
       if(t2.room>0){x.want-=t2.room;x.r.extra.push(w2)}if(t2.tight!=null||t2.room<=0)T=null}}
   for(const x of W){x.r.drawn=x.r.need-x.want;x.r.got=x.r.drawn*(x.r.occ?OCC_SHARE:1);if(x.want<=1e-6)x.r.tight=null}
   // what more could still get through to each road along the routes drawn: the room on the tightest road between it and
@@ -283,10 +291,41 @@ map.on('mouseout',()=>supHover(null));
 function drawDepots(){
   depLayer.clearLayers();
   for(const d of depots){
+    const mv=ddrag&&ddrag.d===d&&ddrag.moved,at=mv?ddrag.at:d.pos;
+    if(mv)L.circle(at,{radius:SUP_RANGE*1000,color:COL[d.side],weight:2,dashArray:'8 7',fillOpacity:.04,interactive:false}).addTo(depLayer);
     const svg=`<svg width="34" height="24" viewBox="0 0 34 24"><rect x="1.5" y="1.5" width="31" height="21" rx="2" fill="${TINT[d.side]}" stroke="${DARK[d.side]}" stroke-width="2"/><line x1="1.5" y1="16" x2="32.5" y2="16" stroke="${DARK[d.side]}" stroke-width="2"/></svg>`;
-    L.marker(d.pos,{icon:L.divIcon({className:'depot',html:svg+`<span>${esc(d.name)} depot</span>`,iconSize:[34,24],iconAnchor:[17,12]}),keyboard:false,interactive:false,zIndexOffset:-500}).addTo(depLayer);
+    L.marker(at,{icon:L.divIcon({className:'depot',html:svg+`<span>${esc(d.name)} depot</span>`,iconSize:[34,24],iconAnchor:[17,12]}),keyboard:false,interactive:false,zIndexOffset:-500}).addTo(depLayer);
   }
 }
+/* ---------- drag a depot somewhere else (Move tool, instant mode): anywhere on land its side holds ---------- */
+let ddrag=null;
+function depotAt(e){if(tool!=='pan'||mmode!=='instant')return null;const p=map.mouseEventToLayerPoint(e);
+  return depots.find(d=>{const q=lp(d.pos);return Math.abs(p.x-q.x)<=19&&Math.abs(p.y-q.y)<=14})||null}
+el.addEventListener('pointerdown',e=>{
+  if(e.button!==0||space||e.target.closest('.leaflet-control'))return;const d=depotAt(e);if(!d||unitAt(e))return;
+  e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
+  const p=map.mouseEventToLayerPoint(e);ddrag={d,p0:p,off:lp(d.pos).subtract(p),at:d.pos,moved:false};
+},true);
+el.addEventListener('pointermove',e=>{
+  if(!ddrag){el.classList.toggle('ondepot',!e.buttons&&!!depotAt(e)&&!unitAt(e));return}
+  const p=map.mouseEventToLayerPoint(e);if(!ddrag.moved&&p.distanceTo(ddrag.p0)<4)return;
+  if(!ddrag.moved){ddrag.moved=true;el.classList.add('bending')}
+  ddrag.at=toLL(p.add(ddrag.off));drawDepots();
+  $('hint').textContent=`${ddrag.d.name} depot: it supplies units up to ${dkm(SUP_RANGE,0)} away by road (the circle is that in a straight line).`;
+});
+const endDdrag=ok=>{
+  if(!ddrag)return;const{d,at:to,moved}=ddrag,was=d.pos;ddrag=null;el.classList.remove('bending');if(!moved)return;
+  quietUntil=Date.now()+300;
+  const no=why=>{drawDepots();if(why)flash(why)};
+  if(!ok)return no();
+  const T=toW(to),own=holds(d.side,T)||heldTest(d.side)(to[1],to[0]);
+  if(!own)return no(`A depot has to stand on ground ${sideName(d.side)} holds.`);
+  const go=()=>{if(!depots.includes(d))return;if(wetLL(to))return no('That\u2019s water: put the depot on land.');
+    commit();d.pos=to;drawDepots();supplyTick();save();flash(`${d.name} depot moved ${dkm(map.distance(was,to)/1000,0)}. Supply routes are being worked out again.`)};
+  ensureWaterLL([to],0).then(go,go);
+};
+el.addEventListener('pointerup',()=>endDdrag(true));
+el.addEventListener('pointercancel',()=>endDdrag(false));
 function supplyLine(u){
   const R=supRes[u.side],r=R&&R.units.get(u.id);
   if(!depots.some(d=>d.side===u.side))return'No supply depot on this side.';
@@ -304,6 +343,7 @@ function setSupplyOn(on){
 }
 $('supLegend').innerHTML=`<div class="sup-grad"></div><div class="sup-ends"><span>Plenty left</span><span>None left</span></div>`+
   RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${SUP_BRIGS[i]} inf. brigades</span>`).join('')+
+  `<small>A depot supplies units up to ${dkm(SUP_RANGE,0)} away by road. Drag it with the Move tool (instant) to move it. </small>`+
   '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: the share of each road\'s own capacity still free (red: full, though the units it feeds may still get all they need).</small>';
 $('supplyTog').onclick=()=>{setSupplyOn(!supplyOn);save()};
 
