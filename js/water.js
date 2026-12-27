@@ -3,7 +3,7 @@
    (OpenStreetMap, ODbL). Units can't stand on water, orders cross it only by a bridge (a road over it), and no part
    of a front over water can be held as a sector. */
 let WIDX=null,widxP=null;const wtiles=new Map(),wdata=new Map();
-function waterIndex(){return widxP||(widxP=fetch('water/index.json').then(r=>{if(!r.ok)throw new Error('no water index');return r.json()}).then(j=>WIDX=j).catch(e=>{widxP=null;throw e}))}
+function waterIndex(){return widxP||(widxP=fetch('water/index.json?v='+BUILD).then(r=>{if(!r.ok)throw new Error('no water index');return r.json()}).then(j=>WIDX=j).catch(e=>{widxP=null;throw e}))}
 function loadWater(k){
   if(wtiles.has(k))return wtiles.get(k);
   const p=!WIDX.tiles[k]?Promise.resolve(wdata.set(k,[])):fetch(`water/t/${k}.bin.gz`).then(r=>{if(!r.ok)throw new Error('water tile '+k);return gunzip(r)}).then(B=>{

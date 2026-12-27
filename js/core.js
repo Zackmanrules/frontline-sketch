@@ -101,7 +101,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=122;
+const BUILD=123;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -119,11 +119,12 @@ const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"
   {name:"Barbarossa with opening orders, 22 June 1941",start:"1941-06-22T03:00",view:[52.3,24.5,7],data:"barbarossa",units:[],orders:true}]; // its units and depots come with its data
 // scenario ground is loaded only when it's needed (the US one is about 2 MB)
 const DEFAULT_SCEN='us';
+// (fetched with the build number, like the scripts, so a browser never pairs new code with an old copy)
 const SCEN_FILES={normandy:'scenarios/normandy.js',us:'scenarios/us.js',barbarossa:'scenarios/barbarossa.js'};
 function ensureData(id){
   if(window.SCENARIO_DATA&&SCENARIO_DATA[id])return Promise.resolve();
   if(!SCEN_FILES[id])return Promise.reject(new Error('unknown scenario '+id));
-  return new Promise((ok,no)=>{const s=document.createElement('script');s.src=SCEN_FILES[id];s.onload=()=>SCENARIO_DATA[id]?ok():no(new Error('no data'));s.onerror=()=>no(new Error('could not load '+id));document.head.appendChild(s)});
+  return new Promise((ok,no)=>{const s=document.createElement('script');s.src=SCEN_FILES[id]+'?v='+BUILD;s.onload=()=>SCENARIO_DATA[id]?ok():no(new Error('no data'));s.onerror=()=>no(new Error('could not load '+id));document.head.appendChild(s)});
 }
 const BASES={
   map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,keepBuffer:4,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],

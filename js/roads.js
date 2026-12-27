@@ -12,7 +12,7 @@ let RIDX=null,ridxP=null,omode='draw',mmode='instant',fmode='draw',roadsOn=false
 const RG={key:new Map(),X:[],Y:[],adj:[],E:[],grid:new Map()}; // the joined network, lon/lat degrees
 const rtiles={d:new Map(),c:new Map()};
 function roadIndex(){
-  return ridxP||(ridxP=fetch('roads/index.json').then(r=>{if(!r.ok)throw new Error('no road index');return r.json()}).then(j=>RIDX=j).catch(e=>{ridxP=null;throw e}));
+  return ridxP||(ridxP=fetch('roads/index.json?v='+BUILD).then(r=>{if(!r.ok)throw new Error('no road index');return r.json()}).then(j=>RIDX=j).catch(e=>{ridxP=null;throw e}));
 }
 async function gunzip(r){
   const b=new Uint8Array(await r.arrayBuffer());
