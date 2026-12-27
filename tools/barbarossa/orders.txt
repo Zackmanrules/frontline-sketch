@@ -1,0 +1,116 @@
+# Opening orders, about the first week. "# " comment, "@" order group, then: unit's map label : place lat,lon; place lat,lon; ...
+# "unit : hold" is a holding attack on the enemy sector nearest to it.
+@ Army Group North: first wave
+291 Inf : Kretinga 55.89,21.24; Skuodas 56.27,21.53; Liepaja 56.47,21.12
+61 Inf : Gargzdai 55.71,21.40; Plunge 55.91,21.85
+217 Inf : Rietavas 55.72,21.93; Telsiai 55.97,22.19
+21 Inf : Laukuva 55.62,22.24; Varniai 55.74,22.37
+11 Inf : Silale 55.49,22.18; Kraziai 55.60,22.69
+1 Inf : Taurage 55.25,22.29; Skaudvile 55.41,22.58; Kelme 55.63,22.93; Siauliai 55.90,23.25
+1 Pz : Taurage 55.25,22.29; Skaudvile 55.41,22.58; Siluva 55.53,23.22; Panevezys 55.73,24.35; Jekabpils 56.49,25.85
+269 Inf : Erzvilkas 55.26,22.71; Raseiniai 55.36,23.05; Krekenava 55.54,24.10
+6 Pz : Erzvilkas 55.26,22.71; Raseiniai 55.38,23.12; Ramygala 55.51,24.30; Rokiskis 55.96,25.58; Livani 56.35,26.17
+290 Inf : Jurbarkas 55.08,22.77; Ariogala 55.26,23.48; Ukmerge 55.25,24.76
+8 Pz : Jurbarkas 55.08,22.77; Ariogala 55.26,23.48; Ukmerge 55.25,24.76; Utena 55.50,25.60; Daugavpils 55.87,26.53
+30 Inf : Sakiai 54.95,23.05; Vilkija 55.04,23.58; Kedainiai 55.29,23.97
+126 Inf : Griskabudis 54.85,23.17; Kaunas north 54.98,23.80
+32 Inf : Pilviskiai 54.72,23.22; Kaunas 54.90,23.88
+12 Inf : Vilkaviskis 54.65,23.03; Kazlu Ruda 54.75,23.49; Kaunas south 54.84,23.92
+121 Inf : Virbalis 54.63,22.82; Vilkaviskis 54.63,23.05; Kaunas 54.88,23.95
+122 Inf : Marijampole 54.56,23.35; Prienai 54.63,23.94
+123 Inf : Kalvarija 54.41,23.22; Balbieriskis 54.53,23.88
+@ Army Group North: follow-up
+36 Mot : Taurage 55.25,22.29; Skaudvile 55.41,22.58; Siluva 55.53,23.22; Panevezys 55.73,24.35
+3 Mot : Jurbarkas 55.08,22.77; Ariogala 55.26,23.48; Ukmerge 55.25,24.76; Utena 55.50,25.60; Zarasai 55.71,26.20
+Totenkopf : Jurbarkas 55.08,22.77; Ariogala 55.26,23.48; Ukmerge 55.25,24.76
+58 Inf : Silute 55.35,21.50; Svekna 55.51,21.62; Rietavas 55.72,21.93
+253 Inf : Vilkaviskis 54.65,23.03; Kaunas 54.88,23.88
+@ Army Group Centre: first wave
+7 Pz : Simnas 54.39,23.65; Alytus 54.40,24.05; Vilnius 54.66,25.25; Maladzyechna 54.31,26.85; Smalyavichy 54.03,28.07
+20 Pz : Lazdijai 54.23,23.52; Alytus 54.38,24.07; Ashmyany 54.42,25.94; Minsk 53.97,27.50
+12 Pz : Merkine 54.16,24.18; Varena 54.22,24.57; Voranava 54.15,25.31; Valozhyn 54.09,26.53; Minsk 53.88,27.35
+26 Inf : Kalvarija 54.41,23.22; Prienai 54.60,23.95
+6 Inf : Simnas 54.39,23.65; Alytus 54.42,24.03; Aukstadvaris 54.56,24.50
+5 Inf : Seirijai 54.23,23.82; Daugai 54.37,24.30; Rudiskes 54.52,24.83
+35 Inf : Merkine 54.16,24.18; Varena 54.22,24.57
+161 Inf : Porechye 53.89,24.14; Vasilishki 53.78,24.85
+28 Inf : Sopotskin 53.83,23.66; Grodno 53.72,23.86; Skidel 53.59,24.25
+8 Inf : Lipsk 53.73,23.40; Grodno 53.67,23.80
+256 Inf : Augustow 53.83,23.02; Dabrowa 53.65,23.35; Kuznica 53.51,23.65; Krynki 53.27,23.77
+162 Inf : Augustow 53.83,22.95; Sztabin 53.68,23.10; Suchowola 53.58,23.10
+129 Inf : Rajgrod 53.73,22.69; Goniadz 53.49,22.74
+102 Inf : Grajewo 53.65,22.45; Osowiec 53.48,22.65
+87 Inf : Szczuczyn 53.56,22.29; Radzilow 53.41,22.41; Wizna 53.19,22.38
+258 Inf : Nowogrod 53.23,21.88; Lomza 53.18,22.07
+23 Inf : Sniadowo 53.04,21.99; Lapy 52.99,22.88
+7 Inf : Zambrow 52.99,22.24; Bialystok 53.09,23.10
+268 Inf : Czyzew 52.80,22.31; Wysokie Mazowieckie 52.92,22.51; Suraz 52.95,22.96
+263 Inf : Ciechanowiec 52.68,22.50; Bransk 52.74,22.84; Zabludow 53.01,23.34
+137 Inf : Bransk 52.70,22.90; Bielsk 52.77,23.19; Narew 52.91,23.52
+292 Inf : Bocki 52.65,23.04; Hajnowka 52.74,23.58
+252 Inf : Siemiatycze 52.43,22.86; Kleszczele 52.57,23.33; Bialowieza 52.70,23.87
+134 Inf : Milejczyce 52.52,23.13; Kamyanyuki 52.56,23.80
+131 Inf : Vysokaye 52.37,23.37; Kamyanyets 52.40,23.82; Shereshevo 52.55,24.21
+17 Pz : Kamyanyets 52.38,23.84; Pruzhany 52.56,24.46; Slonim 53.09,25.32; Baranavichy 53.13,26.00; Stowbtsy 53.48,26.74; Minsk 53.83,27.50
+18 Pz : Vidamlya 52.31,23.80; Pruzhany 52.54,24.46; Slonim 53.07,25.32; Baranavichy 53.10,26.00; Nyasvizh 53.22,26.68; Uzda 53.46,27.21
+167 Inf : Vidamlya 52.31,23.80; Pruzhany 52.54,24.40
+31 Inf : Zhabinka 52.20,24.02; Kobryn 52.24,24.33
+45 Inf : Brest 52.09,23.70
+34 Inf : Brest south 52.03,23.78; Kobryn 52.17,24.30
+4 Pz : Kobryn 52.21,24.36; Byaroza 52.53,24.98; Ivatsevichy 52.71,25.34; Sinyawka 52.96,26.48; Slutsk 53.03,27.52
+3 Pz : Malaryta road 51.92,24.00; Kobryn 52.20,24.38; Byaroza 52.51,24.99; Ivatsevichy 52.70,25.36; Slutsk 53.01,27.58; Babruysk 53.14,29.15
+1 Cav : Malaryta 51.79,24.08; Dzivin 51.96,24.58; Drahichyn 52.19,25.15; Pinsk 52.12,26.07
+267 Inf : Malaryta 51.77,24.08; Kobryn 52.15,24.38
+@ Army Group Centre: follow-up
+19 Pz : Merkine 54.16,24.18; Varena 54.22,24.57; Halshany 54.25,26.02; Valozhyn 54.09,26.53
+14 Mot : Simnas 54.39,23.65; Alytus 54.40,24.05; Vilnius 54.68,25.22
+20 Mot : Lazdijai 54.23,23.52; Alytus 54.38,24.07; Ashmyany 54.42,25.94
+18 Mot : Merkine 54.16,24.18; Varena 54.22,24.57; Voranava 54.15,25.31
+29 Mot : Kamyanyets 52.38,23.84; Pruzhany 52.56,24.46; Slonim 53.09,25.32; Zelva 53.15,24.82
+10 Mot : Kobryn 52.21,24.36; Byaroza 52.53,24.98; Ivatsevichy 52.71,25.34; Sinyawka 52.96,26.48
+10 Pz : Brest 52.06,23.72; Kobryn 52.21,24.36; Pruzhany 52.56,24.46; Slonim 53.09,25.32
+SS Reich : Brest 52.06,23.72; Kobryn 52.21,24.36; Byaroza 52.53,24.98
+GD : Brest 52.06,23.72; Kobryn 52.21,24.36; Pruzhany 52.56,24.46
+17 Inf : Ciechanowiec 52.68,22.50; Bransk 52.74,22.84
+78 Inf : Siemiatycze 52.43,22.86; Bielsk 52.77,23.19
+221 Sec : Zambrow 52.99,22.24; Bialystok 53.13,23.10
+@ Army Group South: first wave
+56 Inf : Lyuboml 51.22,24.03; Kovel 51.20,24.66
+62 Inf : Lyuboml 51.12,24.10; Turiisk 51.08,24.53
+299 Inf : Volodymyr 50.90,24.32; Rozhyshche 50.92,25.27
+298 Inf : Volodymyr 50.85,24.32; Lutsk 50.75,25.30
+111 Inf : Volodymyr south 50.74,24.40; Torchyn 50.76,25.00; Dubno 50.48,25.65
+44 Inf : Lokachi 50.73,24.65; Lutsk 50.72,25.30
+75 Inf : Horokhiv 50.50,24.76; Lutsk south 50.60,25.20
+57 Inf : Sokal 50.48,24.30; Radekhiv 50.28,24.64; Berestechko 50.36,25.11
+297 Inf : Chervonohrad 50.39,24.23; Radekhiv 50.24,24.60; Toporiv 50.12,24.80
+9 Inf : Velyki Mosty 50.24,24.14; Kamianka-Buzka 50.10,24.35; Busk 49.97,24.61
+262 Inf : Uhniv 50.35,23.78; Velyki Mosty 50.22,24.10
+24 Inf : Rava-Ruska 50.25,23.62; Zhovkva 50.06,23.97; Lviv 49.90,24.05
+295 Inf : Mahieriv 50.13,23.69; Zhovkva 50.04,23.92; Lviv 49.88,24.00
+296 Inf : Nemyriv 50.11,23.44; Ivano-Frankove 49.90,23.76
+71 Inf : Lubaczow 50.16,23.12; Nemyriv 50.08,23.42; Yavoriv 49.96,23.40
+1 Mtn : Oleszyce 50.14,22.96; Krakovets 49.96,23.16; Yavoriv 49.93,23.38; Lviv 49.83,23.92
+68 Inf : Wielkie Oczy 50.03,23.10; Krakovets 49.96,23.16
+257 Inf : Radymno 49.95,22.85; Sudova Vyshnia 49.80,23.37
+101 Lt : Przemysl 49.79,22.80; Mostyska 49.79,23.15
+444 Sec : hold
+@ Army Group South: follow-up
+14 Pz : Volodymyr 50.85,24.32; Lutsk 50.75,25.33; Klevan 50.74,25.98; Rivne 50.62,26.22
+11 Pz : Sokal 50.48,24.30; Stoianiv 50.37,24.64; Berestechko 50.36,25.11; Dubno 50.42,25.74; Ostroh 50.33,26.48
+13 Pz : Volodymyr 50.85,24.32; Lutsk 50.75,25.33; Rivne 50.62,26.22
+16 Pz : Sokal 50.48,24.30; Radekhiv 50.28,24.64; Berestechko 50.36,25.11; Kremenets 50.10,25.70
+9 Pz : Sokal 50.48,24.30; Radekhiv 50.28,24.64; Zolochiv 49.81,24.92
+16 Mot : Sokal 50.48,24.30; Berestechko 50.36,25.11; Dubno 50.42,25.74
+25 Mot : Volodymyr 50.85,24.32; Lutsk 50.75,25.33
+LSSAH : Volodymyr 50.85,24.32; Lutsk 50.75,25.33
+Wiking : Rava-Ruska 50.25,23.62; Zhovkva 50.06,23.97; Lviv 49.86,24.06
+168 Inf : Volodymyr 50.85,24.32; Lokachi 50.73,24.65
+97 Lt : Lubaczow 50.16,23.12; Nemyriv 50.08,23.42; Ivano-Frankove 49.90,23.76
+100 Lt : Radymno 49.95,22.85; Sudova Vyshnia 49.80,23.37; Horodok 49.80,23.68
+@ 11th Army: holding attacks on the Prut
+239 Inf : hold
+76 Inf : hold
+198 Inf : hold
+170 Inf : hold
+50 Inf : hold

@@ -200,7 +200,7 @@ function loadScenario(sc,quiet){
   if(!SCENARIO_DATA[sc.data]){flash(`Loading ${sc.name}\u2026`);ensureData(sc.data).then(()=>loadScenario(sc,quiet),()=>flash('Could not load that scenario.'));return}
   if(!quiet)commit();
   useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};terrMod={blue:new Set(),red:new Set()};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;battles=[];nextCombatH=null;battleSel=null;contacts=[];touching=new Set();
-  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(d.oob?oobUnits(d.oob):sc.units.map(u=>({...u})));selId=null;depots=structuredClone(d.depots||sc.depots||[]);supRes={blue:null,red:null};supSig='';supSeq++;drawDepots();resetGround();if(d.oob)manFronts();
+  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(d.oob?oobUnits(d.oob):sc.units.map(u=>({...u})));selId=null;depots=structuredClone(d.depots||sc.depots||[]);supRes={blue:null,red:null};supSig='';supSeq++;drawDepots();resetGround();if(d.oob)manFronts();if(sc.orders)openingOrders(d.orders);
   map.setView([sc.view[0],sc.view[1]],sc.view[2]);renderAll();save();
   // the lines face each other from the start: those contacts are nothing new
   if(d.oob){checkContacts();contacts=[];battlesUi();save()}
@@ -233,6 +233,17 @@ function manFronts(){
       const m=at((a+b)/2),v=unit(sub(at(b),at(a))),n=[-v[1],v[0]],o=1800*x.k,p=add(m,n,o);x.u.pos=fromW(holds(x.u.side,p)?p:add(m,n,-o))});
     }
   for(const f of feats)delete f._mp;
+}
+/* a scenario's opening orders, drawn but not started: [order group, [[unit's short name, [[lat, lon], ...] or 0]]]; 0 is a
+   holding attack on the nearest enemy sector in reach (none if there isn't one) */
+function openingOrders(list){
+  for(const[name,l]of list||[]){const g={id:newId(),name};ogroups.push(g);
+    for(const[sh,way]of l){const u=units.find(x=>x.side==='blue'&&x.sh===sh&&x.size!=='XXX');if(!u)continue;
+      if(way)u.order=[u.pos.slice(),...way.map(p=>p.slice())];
+      else{let best=null;
+        for(const D of units){if(D.side===u.side||pinWhy(u,D))continue;const S=secLine(D),r=projW(S,toW(u.pos));if(!best||r.d<best.d)best={d:r.d,D,q:r.q}}
+        if(!best)continue;u.order=[u.pos.slice(),fromW(best.q)];u.pin=best.D.id}
+      u.og=g.id}}
 }
 // with a lot of units on the map, symbols shrink as it zooms out: headquarters less than the divisions under them
 const CROWD=80;

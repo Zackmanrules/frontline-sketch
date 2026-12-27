@@ -9,6 +9,9 @@ domain, from github.com/nvkelso/natural-earth-vector, `geojson/`): `ne_10m_admin
 3. `python3 out.py`: both, plus the depots, into the scenario file
 
 Edit `oob.txt` to change units: one corps a line, each unit with its number, type and position; `F` puts it on the border.
+`orders.txt` holds the opening orders used by the second Barbarossa scenario, by order group, with towns as way points.
+`routes.json` is those orders after the game's own water routing (`routeOrderOverWater`, run in the page once per order):
+after changing an order, remove its line there or run it again.
 Strengths by nation and kind are at the top of `units.py`.
 `nudge.json` moves units that had no road within reach to the nearest one; depots are listed in `out.py`.
 

@@ -18,10 +18,25 @@ if os.path.exists('nudge.json'):
         for u in c[3]:
             if u[0] in N:u[6:8]=N[u[0]]
 t['oob']=o
+# the opening orders: [order group, [[unit's label, way points, or 0 for a holding attack]]]
+O=[];have={u[1] for c in o if c[0]=='blue' for u in c[3]}
+for ln in open('orders.txt'):
+    ln=ln.strip()
+    if not ln or ln[0]=='#':continue
+    if ln[0]=='@':O.append([ln[1:].strip(),[]]);continue
+    u,way=[x.strip() for x in ln.split(' : ')];assert u in have,u;assert not any(u==x[0] for g in O for x in g[1]),u
+    O[-1][1].append([u,0 if way=='hold' else [[float(x) for x in w.split()[-1].split(',')] for w in way.split(';')]])
+# the same orders taken round lakes or over bridges by the game itself (routes.json, see the README)
+if os.path.exists('routes.json'):
+    W=json.load(open('routes.json'))
+    for g in O:
+        for x in g[1]:
+            if x[1] and x[0] in W:x[1]=W[x[0]]
+t['orders']=O
 js="""/* Operation Barbarossa, 22 June 1941. Blue: the Axis (Germany, Romania, Slovakia, Hungary); red: the Soviet Union.
    Ground: modern outlines (Natural Earth 1:10m, public domain, simplified to ~700 m) cut along the 1939-41 German-Soviet
    line, with a ~2.5 km no-man's land; 50 km tiles (Web Mercator metres). Finland and the far north are left out.
-   oob: the order of battle; its format is described at oobUnits in js/render.js. Built by tools/barbarossa. */
+   oob: the order of battle, orders: the opening attacks; formats at oobUnits and openingOrders in js/render.js. Built by tools/barbarossa. */
 window.SCENARIO_DATA=window.SCENARIO_DATA||{};
 SCENARIO_DATA.barbarossa="""+json.dumps(t,separators=(',',':'),ensure_ascii=False)+';\n'
 open('../../scenarios/barbarossa.js','w').write(js);print(len(js))

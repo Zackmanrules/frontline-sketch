@@ -101,7 +101,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=121;
+const BUILD=122;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -115,7 +115,8 @@ const gzRenderer=L.svg({pane:'grayzone',padding:1.5}),gzLayer=L.layerGroup().add
 const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"1944-07-24T06:00",view:[49.17,-0.9,10],data:"normandy",units:[]},
   {name:"United States today: the South secedes, Virginia stays",start:"2026-06-01T06:00",view:[36.2,-86.5,6],data:"us",units:[],
    depots:[{side:"blue",name:"Richmond",pos:[37.5407,-77.436]},{side:"red",name:"Charlotte",pos:[35.2271,-80.8431]}]},
-  {name:"Barbarossa, 22 June 1941",start:"1941-06-22T03:00",view:[51.6,24.5,6],data:"barbarossa",units:[]}]; // its units and depots come with its data
+  {name:"Barbarossa, 22 June 1941",start:"1941-06-22T03:00",view:[51.6,24.5,6],data:"barbarossa",units:[]},
+  {name:"Barbarossa with opening orders, 22 June 1941",start:"1941-06-22T03:00",view:[52.3,24.5,7],data:"barbarossa",units:[],orders:true}]; // its units and depots come with its data
 // scenario ground is loaded only when it's needed (the US one is about 2 MB)
 const DEFAULT_SCEN='us';
 const SCEN_FILES={normandy:'scenarios/normandy.js',us:'scenarios/us.js',barbarossa:'scenarios/barbarossa.js'};
