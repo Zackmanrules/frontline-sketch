@@ -77,8 +77,9 @@ function nearness(P,b){const out=boxDist(P,b);if(out>0)return b.fw+out;let d=Inf
 function checkContacts(movers=[]){
   boxNow=new Map();for(const u of units){const b=boxOf(u);if(b)boxNow.set(u.id,b)}
   const now=new Set(),fresh=[];
+  const reds=[];for(const B of units){const b=B.side==='red'&&boxNow.get(B.id);if(b)reds.push([B,b])}
   for(const A of units){const a=A.side==='blue'&&boxNow.get(A.id);if(!a)continue;
-    for(const B of units){if(B.side!=='red')continue;const b=boxNow.get(B.id);if(!b||!boxesTouch(a,b))continue;
+    for(const[B,b]of reds){if(!boxesTouch(a,b))continue;
       const key=A.id+'|'+B.id;now.add(key);if(!touching.has(key))fresh.push([A,B])}}
   const ended=[...touching].some(k=>!now.has(k)),was=touching;touching=now;
   // a moving unit touching an enemy that holds a sector carries on until its box reaches that unit's line, then attacks it

@@ -45,18 +45,21 @@ function linkPts(u){
   for(let i=0;i<=n;i++)o.push([a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n]);return o;
 }
 // the supply search gives the page a frame now and then (every ~8 ms of work) rather than freezing it while it runs
-let supBudget=0;
-const supYield=()=>{if(performance.now()<supBudget)return;return new Promise(r=>setTimeout(r)).then(()=>{supBudget=performance.now()+8})};
+let supBudget=0,supBusy=false,supTook=0; // supBusy: a recompute is under way; supTook: how long the last one took (ms)
+const supYield=()=>{if(performance.now()<supBudget)return;return new Promise(r=>running&&!document.hidden?requestAnimationFrame(()=>setTimeout(r)):setTimeout(r)).then(()=>{supBudget=performance.now()+8})};
 async function computeSupply(side){
   supBudget=performance.now()+8;
-  const D=depots.find(d=>d.side===side),us=units.filter(u=>u.side===side);
-  if(!D||!us.length)return null;
+  const us=units.filter(u=>u.side===side),mine=depots.filter(d=>d.side===side);
+  if(!mine.length||!us.length)return null;
+  // a side can have several depots: those with a unit anywhere near their range (or, if none, the nearest) supply it
+  const reachM=SUP_RANGE*1000+RESUP_MAX_MI*1609.34,far=d=>us.reduce((m,u)=>Math.min(m,map.distance(d.pos,u.pos)),Infinity),dd0=mine.map(d=>[far(d),d]).sort((a,b)=>a[0]-b[0]);
+  const Ds=dd0.filter(([m],i)=>!i||m<reachM).map(x=>x[1]),depKey=Ds.map(d=>d.pos.join()).sort().join(';');
   await roadIndex();
-  const pts=[D.pos,...us.map(u=>u.pos)],lons=pts.map(p=>p[1]),lats=pts.map(p=>p[0]);
+  const pts=[...Ds.map(d=>d.pos),...us.map(u=>u.pos)],lons=pts.map(p=>p[1]),lats=pts.map(p=>p[0]);
   // the area searched, rounded out to whole degrees so it stays put while units move about inside it
   let bx=[Math.floor(Math.min(...lons))-1,Math.floor(Math.min(...lats))-1,Math.ceil(Math.max(...lons))+1,Math.ceil(Math.max(...lats))+1];
   // ...and it only grows (a unit crossing a degree line inside it doesn't start the search over)
-  const pb=supCache[side]&&supCache[side].bx;
+  const thId=theaterId,pb=supCache[side]&&supCache[side].th===thId&&supCache[side].bx; // (on the same map)
   if(pb)bx=bx[0]>=pb[0]&&bx[1]>=pb[1]&&bx[2]<=pb[2]&&bx[3]<=pb[3]?pb:[Math.min(bx[0],pb[0]),Math.min(bx[1],pb[1]),Math.max(bx[2],pb[2]),Math.max(bx[3],pb[3])];
   // the coarse level (big roads only) over the whole box; near the depot and units, the detailed level for every coarse
   // tile there, all of it, so the detailed roads can stand in for the coarse ones (the same roads, drawn twice)
@@ -65,14 +68,14 @@ async function computeSupply(side){
   await Promise.all([...tilesIn('c',...bx).map(k=>loadTile('c',k)),...pts.flatMap(near)].map(p=>p.catch(()=>null)));
   // what doesn't depend on where the units are (which roads are in enemy hands, duplicates, twins, the tree out from the
   // depot) is kept between recomputes until the ground, the roads loaded, the depot or the area changes
-  const tkN=((marks.taken&&marks.taken[side])||[]).length,ckey=[terrVer,RG.X.length,RG.E.length,rtiles.d.size,bx.join(),D.pos.join(),tkN?Math.floor(clockH):0].join('|');
+  const tkN=((marks.taken&&marks.taken[side])||[]).length,ckey=[terrVer,RG.X.length,RG.E.length,rtiles.d.size,bx.join(),depKey,tkN?Math.floor(clockH):0].join('|');
   // While the clock runs it is rebuilt at most every SUP_STALE_MS: in between, a change (ground taken in a push, road
   // tiles loaded as units travel) waits for the next rebuild, though each unit's own link to the roads is still checked
   // against the ground as it is (units keep a degree of the area around them, so none outruns it meanwhile). Paused, or
   // when the depot moved, it is rebuilt at once.
   let SC=supCache[side];
-  const fresh=()=>supCache[side]={key:ckey,bx,dep:D.pos.join(),built:performance.now(),covered:new Map(),edgeBad:new Map(),twinsOf:new Map(),nodeBad:new Int8Array(RG.X.length),nodeReach:new Float64Array(RG.X.length).fill(NaN),T0:null,Tfree:null};
-  if(!SC||SC.key!==ckey&&(!running||SC.dep!==D.pos.join()||performance.now()-SC.built>SUP_STALE_MS))SC=fresh();
+  const fresh=()=>supCache[side]={key:ckey,th:thId,bx,dep:depKey,built:performance.now(),covered:new Map(),edgeBad:new Map(),twinsOf:new Map(),nodeBad:new Int8Array(RG.X.length),nodeReach:new Float64Array(RG.X.length).fill(NaN),T0:null,Tfree:null};
+  if(!SC||SC.key!==ckey&&(!running||SC.dep!==depKey||performance.now()-SC.built>Math.max(SUP_STALE_MS,4*supTook)))SC=fresh();
   else if(SC.nodeBad.length<RG.X.length){ // roads loaded since: room for them in the per-junction caches (the trees stay as built)
     const nb=new Int8Array(RG.X.length);nb.set(SC.nodeBad);SC.nodeBad=nb;
     const nr=new Float64Array(RG.X.length).fill(NaN);nr.set(SC.nodeReach);SC.nodeReach=nr;
@@ -100,10 +103,10 @@ async function computeSupply(side){
   const takenAt=(lon,lat)=>{const q=toW([lat,lon]);if(!mineG.some(g=>inB(q,g)))return null;let t=-Infinity;for(const e of tk)if(e.t>t&&inB(q,e))t=e.t;return t};
   const reachOf=t=>t===null?-1:t===-Infinity?Infinity:Math.max(0,clockH-t-OCC_DELAY)*OCC_KMH*1000;
   const nodeReach=SC.nodeReach,reachAt=v=>{if(Number.isNaN(nodeReach[v]))nodeReach[v]=reachOf(takenAt(X[v],Y[v]));return nodeReach[v]};
-  let S=nearRoads(D.pos[1],D.pos[0],5000);if(!S.length)S=nearRoads(D.pos[1],D.pos[0],15000);
-  if(!S.length)return{side,depot:D,units:new Map(us.map(u=>[u.id,{ok:false,why:'Its depot is not near a road.'}])),load:new Map()};
+  const S=Ds.flatMap(d=>{let s=nearRoads(d.pos[1],d.pos[0],5000);if(!s.length)s=nearRoads(d.pos[1],d.pos[0],15000);return s.map(x=>({...x,dp:d}))});
+  if(!S.length)return{side,units:new Map(us.map(u=>[u.id,{ok:false,why:'Its depot is not near a road.'}])),load:new Map()};
   // roads within 5 km of the depot are its own yard (the city it stands in): they don't run short
-  const dk=MLAT*Math.cos(D.pos[0]*D2M),YD=SC.yard||(SC.yard=new Int8Array(n)),yard=v=>{if(!YD[v])YD[v]=Math.hypot((X[v]-D.pos[1])*dk,(Y[v]-D.pos[0])*MLAT)<5000?1:2;return YD[v]===1},inYard=ei=>yard(E[ei].a)&&yard(E[ei].b);
+  const YD=SC.yard||(SC.yard=new Int8Array(n)),yard=v=>{if(!YD[v])YD[v]=Ds.some(d=>Math.hypot((X[v]-d.pos[1])*MLAT*Math.cos(d.pos[0]*D2M),(Y[v]-d.pos[0])*MLAT)<5000)?1:2;return YD[v]===1},inYard=ei=>yard(E[ei].a)&&yard(E[ei].b);
   // what a road carries: by its class, except that a short link (under 400 m: a ramp, a junction stub) is never the
   // bottleneck: it carries what the best road at either end does (the roads either side of it still limit the flow)
   const capOf=SC.capOf||(SC.capOf=new Map()),cap=ei=>{let v=capOf.get(ei);if(v!==undefined)return v;const e=E[ei];let c=e.c;
@@ -147,12 +150,17 @@ async function computeSupply(side){
       for(const[v,dist]of[[e.a,c.s],[e.b,e.len-c.s]]){if(!(T.g[v]<Infinity)||lineFoe(subRoad(e,c.s,v===e.a?0:e.len)))continue;
         if(ra>=0&&T.occ[v]+dist>ra&&!free)continue;
       const tot=T.g[v]+dist*SUP_K[e.c];if(!best||c.d<best.c.d-1||(Math.abs(c.d-best.c.d)<=1&&tot<best.tot))best={c,v,tot,end:v===e.a?0:e.len}}}
+    // a depot on the very same stretch of road: straight along it (within the depot's own yard, 5 km, nothing limits it)
+    let dir=null;for(const c of C)for(const s of S){if(s.e!==c.e||!open(c.e))continue;const m=Math.abs(c.s-s.s),tot=m*SUP_K[E[c.e].c];
+      if((!best||c.d<best.c.d-1||Math.abs(c.d-best.c.d)<=1&&tot<best.tot)&&(!dir||tot<dir.tot)&&!lineFoe(subRoad(E[c.e],c.s,s.s)))dir={c,s,tot,m}}
+    if(dir){const{c,s,tot,m}=dir,ra=reachOf(takenAt(...subRoad(E[c.e],c.s,c.s).slice(0,2)));
+      if(free||ra<0||m<=ra)return{root:E[c.e].a,depot:s.dp,c,tot,chain:[],first:{e:c.e,g:subRoad(E[c.e],c.s,s.s)},km:m/1000,path:m<5000?[]:[c.e]}}
     if(!best)return null;
     const chain=[];let v=best.v,km=0;
     while(T.via[v]>=0){chain.push(T.via[v]);const e=E[T.via[v]];km+=e.len;v=e.a===v?e.b:e.a}
     const ds=T.dSeed.get(v),first=subRoad(E[best.c.e],best.c.s,best.end);
     km+=Math.abs(best.c.s-best.end)+(ds?Math.abs(ds.s.s-ds.end):0);
-    return{root:v,c:best.c,tot:best.tot,chain,first:{e:best.c.e,g:first},dep:ds&&{e:ds.s.e,g:subRoad(E[ds.s.e],ds.end,ds.s.s)},km:km/1000,
+    return{root:v,depot:ds?ds.s.dp:Ds[0],c:best.c,tot:best.tot,chain,first:{e:best.c.e,g:first},dep:ds&&{e:ds.s.e,g:subRoad(E[ds.s.e],ds.end,ds.s.s)},km:km/1000,
       path:[...new Set([best.c.e,...chain,...(ds?[ds.s.e]:[])])]};
   }
   const all=()=>true,T0=SC.T0||(SC.T0=await grow(all)),res=new Map(),W=[];
@@ -166,9 +174,9 @@ async function computeSupply(side){
       if(r<0||d<=r)live.push({e:ei,g:e.g});
       else{const ok=Math.max(0,r-(d-e.len)),cut=from+(to>from?ok:-ok);if(ok>0)live.push({e:ei,g:subRoad(e,from,cut)});rest.push({g:subRoad(e,cut,to)});stop=true}
       cur=nx}
-    rest.push({g:w.first.g});return{live,rest,km:w.km};
+    rest.push({g:w.first.g});return{live,rest,km:w.km,depot:w.depot};
   }
-  const tooFar=km=>`Out of supply range: ${dkm(km,0)} by road from ${esc(D.name)} (depots reach ${dkm(SUP_RANGE,0)}).`;
+  const tooFar=(km,D)=>`Out of supply range: ${dkm(km,0)} by road from ${esc(D.name)} (depots reach ${dkm(SUP_RANGE,0)}).`;
   for(const u of us){
     // where it links to the roads from: itself, or, holding a sector, the point of its stretch of front nearest a road
     const Q=linkPts(u),friendly=c=>{const t=subRoad(E[c.e],c.s,c.s);return!enemyAt(side,t[0],t[1])};
@@ -181,14 +189,14 @@ async function computeSupply(side){
     if(!C.length){const t=subRoad(E[C0.e],C0.s,C0.s);res.set(u.id,{ok:false,why:'Cut off: every road nearby is in enemy hands.',conn:[from,[t[1],t[0]]]});continue}
     let w=wayHome(C,T0,all);const at=subRoad(E[C[0].e],C[0].s,C[0].s);
     // the cheapest way home is out of range: is there a shorter one, by lesser roads?
-    if(w&&w.km>SUP_RANGE){const far=w.km;w=null;
-      if(map.distance(u.pos,D.pos)<SUP_RANGE*1000+RESUP_MAX_MI*1609.34){w=wayHome(C,SC.Tshort||(SC.Tshort=await grow(all,false,null,true)),all);if(w&&w.km>SUP_RANGE)w=null}
-      if(!w){res.set(u.id,{ok:false,why:tooFar(far),conn:[from,[at[1],at[0]]]});continue}}
+    if(w&&w.km>SUP_RANGE){const far=w.km,fd=w.depot;w=null;
+      if(Ds.some(d=>map.distance(u.pos,d.pos)<reachM)){w=wayHome(C,SC.Tshort||(SC.Tshort=await grow(all,false,null,true)),all);if(w&&w.km>SUP_RANGE)w=null}
+      if(!w){res.set(u.id,{ok:false,why:tooFar(far,fd),conn:[from,[at[1],at[0]]]});continue}}
     if(!w){const tu=takenAt(u.pos[1],u.pos[0]);
       const wt=tu!==null&&tu>-Infinity?await waiting(C):null;
-      if(wt&&wt.km>SUP_RANGE){res.set(u.id,{ok:false,why:tooFar(wt.km),conn:[from,[at[1],at[0]]]});continue}
+      if(wt&&wt.km>SUP_RANGE){res.set(u.id,{ok:false,why:tooFar(wt.km,wt.depot),conn:[from,[at[1],at[0]]]});continue}
       res.set(u.id,{ok:false,wait:wt,why:tu!==null&&tu>-Infinity&&!wt?'Cut off: no road leads back to the depot without crossing enemy ground.':tu!==null&&tu>-Infinity?(clockH-tu<OCC_DELAY?`In ground taken ${Math.round(clockH-tu)} h ago: supply follows a day after the fighting.`:`In taken ground: supply lines are still pushing in (about ${dkm(OCC_KMH*24,0)} a day along the roads).`):'Cut off: no road back to the depot.',conn:[from,[at[1],at[0]]]});continue}
-    const r={ok:true,conn:[from,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
+    const r={ok:true,depot:w.depot,conn:[from,[w.first.g[1],w.first.g[0]]],first:w.first,chain:w.chain,dep:w.dep,km:w.km,need:supNeed(u),got:0,extra:[],occ:takenAt(u.pos[1],u.pos[0])!==null};
     res.set(u.id,r);W.push({r,C,w});
   }
   // supply flows out from the depot, nearest units first: each takes what's left on the tightest road of its way, and
@@ -214,7 +222,7 @@ async function computeSupply(side){
   const avail=new Map();
   for(const{r}of W)for(const w of[r,...r.extra]){let m=Infinity;
     for(const ei of[...(w.dep?[w.dep.e]:[]),...[...w.chain].reverse(),w.first.e]){m=Math.min(m,inYard(ei)?1:Math.max(0,left(ei))/cap(ei));avail.set(ei,Math.max(avail.get(ei)??-1,m))}}
-  return{side,depot:D,units:res,load,avail,cap};
+  return{side,units:res,load,avail,cap};
 }
 // recompute when something that matters changed (units moved, ground changed, depots), at most about once a second
 function supplySig(){
@@ -224,12 +232,14 @@ function supplySig(){
 }
 function supplyTick(){
   const sig=supplySig();drawSupply();
-  if(!sig||sig===supSig)return;
-  clearTimeout(supTimer);supTimer=setTimeout(()=>{
-    supSig=sig;supLast=Date.now();const n=++supSeq;
-    Promise.all(['blue','red'].map(computeSupply)).then(([b,r])=>{if(n!==supSeq)return;supRes={blue:b,red:r};supDrawn='';drawSupply();if(selId)panel()},
-      ()=>{if(n===supSeq)flash('Could not load the road data for supply.')});
-  },Math.max(0,(running?1500:600)-(Date.now()-supLast)));
+  if(!sig||sig===supSig||supBusy)return; // (one at a time: if something changed meanwhile, it goes again when done)
+  // while the clock runs, a big map's recomputes are spaced out: at least as long between them as one takes
+  clearTimeout(supTimer);supTimer=setTimeout(async()=>{
+    supSig=sig;const n=++supSeq,t0=performance.now();supBusy=true;
+    try{const b=await computeSupply('blue'),r=await computeSupply('red');if(n===supSeq){supRes={blue:b,red:r};supDrawn='';drawSupply();if(selId)panel()}}
+    catch(e){if(n===supSeq)flash('Could not load the road data for supply.')}
+    supTook=performance.now()-t0;supLast=Date.now();supBusy=false;supplyTick();
+  },Math.max(0,(running?Math.max(1500,supTook):600)-(Date.now()-supLast)));
 }
 map.createPane('supply').style.zIndex=360;map.getPane('supply').style.pointerEvents='none';
 const supRenderer=L.canvas({pane:'supply',padding:.3}),supLayer=L.layerGroup().addTo(map),depLayer=L.layerGroup().addTo(map);
@@ -332,7 +342,7 @@ function supplyLine(u){
   if(!r)return'Working out its supply route\u2026';
   if(!r.ok)return`<b style="color:#e06a5a">${r.why}</b>`;
   const f=r.need?r.got/r.need:1,amt=`<b style="color:${supCol(f)}">${Math.round(f*100)}%</b> of its needs (${+r.got.toFixed(1)} of ${r.need} a combat update)`;
-  return`Supplied from <b style="color:var(--ink)">${esc(R.depot.name)}</b>, ${dkm(r.km,0)} by road: gets ${amt}`+
+  return`Supplied from <b style="color:var(--ink)">${esc(r.depot.name)}</b>, ${dkm(r.km,0)} by road: gets ${amt}`+
     (r.extra&&r.extra.length?`, over ${r.extra.length+1} routes`:'')+
     (r.occ?`. It stands on taken ground, so only ${Math.round(OCC_SHARE*100)}% of what it draws (${+r.drawn.toFixed(1)}) reaches it`:'')+
     (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${Math.round(R.cap(r.tight)/SUP_BRIG)} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.');

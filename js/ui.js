@@ -44,6 +44,7 @@ document.addEventListener('click',e=>{
   if(b.dataset.size)setSize(b.dataset.size);
 });
 $('rlist').addEventListener('click',e=>{
+  const gr=e.target.closest('[data-rgrp]');if(gr){const k=gr.dataset.rgrp;if(!rOpen.delete(k))rOpen.add(k);roster();return}
   const r=e.target.closest('[data-unit]');if(!r)return;
   const u=units.find(x=>x.id===r.dataset.unit);if(!u)return;
   selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[300,60]});
@@ -149,7 +150,7 @@ $('load').onclick=()=>{
       exec:!!u.exec,...(typeof u.pin==='string'?{pin:u.pin}:{}),pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
       sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null,
       ...(Array.isArray(u.brigs)?{brigs:u.brigs}:{}),
-      ...(typeof u.og==='string'?{og:u.og}:{})})));
+      ...(typeof u.og==='string'?{og:u.og}:{}),nm:u.nm,sh:u.sh,grp:u.grp})));
     ogroups=(Array.isArray(d.ogroups)?d.ogroups:[]).filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,40)}));activeOg=null;
     gains=normGains(d.gains);useTheater(d.theater);terr={blue:d.terr.blue||{},red:d.terr.red||{}};markAllMod(d.theater);marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
     if(Array.isArray(d.depots)){depots=d.depots.filter(x=>x&&Array.isArray(x.pos)).map(x=>({side:x.side==='red'?'red':'blue',name:String(x.name||'Supply').slice(0,40),pos:pair(x.pos)}));drawDepots()}

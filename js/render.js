@@ -73,7 +73,7 @@ function buildUnit(u){
   const g=L.layerGroup(),ag=L.layerGroup().addTo(g);g._a=ag;
   if(u.order&&u.order.length>1&&!u._oext)orderArrow(ag,u);
   const icon=L.divIcon({className:'unit-icon',iconSize:[62,82],iconAnchor:[31,31],
-    html:`<div class="u${u.id===selId?' sel':''}" data-id="${esc(u.id)}"><i style="${uRot(u._deg=uDeg(u))}">${unitSVG(u.kind,u.size,u.side)}</i><span>${esc(uShort(u))}</span></div>`});
+    html:`<div class="u${u.id===selId?' sel':''}${u.parent?' sub':''}" data-id="${esc(u.id)}"><i style="${uRot(u._deg=uDeg(u))}">${unitSVG(u.kind,u.size,u.side)}</i><span>${esc(uShort(u))}</span></div>`});
   const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);g._m=m;
   m.on('click',()=>{
     if(tool==='erase'){commit();removeUnit(u.id);renderAll();save()}
@@ -200,10 +200,44 @@ function loadScenario(sc,quiet){
   if(!SCENARIO_DATA[sc.data]){flash(`Loading ${sc.name}\u2026`);ensureData(sc.data).then(()=>loadScenario(sc,quiet),()=>flash('Could not load that scenario.'));return}
   if(!quiet)commit();
   useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};terrMod={blue:new Set(),red:new Set()};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;battles=[];nextCombatH=null;battleSel=null;contacts=[];touching=new Set();
-  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(sc.units.map(u=>({...u})));selId=null;depots=structuredClone(sc.depots||[]);supRes={blue:null,red:null};supSig='';drawDepots();resetGround();
+  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(d.oob?oobUnits(d.oob):sc.units.map(u=>({...u})));selId=null;depots=structuredClone(d.depots||sc.depots||[]);supRes={blue:null,red:null};supSig='';supSeq++;drawDepots();resetGround();if(d.oob)manFronts();
   map.setView([sc.view[0],sc.view[1]],sc.view[2]);renderAll();save();
+  // the lines face each other from the start: those contacts are nothing new
+  if(d.oob){checkContacts();contacts=[];battlesUi();save()}
   if(!quiet)flash(`Loaded: ${sc.name}. Ctrl+Z to undo.`);
 }
+/* a scenario's order of battle: [side, group, headquarters or null, units]; a headquarters is [name, short, kind, number, lat, lon],
+   a unit [name, short, kind, size, number, brigades (i, m, a), lat, lon, men %, supply %, organisation %, holds the front?] */
+function oobUnits(oob){
+  const out=[],BK={i:'inf',m:'mech',a:'arm'};
+  for(const[side,grp,hq,us]of oob){let parent=null;
+    if(hq){const[nm,sh,kind,num,la,lo]=hq;parent=newId();out.push({id:parent,side,kind,size:'XXX',num,nm,sh,grp,parent:null,pos:[la,lo],order:null,brigs:[]})}
+    for(const[nm,sh,kind,size,num,b,la,lo,mp,sup,org,front]of us)
+      out.push({id:newId(),side,kind,size,num,nm,sh,...(parent?{}:{grp}),parent,pos:[la,lo],order:null,...(front?{toFront:true}:{}),
+        brigs:[...b].map((c,i)=>{const x=newBrig(BK[c],i+1);x.mp=Math.round(x.mp*mp/100);x.sup=Math.round(x.sup*sup/100);x.org=org;return x})})}
+  return out;
+}
+// units that start on the front: each takes the stretch nearest it, up to its front width, sharing where they stand close
+function manFronts(){
+  const by=new Map();
+  for(const u of units){if(!u.toFront)continue;delete u.toFront;const W=toW(u.pos);let best=null;
+    for(const f of feats){if(f.type!=='front'||f.side!==u.side)continue;const P=f._mp||(f._mp=f.pts.map(toW)),r=projW(P,W);if(!best||r.d<best.d)best={f,d:r.d,s:r.s,k:kAt(W)}}
+    if(!best)continue;let l=by.get(best.f);if(!l)by.set(best.f,l=[]);l.push({u,s:best.s,k:best.k})}
+  for(const[f,l]of by){
+    const P=f._mp,cum=[0];for(let i=1;i<P.length;i++)cum.push(cum[i-1]+len(sub(P[i],P[i-1])));const tot=cum[cum.length-1];
+    const at=s=>{let i=1;while(i<P.length-1&&cum[i]<s)i++;const t=(s-cum[i-1])/((cum[i]-cum[i-1])||1);return add(P[i-1],sub(P[i],P[i-1]),Math.max(0,Math.min(1,t)))};
+    l.sort((a,b)=>a.s-b.s);
+    l.forEach((x,i)=>{const h=frontageKm(x.u)*500*x.k,a=Math.max(0,x.s-h,i?(l[i-1].s+x.s)/2:0),b=Math.min(tot,x.s+h,i<l.length-1?(x.s+l[i+1].s)/2:tot);
+      if(b-a<1500*x.k)return;
+      x.u.sector={front:f.id,a:fromW(at(a)),b:fromW(at(b))};
+      const m=at((a+b)/2),v=unit(sub(at(b),at(a))),n=[-v[1],v[0]],o=1800*x.k,p=add(m,n,o);x.u.pos=fromW(holds(x.u.side,p)?p:add(m,n,-o))});
+    }
+  for(const f of feats)delete f._mp;
+}
+// with a lot of units on the map, symbols shrink as it zooms out: headquarters less than the divisions under them
+const CROWD=80;
+function crowd(){const z=map.getZoom(),c=map.getContainer().classList,on=units.length>CROWD;
+  c.toggle('far',on&&z<6.5);c.toggle('mid',on&&z>=6.5&&z<7.5);c.toggle('near',on&&z>=7.5&&z<8.5)}
 function renderAll(){
   // a unit that stopped on its way to a sector (order cancelled or cut short) doesn't hold it
   for(const u of units)if(u.going&&!(u.exec&&u.order)){delete u.going;u.sector=null}
@@ -212,7 +246,7 @@ function renderAll(){
   for(const g of groups.values())g.remove();groups.clear();
   for(const g of ugroups.values())g.remove();ugroups.clear();
   for(const f of feats)groups.set(f.id,build(f).addTo(map));
-  for(const u of units)drawUnit(u);
+  crowd();for(const u of units)drawUnit(u);
   cmdLayer.clearLayers();
   const su=byId(selId);
   if(su){
@@ -365,13 +399,21 @@ $('olist').addEventListener('dragover',e=>{const sec=e.target.closest('[data-og]
   document.querySelectorAll('.og.over').forEach(x=>x!==sec&&x.classList.remove('over'));sec.classList.add('over')});
 $('olist').addEventListener('dragleave',e=>{const sec=e.target.closest('[data-og]');if(sec&&!sec.contains(e.relatedTarget))sec.classList.remove('over')});
 $('olist').addEventListener('drop',e=>{const sec=e.target.closest('[data-og]');if(!sec||!odrag)return;e.preventDefault();const id=odrag;odrag=null;sec.classList.remove('over');setOg(id,sec.dataset.og)});
+const rOpen=new Set();let rShown=null;
 function roster(){
   $('rcount').textContent=units.length?`${units.length} unit${units.length===1?'':'s'}`:'';
   const row=(u,depth)=>{const n=kids(u).length;
     return `<button class="rrow${u.id===selId?' on':''}"${u.order?' draggable="true"':''} data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${isPin(u)?esc(pinText(u)):u.order?`${u.exec?'moving':'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)}`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
       kids(u).sort(uSort).map(c=>row(c,depth+1)).join('')};
-  const grp=s=>{const us=units.filter(u=>u.side===s);
-    return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+us.filter(u=>!byId(u.parent)).sort(uSort).map(u=>row(u,0)).join(''):''};
+  // units in named groups (a scenario's armies) fold away under a heading; the selected unit's opens by itself
+  const top=u=>{let p;while((p=byId(u.parent)))u=p;return u},su=byId(selId),sg=su&&su.id!==rShown?top(su):null;
+  if(sg&&sg.grp)rOpen.add(sg.side+sg.grp);rShown=selId;
+  const grp=s=>{const us=units.filter(u=>u.side===s),tops=us.filter(u=>!byId(u.parent)).sort(uSort),G=new Map();
+    for(const u of units)if(u.side===s&&!byId(u.parent)&&u.grp)G.set(u.grp,[]);for(const u of tops)if(u.grp)G.get(u.grp).push(u);
+    const n=u=>1+kids(u).reduce((t,c)=>t+n(c),0);
+    return us.length?`<div class="rside"><span class="dot" style="background:${COL[s]}"></span>${sideName(s)} · ${us.length}</div>`+
+      [...G].map(([g,l])=>{const o=rOpen.has(s+g);return`<button class="rgrp" data-rgrp="${esc(s+g)}" aria-expanded="${o}"><span>${o?'▾':'▸'} ${esc(g)}</span><small>${l.reduce((t,u)=>t+n(u),0)}</small></button>`+(o?l.map(u=>row(u,0)).join(''):'')}).join('')+
+      tops.filter(u=>!u.grp).map(u=>row(u,0)).join(''):''};
   $('rlist').innerHTML=units.length?grp('blue')+grp('red'):'<div class="rempty">No units yet. Pick the Unit tool (U) and click the map.</div>';
   $('rlist').querySelector('.rrow.on')?.scrollIntoView({block:'nearest'});
 }

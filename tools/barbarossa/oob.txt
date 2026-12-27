@@ -1,0 +1,163 @@
+# side nation group, then corps lines:  Corps name|short|kind|num : units   (unit: num type lat,lon [F = holds the border])
+@blue G Army Group North · 18th Army
+XXVI Corps|XXVI|inf|26 : 291 i 55.86,21.15 F; 61 i 55.72,21.34 F; 217 i 55.52,21.54 F
+I Corps|I|inf|1 : 21 i 55.38,21.63 F; 11 i 55.26,21.88 F; 1 i 55.21,22.10 F
+XXXVIII Corps|XXXVIII|inf|38 : 58 i 55.33,21.45
+@blue G Army Group North · Panzer Group 4
+XLI Panzer Corps|XLI Pz|arm|41 : 269 i 55.18,22.24 F; 1 p 55.14,22.36 F; 6 p 55.11,22.48 F; 36 m 54.98,22.1
+LVI Panzer Corps|LVI Pz|arm|56 : 290 i 55.09,22.59 F; 8 p 55.05,22.68 F; 3 m 54.88,22.3
+-: SS Totenkopf Division|Totenkopf|mech|3|mmm 54.7,21.6
+@blue G Army Group North · 16th Army
+X Corps|X|inf|10 : 30 i 54.96,22.78 F; 126 i 54.84,22.76 F
+II Corps|II|inf|2 : 32 i 54.74,22.76 F; 12 i 54.65,22.73 F; 121 i 54.57,22.70 F
+XXVIII Corps|XXVIII|inf|28 : 122 i 54.49,22.71 F; 123 i 54.41,22.74 F
+-: 253 i 54.6,22.2
+@blue G Army Group North · Reserve
+XXIII Corps|XXIII|inf|23 : 206 i 54.55,21.5; 251 i 54.35,21.7; 254 i 54.75,21.1
+-: 207 s 55.15,21.75; 281 s 54.9,21.75; 285 s 54.35,22.2
+@blue G Army Group Centre · Panzer Group 3 and 9th Army
+VI Corps|VI|inf|6 : 26 i 54.36,22.86 F; 6 i 54.37,23.0 F
+XXXIX Panzer Corps|XXXIX Pz|arm|39 : 20 p 54.31,23.10 F; 7 p 54.27,23.24 F; 14 m 54.17,22.85; 20 m 54.12,22.65
+V Corps|V|inf|5 : 5 i 54.22,23.36 F; 35 i 54.14,23.40 F
+LVII Panzer Corps|LVII Pz|arm|57 : 12 p 54.07,23.47 F; 19 p 54.04,23.0; 18 m 53.98,22.55
+VIII Corps|VIII|inf|8 : 161 i 53.99,23.49 F; 28 i 53.94,23.38 F; 8 i 53.92,23.2 F
+XX Corps|XX|inf|20 : 256 i 53.92,23.0 F; 162 i 53.92,22.8 F
+XLII Corps|XLII|inf|42 : 129 i 53.8,22.63 F; 102 i 53.65,22.4 F; 87 i 53.55,22.1 F
+-: 403 s 53.75,21.9
+@blue G Army Group Centre · 4th Army
+VII Corps|VII|inf|7 : 258 i 53.15,21.7 F; 23 i 53.0,21.72 F; 7 i 52.88,21.88 F; 268 i 52.77,22.0 F
+IX Corps|IX|inf|9 : 263 i 52.66,22.25 F; 137 i 52.58,22.46 F; 292 i 52.45,22.58 F
+XLIII Corps|XLIII|inf|43 : 252 i 52.38,22.78 F; 134 i 52.35,22.95 F; 131 i 52.3,23.12 F
+XIII Corps|XIII|inf|13 : 17 i 52.6,21.8; 78 i 52.45,22.05
+-: 221 s 52.9,21.4; 286 s 52.1,22.3
+@blue G Army Group Centre · Panzer Group 2
+XLVII Panzer Corps|XLVII Pz|arm|47 : 17 p 52.25,23.22 F; 18 p 52.19,23.33 F; 167 i 52.17,23.47 F; 29 m 52.05,22.95
+XII Corps|XII|inf|12 : 31 i 52.13,23.60 F; 45 i 52.07,23.63 F; 34 i 51.99,23.65 F
+XXIV Panzer Corps|XXIV Pz|arm|24 : 4 p 51.9,23.61 F; 3 p 51.79,23.56 F; 1 c 51.65,23.55 F; 267 i 51.5,23.58 F; 10 m 51.75,23.0
+XLVI Panzer Corps|XLVI Pz|arm|46 : 10 p 51.95,22.3; SS Reich Division|SS Reich|mech|2|mmm 51.75,22.3; Großdeutschland Regiment|GD|mech|1|m*X 51.85,22.0
+-: 255 i 51.38,23.4
+@blue G Army Group Centre · Reserve
+LIII Corps|LIII|inf|53 : 293 i 52.2,21.6
+@blue G Army Group South · 6th Army
+XVII Corps|XVII|inf|17 : 56 i 51.2,23.72 F; 62 i 51.02,23.9 F
+XLIV Corps|XLIV|inf|44 : 9 i 50.36,24.0 F; 297 i 50.38,24.18 F
+LV Corps|LV|inf|55 : 168 i 50.75,23.2
+@blue G Army Group South · Panzer Group 1
+XXIX Corps|XXIX|inf|29 : 299 i 50.9,24.05 F; 111 i 50.78,24.1 F
+III Panzer Corps|III Pz|arm|3 : 298 i 50.86,24.12 F; 44 i 50.7,24.08 F; 14 p 50.75,23.7
+XLVIII Panzer Corps|XLVIII Pz|arm|48 : 75 i 50.6,24.1 F; 57 i 50.49,24.22 F; 11 p 50.55,23.75
+XIV Panzer Corps|XIV Pz|arm|14 : 9 p 50.55,22.9; 16 p 50.7,22.6; SS Wiking Division|Wiking|mech|5|mmm 50.9,22.6
+-: 13 p 50.95,23.3; 16 m 50.85,22.9; 25 m 51.1,22.6; SS Leibstandarte Adolf Hitler|LSSAH|mech|1|m*X 51.15,22.95
+@blue G Army Group South · 17th Army
+IV Corps|IV|inf|4 : 262 i 50.33,23.72 F; 24 i 50.32,23.5 F; 295 i 50.31,23.3 F; 296 i 50.31,23.12 F; 71 i 50.3,22.98 F
+XLIX Mountain Corps|XLIX Mtn|inf|49 : 1 g 50.28,22.8 F; 68 i 50.2,22.59 F; 257 i 50.05,22.68 F
+LII Corps|LII|inf|52 : 101 l 49.8,22.75 F; 444 s 49.7,22.24 F
+-: 97 l 50.35,22.65; 100 l 50.15,22.3; 454 s 49.55,22.0; 213 s 51.0,22.2
+@blue G Army Group South · Reserve
+XXXIV Corps|XXXIV|inf|34 : 4 g 50.15,21.9; 125 i 50.0,21.7; 113 i 50.3,21.6; 132 i 50.4,22.0
+LI Corps|LI|inf|51 : 79 i 50.55,22.1; 95 i 50.6,21.75
+-: 99 l 51.3,22.6
+@blue K Army Group South · Slovak and Hungarian forces
+Slovak Corps|Slovak|inf|1 : 1st Slovak Infantry Division|1 Slovak|inf|1|iii 49.3,21.9; 2nd Slovak Infantry Division|2 Slovak|inf|2|iii 49.1,22.0
+Hungarian Rapid Corps|Hu Rapid|mech|1 : 1st Hungarian Motorized Brigade|1 Hu Mot|mech|1|m*X 48.55,23.5; 2nd Hungarian Motorized Brigade|2 Hu Mot|mech|2|m*X 48.4,23.7; 1st Hungarian Cavalry Brigade|1 Hu Cav|inf|1|i*X 48.3,23.3
+Hungarian VIII Corps|Hu VIII|inf|8 : 1st Hungarian Mountain Brigade|1 Hu Mtn|inf|1|i*X 48.62,24.0 F; 8th Hungarian Border Brigade|8 Hu Brd|inf|8|i*X 48.8,23.3 F
+@blue R Army Group South · 3rd Romanian Army
+Romanian Mountain Corps|Ro Mtn|inf|1 : 1 b 47.85,25.2 F; 4 b 47.95,25.55 F; 2 b 47.98,25.9 F; 8 k 48.0,26.2 F; 7 i 48.15,26.6 F
+Romanian Cavalry Corps|Ro Cav|inf|2 : 5 k 48.2,26.85 F; 6 k 48.0,26.9
+@blue G Army Group South · 11th Army
+XI Corps|XI|inf|11 : 239 i 48.0,27.05 F; 76 i 47.88,27.15 F; 6 ri 47.95,26.8
+XXX Corps|XXX|inf|30 : 198 i 47.6,27.25 F; 8 ri 47.75,27.2 F; 14 ri 47.45,27.45 F; 13 ri 47.5,27.1
+LIV Corps|LIV|inf|54 : 170 i 47.3,27.58 F; 50 i 47.15,27.8 F
+-: 22 i 47.65,26.9; 72 i 47.0,27.3; 1st Romanian Armoured Division|1 Ro Arm|arm|1|ami 47.8,26.75
+@blue R Army Group South · 4th Romanian Army
+Romanian III Corps|Ro III|inf|3 : 35 i 46.95,28.05 F; 15 i 46.8,27.8; 11 i 46.6,27.75
+Romanian V Corps|Ro V|inf|5 : Romanian Guard Division|Ro Guard|inf|1|iii 46.65,28.2 F; 21 i 46.45,28.2 F; Romanian Frontier Division|Ro Frontier|inf|1|iii 46.25,28.1 F
+Romanian XI Corps|Ro XI|inf|11 : 1st Romanian Fortress Brigade|1 Ro Fort|inf|1|i*X 45.95,28.1 F; 2nd Romanian Fortress Brigade|2 Ro Fort|inf|2|i*X 45.65,28.15 F
+Romanian II Corps|Ro II|inf|2 : 10 i 45.3,28.4 F; 9 i 45.15,28.72
+@red S Northwestern Front · 8th Army
+10th Rifle Corps|10 RC|inf|10 : 10 r 55.8,21.3 F; 90 r 55.45,21.62 F; 48 r 55.42,22.85
+11th Rifle Corps|11 RC|inf|11 : 125 r 55.2,22.2 F; 11 r 55.85,24.0
+12th Mechanized Corps|12 MC|arm|12 : 23 t 55.95,21.95; 28 t 56.0,23.25; 202 o 55.65,22.9
+@red S Northwestern Front · 11th Army
+16th Rifle Corps|16 RC|inf|16 : 5 r 54.92,22.8 F; 33 r 54.65,22.8 F; 188 r 54.42,22.85 F
+29th Rifle Corps|29 RC|inf|29 : 179 r 55.15,26.1; 184 r 54.2,24.65
+3rd Mechanized Corps|3 MC|arm|3 : 2 t 55.25,24.75; 5 t 54.42,24.1; 84 o 54.85,24.45
+-: 128 r 54.2,23.4 F; 126 r 54.6,23.45; 23 r 54.95,23.85
+@red S Northwestern Front · 27th Army and reserve
+22nd Rifle Corps|22 RC|inf|22 : 180 r 58.35,26.7; 182 r 57.85,27.0
+24th Rifle Corps|24 RC|inf|24 : 181 r 57.2,26.7; 183 r 57.2,24.9
+5th Airborne Corps|5 AbnC|inf|5 : 9 v 55.95,26.35; 10 v 55.8,26.65; 201 v 56.05,26.7
+-: 67 r 56.5,21.15; 16 r 59.3,25.5; 3rd Rifle Brigade|3 Rif Bde|inf|3|i*X 58.4,22.6
+@red S Western Front · 3rd Army
+4th Rifle Corps|4 RC|inf|4 : 56 r 53.93,23.4 F; 27 r 53.88,22.95 F; 85 r 53.65,23.9
+11th Mechanized Corps|11 MC|arm|11 : 29 t 53.75,23.7; 33 t 53.42,23.55; 204 o 53.15,24.4
+@red S Western Front · 10th Army
+1st Rifle Corps|1 RC|inf|1 : 8 r 53.6,22.35 F; 2 r 53.48,22.7
+5th Rifle Corps|5 RC|inf|5 : 13 r 53.1,21.75 F; 86 r 52.8,22.05 F; 113 r 52.52,22.58 F
+6th Mechanized Corps|6 MC|arm|6 : 4 t 53.12,23.3; 7 t 53.17,22.95; 29 o 53.25,24.0
+13th Mechanized Corps|13 MC|arm|13 : 25 t 52.95,22.9; 31 t 52.65,23.05; 208 o 52.75,23.6
+6th Cavalry Corps|6 CC|inf|6 : 6 y 53.2,22.15; 36 y 52.98,24.1
+-: 155 r 53.15,25.9
+@red S Western Front · 4th Army
+28th Rifle Corps|28 RC|inf|28 : 49 r 52.33,23.1 F; 42 r 52.18,23.5 F; 6 r 52.08,23.66 F; 75 r 51.8,23.6 F
+14th Mechanized Corps|14 MC|arm|14 : 22 t 52.05,23.95; 30 t 52.52,24.4; 205 o 52.53,25.0
+@red S Western Front · Reserve
+2nd Rifle Corps|2 RC|inf|2 : 100 r 53.95,27.75; 161 r 53.65,27.9
+21st Rifle Corps|21 RC|inf|21 : 17 r 53.95,25.35; 24 r 54.0,26.3; 37 r 54.2,25.45
+44th Rifle Corps|44 RC|inf|44 : 64 r 54.05,27.2; 108 r 53.7,27.15
+47th Rifle Corps|47 RC|inf|47 : 55 r 52.55,25.8; 121 r 53.0,25.55; 143 r 52.85,26.3
+17th Mechanized Corps|17 MC|arm|17 : 27 t 53.6,25.8; 36 t 53.2,26.65; 209 o 53.9,25.85
+20th Mechanized Corps|20 MC|arm|20 : 26 t 54.2,28.45; 38 t 53.85,28.3; 210 o 53.35,28.65
+4th Airborne Corps|4 AbnC|inf|4 : 7 v 53.5,28.05; 8 v 53.4,28.3; 214 v 53.35,27.95
+-: 50 r 54.55,26.8
+@red S Southwestern Front · 5th Army
+15th Rifle Corps|15 RC|inf|15 : 45 r 51.25,23.75 F; 62 r 51.0,23.95 F
+27th Rifle Corps|27 RC|inf|27 : 87 r 50.82,24.12 F; 124 r 50.5,24.25 F; 135 r 50.4,25.75
+22nd Mechanized Corps|22 MC|arm|22 : 41 t 50.85,24.45; 19 t 50.62,26.1; 215 o 50.7,26.35
+9th Mechanized Corps|9 MC|arm|9 : 20 t 50.2,27.0; 35 t 50.62,27.45; 131 o 50.45,27.25
+19th Mechanized Corps|19 MC|arm|19 : 40 t 50.25,28.6; 43 t 49.92,28.55; 213 o 49.7,28.85
+@red S Southwestern Front · 6th Army
+6th Rifle Corps|6 RC|inf|6 : 41 r 50.32,23.55 F; 159 r 50.3,23.1 F; 97 r 50.2,22.6 F
+37th Rifle Corps|37 RC|inf|37 : 80 r 49.55,25.6; 139 r 49.65,25.2; 141 r 49.35,25.2
+4th Mechanized Corps|4 MC|arm|4 : 8 t 49.88,24.1; 32 t 49.75,24.0; 81 o 49.92,23.75
+15th Mechanized Corps|15 MC|arm|15 : 10 t 49.8,24.85; 37 t 50.1,25.7; 212 o 50.08,25.15
+5th Cavalry Corps|5 CC|inf|5 : 3 y 50.36,24.05 F; 14 y 50.2,25.4
+@red S Southwestern Front · 26th Army
+8th Rifle Corps|8 RC|inf|8 : 99 r 49.82,22.8 F; 173 r 49.68,22.26 F; 72 q 49.4,22.42 F
+8th Mechanized Corps|8 MC|arm|8 : 12 t 49.25,23.85; 34 t 49.78,23.35; 7 o 49.38,23.5
+@red S Southwestern Front · 12th Army
+13th Rifle Corps|13 RC|inf|13 : 192 q 48.95,23.05 F; 44 q 48.65,23.8 F; 58 q 48.35,24.45 F
+17th Rifle Corps|17 RC|inf|17 : 96 q 47.95,25.3 F; 60 q 47.98,25.9 F; 164 r 48.2,26.65 F
+16th Mechanized Corps|16 MC|arm|16 : 15 t 48.9,24.7; 39 t 48.3,25.9; 240 o 48.7,26.6
+@red S Southwestern Front · Reserve
+31st Rifle Corps|31 RC|inf|31 : 193 r 50.95,28.65; 195 r 50.75,27.8; 200 r 51.3,28.75
+36th Rifle Corps|36 RC|inf|36 : 140 r 50.05,26.85; 146 r 50.0,27.25; 228 r 50.32,27.4
+49th Rifle Corps|49 RC|inf|49 : 190 r 49.75,30.1; 197 r 49.5,28.4; 199 r 49.65,28.1
+55th Rifle Corps|55 RC|inf|55 : 130 r 48.5,27.8; 169 r 48.75,27.3; 189 r 49.2,28.45
+24th Mechanized Corps|24 MC|arm|24 : 45 t 49.4,26.95; 49 t 49.5,26.25; 216 o 49.75,27.2
+1st Airborne Corps|1 AbnC|inf|1 : 1 v 50.35,30.2; 204 v 50.2,30.45; 211 v 50.55,30.25
+@red S Southern Front · 9th Army
+35th Rifle Corps|35 RC|inf|35 : 176 r 47.85,27.18 F; 95 r 47.15,27.85 F
+48th Rifle Corps|48 RC|inf|48 : 30 q 47.45,27.5 F; 74 r 47.9,28.25; 150 r 47.15,29.0
+14th Rifle Corps|14 RC|inf|14 : 25 r 45.85,28.15 F; 51 r 45.35,28.75 F
+2nd Cavalry Corps|2 CC|inf|2 : 9 y 46.45,28.2 F; 5 y 46.3,28.65
+2nd Mechanized Corps|2 MC|arm|2 : 11 t 47.0,29.45; 16 t 47.75,29.5; 15 o 46.85,29.65
+18th Mechanized Corps|18 MC|arm|18 : 44 t 46.2,29.15; 47 t 46.25,30.15; 218 o 46.4,29.65
+@red S Southern Front · Reserve
+7th Rifle Corps|7 RC|inf|7 : 116 r 48.4,35.2; 196 r 47.9,33.4; 206 r 47.85,35.0
+9th Rifle Corps|9 RC|inf|9 : 106 r 45.3,34.4; 156 r 45.0,34.05; 32 y 45.2,33.55
+@red S Northern Front · Leningrad's southern approaches
+1st Mechanized Corps|1 MC|arm|1 : 3 t 57.85,28.45; 163 o 57.4,28.4
+-: 177 r 58.75,29.85; 191 r 59.35,28.55; 70 r 59.65,30.2
+@red T Second strategic echelon · 22nd Army
+51st Rifle Corps|51 RC|inf|51 : 98 r 55.7,28.15; 112 r 56.0,27.6; 153 r 55.25,30.15
+62nd Rifle Corps|62 RC|inf|62 : 170 r 56.3,28.6; 174 r 55.5,28.75; 186 r 55.25,29.2
+@red T Second strategic echelon · 20th Army
+69th Rifle Corps|69 RC|inf|69 : 73 r 54.55,30.4; 229 r 54.7,30.65; 233 r 54.4,30.75
+7th Mechanized Corps|7 MC|arm|7 : 14 t 55.05,31.0; 18 t 54.9,31.3; 1 o 54.55,31.7
+@red T Second strategic echelon · 21st Army
+63rd Rifle Corps|63 RC|inf|63 : 53 r 53.9,30.35; 148 r 53.0,30.2; 167 r 52.85,30.4
+66th Rifle Corps|66 RC|inf|66 : 61 r 53.1,30.55; 117 r 52.6,30.25; 154 r 52.5,30.9
+@red T Second strategic echelon · 19th Army
+25th Rifle Corps|25 RC|inf|25 : 127 r 49.9,31.5; 134 r 49.6,31.7; 162 r 50.0,31.9
+34th Rifle Corps|34 RC|inf|34 : 129 r 49.65,30.6; 158 r 49.85,30.75; 171 r 50.0,30.4

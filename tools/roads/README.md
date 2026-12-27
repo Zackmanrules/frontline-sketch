@@ -15,4 +15,5 @@ Tiles sit on a world grid, so a new region is just more tiles: build it and merg
 `python3 merge.py ../../roads out/`. Big regions go in strips (see `us_roads.sh`, the lower 48 in
 6-degree strips). Current coverage: -5.5,41 to 11,53.6 (France, Benelux, western Germany,
 Switzerland, northern Italy) and -126,24 to -66,50 (the lower 48 US states, with the border
-strips of Canada and Mexico).
+strips of Canada and Mexico) and 16,44 to 46,62 (eastern Europe, for
+Barbarossa: strips of 6 degrees, like the US).

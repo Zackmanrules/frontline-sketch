@@ -9,4 +9,5 @@ lakes, reservoirs, ponds and other standing water as polygons. Rivers, streams a
    after shrinking 100 m), simplifies to ~25 m and writes 1-degree tiles plus `out/index.json`.
 4. `python3 merge.py ../../water out/*` adds them to the game's `water/` folder.
 
-`build_all.sh` does it all for the areas with road data: the lower 48 US states and western Europe.
+`build_all.sh` does it all for the areas with road data: the lower 48 US states and western Europe. Eastern Europe
+(16,44 to 46,62) was added the same way, in 6-degree strips.

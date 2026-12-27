@@ -37,8 +37,9 @@ const SIZES={X:'brigade',XX:'division',XXX:'corps'},RANK={X:1,XX:2,XXX:3};
 const KIND_NAME={inf:'Infantry',arm:'Armored',mech:'Mechanized'},KIND_SHORT={inf:'Inf',arm:'Arm',mech:'Mech'};
 const ord=n=>{const t=['th','st','nd','rd'],v=n%100;return n+(t[(v-20)%10]||t[v]||t[0])};
 const cap=w=>w[0].toUpperCase()+w.slice(1);
-const uName=u=>`${ord(u.num)} ${KIND_NAME[u.kind]} ${cap(SIZES[u.size])}`;
-const uShort=u=>`${ord(u.num)} ${KIND_SHORT[u.kind]}`;
+// (a scenario's units can carry their own names: nm, and sh for the map label)
+const uName=u=>u.nm||`${ord(u.num)} ${KIND_NAME[u.kind]} ${cap(SIZES[u.size])}`;
+const uShort=u=>u.sh||`${ord(u.num)} ${KIND_SHORT[u.kind]}`;
 const kids=u=>units.filter(c=>c.parent===u.id);
 /* ---------- brigades: a unit's real numbers live in its brigades ----------
    A brigade unit is one brigade; a division carries three (no markers of their own, they move with it);
@@ -79,7 +80,7 @@ const byId=id=>units.find(u=>u.id===id);
 const uSort=(a,b)=>RANK[b.size]-RANK[a.size]||Object.keys(KINDS).indexOf(a.kind)-Object.keys(KINDS).indexOf(b.kind)||a.num-b.num;
 /* make any loaded units valid: no battalions, a number in placement order, a parent that can command them */
 function normalize(list){
-  for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name}
+  for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name;for(const k of['nm','sh','grp'])if(typeof u[k]!=='string'||!u[k])delete u[k];else u[k]=u[k].slice(0,80)}
   for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
   for(const u of list){if(typeof u.face!=='number'||!isFinite(u.face))delete u.face;u.exec=!!(u.exec&&u.order);if(typeof u.pin!=='string'||!u.order)delete u.pin;const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
   for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
@@ -100,7 +101,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=120;
+const BUILD=121;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -113,10 +114,11 @@ let contacts=[],touching=new Set(),boxNow=new Map();
 const gzRenderer=L.svg({pane:'grayzone',padding:1.5}),gzLayer=L.layerGroup().addTo(map);
 const SCENARIOS=[{name:"Normandy, 24 July 1944 (eve of Operation Cobra)",start:"1944-07-24T06:00",view:[49.17,-0.9,10],data:"normandy",units:[]},
   {name:"United States today: the South secedes, Virginia stays",start:"2026-06-01T06:00",view:[36.2,-86.5,6],data:"us",units:[],
-   depots:[{side:"blue",name:"Richmond",pos:[37.5407,-77.436]},{side:"red",name:"Charlotte",pos:[35.2271,-80.8431]}]}];
+   depots:[{side:"blue",name:"Richmond",pos:[37.5407,-77.436]},{side:"red",name:"Charlotte",pos:[35.2271,-80.8431]}]},
+  {name:"Barbarossa, 22 June 1941",start:"1941-06-22T03:00",view:[51.6,24.5,6],data:"barbarossa",units:[]}]; // its units and depots come with its data
 // scenario ground is loaded only when it's needed (the US one is about 2 MB)
 const DEFAULT_SCEN='us';
-const SCEN_FILES={normandy:'scenarios/normandy.js',us:'scenarios/us.js'};
+const SCEN_FILES={normandy:'scenarios/normandy.js',us:'scenarios/us.js',barbarossa:'scenarios/barbarossa.js'};
 function ensureData(id){
   if(window.SCENARIO_DATA&&SCENARIO_DATA[id])return Promise.resolve();
   if(!SCEN_FILES[id])return Promise.reject(new Error('unknown scenario '+id));
@@ -139,17 +141,19 @@ let ogroups=[],activeOg=null,odrag=null; // order groups; the one orders are dra
 const groups=new Map(),ugroups=new Map();
 const $=id=>document.getElementById(id);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+let idSeq=0; // (counted, so a scenario making thousands at once never makes the same one twice)
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5)+(idSeq++).toString(36);
 const sideName=s=>s==='blue'?'Blue':'Red';
 
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
-const snap=()=>JSON.stringify({feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots});
+const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
 const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
 const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
-const restore=s=>{const d=JSON.parse(s);feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];contacts=d.contacts||[];touching=new Set(d.touching||[]);if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(Array.isArray(d.depots)){depots=d.depots;drawDepots()}if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
+const restore=s=>{const d=JSON.parse(s);if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)
+  feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];contacts=d.contacts||[];touching=new Set(d.touching||[]);if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(Array.isArray(d.depots)){depots=d.depots;drawDepots()}if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
 
 /* ---------- geometry ---------- */
