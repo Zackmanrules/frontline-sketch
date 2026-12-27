@@ -31,7 +31,7 @@ $('optJoin').onchange=e=>{optJoin=e.target.checked;save()};
 $('optJump').onchange=e=>{optJump=e.target.checked;save()};
 $('optBoxes').onchange=e=>{optBoxes=e.target.checked;drawBoxes();save()};
 $('optSupHov').onchange=e=>{optSupHov=e.target.checked;supHover(null);save()};
-$('optSupBr').onchange=e=>{optSupBr=e.target.checked;supHover(null);save()};
+$('optSupBr').onchange=e=>{optSupBr=e.target.checked;supHover(null);supLegend();if(selId)panel();save()};
 function setKind(k){kind=k;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));save()}
 function setSize(z){size=z;document.querySelectorAll('[data-size]').forEach(b=>b.classList.toggle('on',b.dataset.size===z));$('sizeLbl').textContent='Size: '+SIZES[z];save()}
 const edit=fn=>{const o=getSel();if(!o)return;commit();fn(o);renderAll();save()};

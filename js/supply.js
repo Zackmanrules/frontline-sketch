@@ -276,6 +276,8 @@ function drawSupply(){
 let supHit=[],supHovAt=null,supHovRaf=0,supHovLine=null;
 const gBox=g=>{let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(let i=0;i<g.length;i+=2){if(g[i]<x0)x0=g[i];if(g[i]>x1)x1=g[i];if(g[i+1]<y0)y0=g[i+1];if(g[i+1]>y1)y1=g[i+1]}return[x0,y0,x1,y1]};
 const supTip=document.createElement('div');supTip.className='suptip';supTip.hidden=true;map.getContainer().appendChild(supTip);
+// an amount of supply (per combat update), with what it is in infantry brigades if that option is on
+const supAmt=(x,w='')=>{const n=+(x/SUP_BRIG).toFixed(1);return`${+x.toFixed(1)}${w}${optSupBr?` (${n} inf. brigade${n===1?'':'s'})`:''}`};
 function supHover(pt){
   if(!pt||!supplyOn||!optSupHov||!supHit.length){supTip.hidden=true;if(supHovLine){supHovLine.remove();supHovLine=null}return}
   // the nearest drawn road within 10 px
@@ -286,11 +288,11 @@ function supHover(pt){
       if(prev){const ex=q.x-prev.x,ey=q.y-prev.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((pt.x-prev.x)*ex+(pt.y-prev.y)*ey)/l2)),d=Math.hypot(pt.x-prev.x-ex*t,pt.y-prev.y-ey*t);
         if(d<=tol&&(!best||d<best.d))best={d,h}}prev=q}}
   if(!best){supTip.hidden=true;if(supHovLine){supHovLine.remove();supHovLine=null}return}
-  const{side,ei}=best.h,R=supRes[side],e=RG.E[ei],cap=R.cap(ei),load=R.load.get(ei)||0,av=R.avail&&R.avail.get(ei),amt=(x,w='')=>{const n=+(x/SUP_BRIG).toFixed(1);return`${+x.toFixed(1)}${w}${optSupBr?` (${n} inf. brigade${n===1?'':'s'})`:''}`}; // supply per combat update
+  const{side,ei}=best.h,R=supRes[side],e=RG.E[ei],cap=R.cap(ei),load=R.load.get(ei)||0,av=R.avail&&R.avail.get(ei);
   const users=units.filter(u=>{const r=u.side===side&&R.units.get(u.id);return r&&r.ok&&[r,...(r.extra||[])].some(w=>w.chain.includes(ei)||w.first.e===ei||w.dep&&w.dep.e===ei)});
   supTip.innerHTML=`<b>${RCLS[e.c].n}</b> · <span style="color:${COL[side]}">${side}</span> supply<br>`+
-    `Carries up to ${amt(cap,' supply')} per combat update<br>In use: ${amt(load)} · ${Math.round(100*load/cap)}%<br>`+
-    `Room left here: ${amt(Math.max(0,cap-load))}`+(av!==undefined?`<br>Tightest stretch from the depot to here: ${Math.round(100*Math.min(1,av))}% free`:'')+
+    `Carries up to ${supAmt(cap,' supply')} per combat update<br>In use: ${supAmt(load)} · ${Math.round(100*load/cap)}%<br>`+
+    `Room left here: ${supAmt(Math.max(0,cap-load))}`+(av!==undefined?`<br>Tightest stretch from the depot to here: ${Math.round(100*Math.min(1,av))}% free`:'')+
     `<br>Drawn on by ${users.length} unit${users.length===1?'':'s'}`+(users.length?': '+users.slice(0,6).map(u=>esc(uName(u))).join(', ')+(users.length>6?', …':''):'')+
     `<br><span class="dim">road #${ei} · ${dkm(e.len/1000,1)} long</span>`;
   supTip.hidden=false;const W=map.getSize();supTip.style.left=Math.min(pt.x+16,W.x-supTip.offsetWidth-8)+'px';supTip.style.top=Math.min(pt.y+16,W.y-supTip.offsetHeight-8)+'px';
@@ -345,15 +347,16 @@ function supplyLine(u){
   return`Supplied from <b style="color:var(--ink)">${esc(r.depot.name)}</b>, ${dkm(r.km,0)} by road: gets ${amt}`+
     (r.extra&&r.extra.length?`, over ${r.extra.length+1} routes`:'')+
     (r.occ?`. It stands on taken ground, so only ${Math.round(OCC_SHARE*100)}% of what it draws (${+r.drawn.toFixed(1)}) reaches it`:'')+
-    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way (it carries ${Math.round(R.cap(r.tight)/SUP_BRIG)} infantry brigades) is used up by units nearer the depot, and no other road has room.`:'.');
+    (r.tight!=null?`. A ${RCLS[RG.E[r.tight].c].n.toLowerCase()} on the way, which carries ${supAmt(R.cap(r.tight),' supply')}, is used up by units nearer the depot, and no other road has room.`:'.');
 }
 function setSupplyOn(on){
   supplyOn=on;$('supplyTog').textContent='Supply: '+(on?'on':'off');$('supplyTog').setAttribute('aria-pressed',on);$('supplyTog').classList.toggle('on',on);
-  $('supLegend').hidden=!on;supplyTick();
+  supLegend();$('supLegend').hidden=!on;supplyTick();
 }
-$('supLegend').innerHTML=`<div class="sup-grad"></div><div class="sup-ends"><span>Plenty left</span><span>None left</span></div>`+
-  RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${SUP_BRIGS[i]} inf. brigades</span>`).join('')+
+function supLegend(){$('supLegend').innerHTML=`<div class="sup-grad"></div><div class="sup-ends"><span>Plenty left</span><span>None left</span></div><small>What each road carries, in supply per combat update:</small>`+
+  RCLS.map((c,i)=>`<span class="sup-w"><i style="height:${SUP_W[i]-1}px"></i>${c.n} · ${supAmt(SUPCAP[i])}</span>`).join('')+
   `<small>A depot supplies units up to ${dkm(SUP_RANGE,0)} away by road. Drag it with the Move tool (instant) to move it. </small>`+
-  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: the share of each road\'s own capacity still free (red: full, though the units it feeds may still get all they need).</small>';
+  '<small>Supply flows out from the depot without crossing enemy ground. Units nearest the depot draw first; a road carries less on past them. Colour: the share of each road\'s own capacity still free (red: full, though the units it feeds may still get all they need).</small>'}
+supLegend();
 $('supplyTog').onclick=()=>{setSupplyOn(!supplyOn);save()};
 
