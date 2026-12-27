@@ -101,7 +101,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=123;
+const BUILD=124;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -137,7 +137,7 @@ let imperial=false;
 const KM_MI=1.609344,dk=(km,dp=1)=>(imperial?km/KM_MI:km).toFixed(dp),DU=()=>imperial?'mi':'km',dkm=(km,dp=1)=>`${dk(km,dp)} ${DU()}`,
   dArea=km2=>`${Math.round(imperial?km2/2.589988:km2).toLocaleString()} ${imperial?'mi²':'km²'}`;
 let clockH=0,epoch=null,running=false,rate=.1667,gains={blue:[],red:[]};
-let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true,optJump=false,optBoxes=true,optSupHov=true,MAX_SLOPE=30,shadeOn=true;
+let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true,optJump=false,optBoxes=true,optSupHov=true,optSupBr=false,MAX_SLOPE=30,shadeOn=true;
 const past=[],future=[];
 let ogroups=[],activeOg=null,odrag=null; // order groups; the one orders are drawn into; the unit being dragged into one
 const groups=new Map(),ugroups=new Map();
@@ -151,7 +151,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
+const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
 const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)

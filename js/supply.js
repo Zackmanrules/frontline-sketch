@@ -286,11 +286,11 @@ function supHover(pt){
       if(prev){const ex=q.x-prev.x,ey=q.y-prev.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((pt.x-prev.x)*ex+(pt.y-prev.y)*ey)/l2)),d=Math.hypot(pt.x-prev.x-ex*t,pt.y-prev.y-ey*t);
         if(d<=tol&&(!best||d<best.d))best={d,h}}prev=q}}
   if(!best){supTip.hidden=true;if(supHovLine){supHovLine.remove();supHovLine=null}return}
-  const{side,ei}=best.h,R=supRes[side],e=RG.E[ei],cap=R.cap(ei),load=R.load.get(ei)||0,av=R.avail&&R.avail.get(ei),br=x=>(x/SUP_BRIG).toFixed(1);
+  const{side,ei}=best.h,R=supRes[side],e=RG.E[ei],cap=R.cap(ei),load=R.load.get(ei)||0,av=R.avail&&R.avail.get(ei),amt=(x,w='')=>{const n=+(x/SUP_BRIG).toFixed(1);return`${+x.toFixed(1)}${w}${optSupBr?` (${n} inf. brigade${n===1?'':'s'})`:''}`}; // supply per combat update
   const users=units.filter(u=>{const r=u.side===side&&R.units.get(u.id);return r&&r.ok&&[r,...(r.extra||[])].some(w=>w.chain.includes(ei)||w.first.e===ei||w.dep&&w.dep.e===ei)});
   supTip.innerHTML=`<b>${RCLS[e.c].n}</b> · <span style="color:${COL[side]}">${side}</span> supply<br>`+
-    `Carries up to ${br(cap)} brigades · now ${br(load)} (${Math.round(100*load/cap)}%)<br>`+
-    `Room left here: ${br(Math.max(0,cap-load))} brigades`+(av!==undefined?`<br>Tightest stretch from the depot to here: ${Math.round(100*Math.min(1,av))}% free`:'')+
+    `Carries up to ${amt(cap,' supply')} per combat update<br>In use: ${amt(load)} · ${Math.round(100*load/cap)}%<br>`+
+    `Room left here: ${amt(Math.max(0,cap-load))}`+(av!==undefined?`<br>Tightest stretch from the depot to here: ${Math.round(100*Math.min(1,av))}% free`:'')+
     `<br>Drawn on by ${users.length} unit${users.length===1?'':'s'}`+(users.length?': '+users.slice(0,6).map(u=>esc(uName(u))).join(', ')+(users.length>6?', …':''):'')+
     `<br><span class="dim">road #${ei} · ${dkm(e.len/1000,1)} long</span>`;
   supTip.hidden=false;const W=map.getSize();supTip.style.left=Math.min(pt.x+16,W.x-supTip.offsetWidth-8)+'px';supTip.style.top=Math.min(pt.y+16,W.y-supTip.offsetHeight-8)+'px';
