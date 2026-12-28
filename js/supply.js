@@ -17,21 +17,24 @@ const OCC_DELAY=24,OCC_KMH=1,OCC_SHARE=.75;
 // falling to RESUP_FAR at RESUP_MAX_MI (further than that it doesn't link up at all); times the share of its needs the
 // roads get to it (so full roads, or taken ground, slow it too)
 const RESUP_NEAR=20,RESUP_FAR=10,RESUP_NEAR_MI=1.5,RESUP_MAX_MI=5;
-function resupRate(u){
+// supply a unit's brigades take in, each, per game hour (0 if it isn't linked up); its support battalions add to that,
+// and in battle they are all that comes in
+function resupRate(u,b,fighting){
   const R=supRes[u.side],r=R&&R.units.get(u.id);if(!r||!r.ok)return 0;
   const mi=L.latLng(r.conn[0]).distanceTo(r.conn[1])/1609.34;if(mi>RESUP_MAX_MI)return 0;
   // holding a sector: the whole stretch is supplied, so the full rate
   const base=mi<=RESUP_NEAR_MI||(u.sector&&!u.going)?RESUP_NEAR:RESUP_NEAR-(mi-RESUP_NEAR_MI)/(RESUP_MAX_MI-RESUP_NEAR_MI)*(RESUP_NEAR-RESUP_FAR);
-  return base*(r.need?r.got/r.need:1);
+  const t=b&&b.bn?bT(b):null;
+  return(fighting?(t?t.inBattle*BAL.supRec:0):base+(t?t.rec:0))*(r.need?r.got/r.need:1);
 }
 function resupply(dh,busy){
-  for(const u of units){if(busy.has(u.id))continue;const k=resupRate(u)*dh;if(!k)continue;
-    for(const b of brigsOf(u)){const m=BRIG[b.kind].sup;if(b.sup<m)b.sup=Math.min(m,b.sup+k)}}
+  for(const u of units){const f=busy.has(u.id);if(f&&!(u.brigs||[]).some(b=>b.bn&&b.bn.sup))continue;const k0=f?0:resupRate(u)*dh;if(!f&&!k0)continue;
+    for(const b of brigsOf(u)){const m=bT(b).sup,k=b.bn||f?resupRate(u,b,f)*dh:k0;if(b.sup<m)b.sup=Math.min(m,b.sup+k)}}
 } // supply keeps to the big roads more than orders do: per km, by class
 const SUP_W=[7,6,4.5,3.5];
 const supCache={blue:null,red:null},SUP_STALE_MS=6000;
 let depots=[],supplyOn=false,supRes={blue:null,red:null},supSig='',supSeq=0,supTimer=null,supLast=0,terrVer=0;
-const supNeed=u=>(u.brigs||[]).reduce((t,b)=>t+BRIG[b.kind].use,0);
+const supNeed=u=>(u.brigs||[]).reduce((t,b)=>t+bT(b).use,0);
 const supCol=left=>`hsl(${Math.round(120*Math.max(0,Math.min(1,left)))},80%,${dark?50:42}%)`;
 // ground a side holds: its territory plus what it has taken in attacks (kept as gains, not yet folded into territory)
 function heldTest(side){

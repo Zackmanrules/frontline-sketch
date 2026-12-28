@@ -51,24 +51,53 @@ const BRIG={
   mech:{mp:3800,sup:400,use:6,atk:110,def:100,brk:25,w:6,cw:1},
   arm:{mp:3000,sup:500,use:8,atk:120,def:90,brk:40,w:6,cw:1}};
 const BRIGS_PER={X:1,XX:3,XXX:0};
+/* battalions attached to a brigade, on top of its own (b.bn: {art:1,...}). Each adds to the brigade's establishment:
+   use supply per combat update, atk, def, brk, mp; front: extra defense while the unit holds a front; rec: supply it
+   recovers an hour out of battle; inBattle: it also recovers BAL.supRec an hour in battle; box: how much further forward
+   the unit's contact box reaches (once per unit); only: the kinds of brigade it can join (any, if not given). */
+const BATT={
+  art:{n:'Field artillery',s:'Art',use:10,atk:5,def:5,front:5,mp:400},
+  eng:{n:'Engineer',s:'Eng',use:20,def:15,mp:500},
+  sup:{n:'Support',s:'Spt',use:10,atk:5,def:5,mp:750,rec:6,inBattle:true},
+  rec:{n:'Recon',s:'Rec',use:15,atk:5,brk:7,mp:800,box:.1,only:['mech','arm']}};
+const MAX_BATT=4; // attached battalions a brigade can have
+const battN=bn=>Object.values(bn||{}).reduce((t,n)=>t+n,0),battTxt=bn=>Object.keys(BATT).filter(k=>bn&&bn[k]).map(k=>`${bn[k]>1?bn[k]+' ':''}${BATT[k].s}`).join(', ');
+// a valid set of battalions for a kind of brigade, or null for none
+function battOk(bn,kind){const o={};let left=MAX_BATT;
+  if(bn&&typeof bn==='object')for(const k in BATT){const n=Math.min(left,Math.max(0,Math.floor(+bn[k])||0));if(n&&(!BATT[k].only||BATT[k].only.includes(kind))){o[k]=n;left-=n}}
+  return left<MAX_BATT?o:null}
+// a brigade's full-strength numbers, with its battalions (front, rec and inBattle: what they add there)
+const bStats=new Map();
+function bT(b){
+  if(!b.bn)return BRIG[b.kind];
+  const key=b.kind+Object.keys(BATT).map(k=>b.bn[k]||0).join();let t=bStats.get(key);
+  if(!t){t={...BRIG[b.kind],front:0,rec:0,inBattle:0,box:0};
+    for(const k in b.bn){const B=BATT[k],n=b.bn[k];for(const s of['use','atk','def','brk','mp','front','rec'])t[s]+=(B[s]||0)*n;if(B.inBattle)t.inBattle+=n;if(B.box)t.box=Math.max(t.box,B.box)}
+    bStats.set(key,t)}
+  return t;
+}
+// change a brigade's battalions: a new one arrives at full strength, one that leaves takes its share of the men
+function setBatt(b,bn){const m0=bT(b).mp;bn=battOk(bn,b.kind);if(bn)b.bn=bn;else delete b.bn;const m1=bT(b).mp;b.mp=m1>=m0?b.mp+m1-m0:Math.round(b.mp*m1/m0)}
+// what new brigades of each kind start with (set in the brigade editor)
+let battNew={inf:null,mech:null,arm:null};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5};
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:4};
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
-const newBrig=(kind,i)=>({id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100});
-const brigStr=b=>STR_MP*b.mp/BRIG[b.kind].mp+STR_SUP*b.sup/BRIG[b.kind].sup;
+const newBrig=(kind,i,bn)=>{const b={id:newId(),kind,i,mp:0,sup:BRIG[kind].sup,org:100,...(bn?{bn:{...bn}}:{})};b.mp=bT(b).mp;return b};
+const brigStr=b=>STR_MP*b.mp/bT(b).mp+STR_SUP*b.sup/bT(b).sup;
 // below 65% strength a brigade covers less front, down to half its width at 30%
 const widthF=st=>st>=.65?1:st<=.3?.5:.5+.5*(st-.3)/.35;
 // the brigades a unit's numbers come from: its own, or for a headquarters everything it commands
 const brigsOf=u=>RANK[u.size]>1&&!(u.brigs||[]).length?kids(u).flatMap(brigsOf):(u.brigs||[]);
 function agg(u){
   const B=brigsOf(u),o={n:B.length,mp:0,mpM:0,sup:0,supM:0,use:0,org:0,str:0,atk:0,def:0,brk:0,w:0,ws:[]};
-  if(!B.length)return o;
-  for(const b of B){const t=BRIG[b.kind],st=brigStr(b),wb=t.w*widthF(st);
-    o.mp+=b.mp;o.mpM+=t.mp;o.sup+=b.sup;o.supM+=t.sup;o.use+=t.use;o.org+=b.org*t.mp;o.str+=st*t.mp;
-    o.atk+=t.atk*t.mp;o.def+=t.def*t.mp;o.brk+=t.brk*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
-  for(const k of['org','str','atk','def','brk'])o[k]/=o.mpM; // weighted by establishment
   o.onFront=!!(u.sector&&!u.going&&feats.some(f=>f.id===u.sector.front));
+  if(!B.length)return o;
+  for(const b of B){const t=bT(b),st=brigStr(b),wb=t.w*widthF(st);
+    o.mp+=b.mp;o.mpM+=t.mp;o.sup+=b.sup;o.supM+=t.sup;o.use+=t.use;o.org+=b.org*t.mp;o.str+=st*t.mp;
+    o.atk+=t.atk*t.mp;o.def+=(t.def+(o.onFront&&t.front||0))*t.mp;o.brk+=t.brk*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
+  for(const k of['org','str','atk','def','brk'])o[k]/=o.mpM; // weighted by establishment
   o.atkE=o.atk*o.str;o.brkE=o.brk*o.str;o.defE=o.def*o.str*(o.onFront?1+BAL.frontDef/100:1);
   return o;
 }
@@ -87,8 +116,8 @@ function normalize(list){
   // brigades: units from before brigades get a full set; loaded ones are kept within bounds
   for(const u of list){delete u.stats;
     if(!Array.isArray(u.brigs))u.brigs=Array.from({length:BRIGS_PER[u.size]},(_,i)=>newBrig(u.kind,i+1));
-    u.brigs=u.brigs.filter(b=>b&&typeof b==='object').map((b,i)=>{const kd=BRIG[b.kind]?b.kind:u.kind,t=BRIG[kd],n=(v,m)=>Math.max(0,Math.min(m,Math.round(+v)||0));
-      return{id:typeof b.id==='string'?b.id:newId(),kind:kd,i:Number.isInteger(b.i)?b.i:i+1,mp:n(b.mp,t.mp),sup:n(b.sup,t.sup),org:n(b.org,100)}})}
+    u.brigs=u.brigs.filter(b=>b&&typeof b==='object').map((b,i)=>{const kd=BRIG[b.kind]?b.kind:u.kind,bn=battOk(b.bn,kd),t=bT({kind:kd,bn}),n=(v,m)=>Math.max(0,Math.min(m,Math.round(+v)||0));
+      return{id:typeof b.id==='string'?b.id:newId(),kind:kd,i:Number.isInteger(b.i)?b.i:i+1,mp:n(b.mp,t.mp),sup:n(b.sup,t.sup),org:n(b.org,100),...(bn?{bn}:{})}})}
   return list;
 }
 const PLACES=[
@@ -101,7 +130,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=125;
+const BUILD=126;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -151,7 +180,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
+const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,battNew,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
 const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)

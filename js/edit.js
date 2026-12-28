@@ -34,7 +34,7 @@ function placeUnit(at){
 function placeUnitNow(at){
   commit();
   const n=units.filter(u=>u.side===side&&u.kind===kind&&u.size===size).reduce((m,u)=>Math.max(m,u.num),0)+1;
-  const u={id:newId(),side,kind,size,num:n,parent:null,pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null,brigs:Array.from({length:BRIGS_PER[size]},(_,i)=>newBrig(kind,i+1))};
+  const u={id:newId(),side,kind,size,num:n,parent:null,pos:[+at.lat.toFixed(5),+at.lng.toFixed(5)],order:null,brigs:Array.from({length:BRIGS_PER[size]},(_,i)=>newBrig(kind,i+1,battNew[kind]))};
   units.push(u);renderAll();save();
 }
 

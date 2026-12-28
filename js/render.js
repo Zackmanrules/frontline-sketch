@@ -264,7 +264,7 @@ function renderAll(){
     for(const c of kids(su))L.polyline([su.pos,c.pos],{color:DARK[su.side],weight:2,dashArray:'2 6',opacity:.9,interactive:false}).addTo(cmdLayer);
     const p=byId(su.parent);if(p)L.polyline([p.pos,su.pos],{color:DARK[su.side],weight:1.5,dashArray:'2 6',opacity:.5,interactive:false}).addTo(cmdLayer);
   }
-  panel();tally();roster();supplyTick();drawBoxes();
+  panel();tally();roster();supplyTick();drawBoxes();brigEdUi();
 }
 function panel(){
   const o=getSel(),isUnit=o&&!o.type;
@@ -309,8 +309,10 @@ const brigName=(u,b)=>RANK[u.size]===1?uName(u):`${ord(b.i)} ${KIND_SHORT[b.kind
 function statsPanel(u){
   const box=$('upStats'),a=agg(u),sf=u.sector&&feats.find(x=>x.id===u.sector.front);
   const sr=supRes[u.side]&&supRes[u.side].units.get(u.id),supMi=sr&&sr.conn?L.latLng(sr.conn[0]).distanceTo(sr.conn[1])/1609.34:null,
-    resup=inBattle().has(u.id)?'none in battle':sr&&sr.ok?`${+resupRate(u).toFixed(1)}<small>a brigade an hour</small>`:'none';
-  const key=resup+'|'+(supMi==null?'':supMi.toFixed(1))+'|'+u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,b.sup,b.org].join()).join(';');
+    fighting=inBattle().has(u.id),rates=sr&&sr.ok?(u.brigs||[]).map(b=>+resupRate(u,b,fighting).toFixed(1)):[],r0=Math.min(...rates),r1_=Math.max(...rates),
+    resup=!rates.length||!r1_?(fighting?'none in battle':'none'):`${r0<r1_?r0+' to ':''}${r1_}<small>a brigade an hour</small>`,
+    bn=f=>{const v=a.ws.reduce((t,[b])=>t+(b.bn?f(bT(b),BRIG[b.kind]):0)*bT(b).mp,0)/(a.mpM||1);return v?hrow('of which battalions',`+${+v.toFixed(1)}`):''};
+  const key=resup+'|'+(supMi==null?'':supMi.toFixed(1))+'|'+u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,b.sup,b.org,battTxt(b.bn)].join()).join(';');
   if(box.dataset.k===key)return; // unchanged: keep the DOM (and any open hover) as it is
   box.dataset.k=key;
   if(!a.n){box.innerHTML=`<p class="note">Headquarters: no troops of its own, and nothing under its command yet.</p>`;return}
@@ -318,13 +320,13 @@ function statsPanel(u){
   const P=v=>`<small class="pc">${v}%</small>`,str=Math.round(a.str*100);
   const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
   box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+'<div class="stats">'+[
-    tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(BRIG[b.kind].mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
-    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(BRIG[b.kind].sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
+    tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(bT(b).mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
+    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
     tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),
     tile('Organisation',`${Math.round(a.org)}`,per(b=>`${b.org}`)+`<p>Drains in combat and refills out of it. At 0 the unit retreats.</p>`),
-    tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atk))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${dk(attackKm(u))}<small>${DU()}</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
-    tile('Breakthrough',`${Math.round(a.brkE)}`,hrow('Base',Math.round(a.brk))+hrow('Strength',`×${a.str.toFixed(2)}`)+`<p>Counts when attacking a held stretch of front.</p>`),
-    tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${BAL.frontDef}%`:'—',a.onFront?'':'ph')),
+    tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atk))+bn((t,B)=>t.atk-B.atk)+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${dk(attackKm(u))}<small>${DU()}</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
+    tile('Breakthrough',`${Math.round(a.brkE)}`,hrow('Base',Math.round(a.brk))+bn((t,B)=>t.brk-B.brk)+hrow('Strength',`×${a.str.toFixed(2)}`)+`<p>Counts when attacking a held stretch of front.</p>`),
+    tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+bn((t,B)=>t.def-B.def+(a.onFront?t.front:0))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${BAL.frontDef}%`:'—',a.onFront?'':'ph')),
     tile('Front width',`${+dk(a.w)}<small>${DU()}</small>`,per((b,wb,st)=>`${+dk(wb)}<small>${DU()}${st<.65?` · ${Math.round(st*100)}%`:''}</small>`)+
       (sf?hrow('Sector held',`${dk(held)}<small>${DU()}${held>a.w+.05?' · overstretched':''}</small>`):'')+`<p>${dkm(BRIG.inf.w)} per brigade${lowW?'; brigades under 65% strength cover less':''}. A longer sector will be penalised once combat is in.</p>`),
     tile('Speed',kmh(speedNow(u)),speedHover(u))
@@ -342,10 +344,10 @@ function unitPanel(u){
     (sf?`${u.going?'Heading for':'Holds'} <b style="color:var(--ink)">${dkm(sectorKm(u,sf))}</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
        :'No sector. Drag it onto a front to assign one.')+'<br>'+supplyLine(u)+'</p></div>';
   if(RANK[u.size]===2){const B=u.brigs||[];
-    h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}</div>`+(B.length?B.map(b=>{const t=BRIG[b.kind];
-      return `<div class="brow"><b>${brigName(u,b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
+    h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}${B.length?' <button class="det" data-brigedit>Edit</button>':''}</div>`+(B.length?B.map(b=>{const t=bT(b);
+      return `<div class="brow"><b>${brigName(u,b)}${b.bn?`<small>+ ${battTxt(b.bn)}</small>`:''}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
   const p=byId(u.parent);
-  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1?`<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to merge it in.</small>`:''}</p></div>`;
+  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1&&(u.brigs||[]).length?`<br>${u.brigs[0].bn?`Attached: ${battTxt(u.brigs[0].bn)} `:''}<button class="det" data-brigedit>Edit brigade</button>`:''}${RANK[u.size]===1?`<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to merge it in.</small>`:''}</p></div>`;
   if(RANK[u.size]>1){
     const ks=kids(u).sort(uSort);
     const elig=units.filter(c=>c.side===u.side&&RANK[c.size]<RANK[u.size]&&c.parent!==u.id).sort(uSort);

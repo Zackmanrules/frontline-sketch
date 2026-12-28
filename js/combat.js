@@ -22,29 +22,33 @@ function sectorW(u,f){
   secCache.set(u.id,{key,pts});return pts;
 }
 // the box as convex quads (one per stretch of its line, for the touch test) and one outline ring (to draw), mercator metres
+// how much further forward the box reaches: 10% with a recon battalion anywhere in the unit
+const boxFwd=u=>1+(u.brigs||[]).reduce((m,b)=>b.bn?Math.max(m,bT(b).box):m,0);
 function boxOf(u){
   if(!(u.brigs||[]).length||!u.pos)return null;
-  const P=toW(u.pos),k=kAt(P),fw=BOX_FWD*k,sd=BOX_SIDE*k;
+  const P=toW(u.pos),k=kAt(P),bk=BOX_FWD*k,fw=bk*boxFwd(u),sd=BOX_SIDE*k;
   const f=u.sector&&!u.going&&feats.find(x=>x.id===u.sector.front);
   let line=f?sectorW(u,f):null,open=false;
   if(!line||line.length<2||Math.hypot(line[0][0]-line[line.length-1][0],line[0][1]-line[line.length-1][1])<300*k){
     const a=faceOf(u),r=[Math.sin(a),-Math.cos(a)],h=combatKm(u)*500*k;line=[[P[0]-r[0]*h,P[1]-r[1]*h],[P[0]+r[0]*h,P[1]+r[1]*h]];open=true}
   const T=[],N=[];
   for(let i=1;i<line.length;i++){const d=[line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]],l=Math.hypot(d[0],d[1])||1,t=[d[0]/l,d[1]/l];T.push(t);N.push([-t[1],t[0]])}
-  const q=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
-  for(let i=0;i<T.length;i++){const p=line[i],e=line[i+1],t=T[i],n=N[i],a=[p[0]-t[0]*sd,p[1]-t[1]*sd],b=[e[0]+t[0]*sd,e[1]+t[1]*sd];
-    const Q=[[a[0]+n[0]*fw,a[1]+n[1]*fw],[b[0]+n[0]*fw,b[1]+n[1]*fw],[b[0]-n[0]*fw,b[1]-n[1]*fw],[a[0]-n[0]*fw,a[1]-n[1]*fw]];q.push(Q);
-    for(const v of Q){if(v[0]<bb[0])bb[0]=v[0];if(v[1]<bb[1])bb[1]=v[1];if(v[0]>bb[2])bb[2]=v[0];if(v[1]>bb[3])bb[3]=v[1]}}
-  // outline: the line offset both ways (mitred at bends), ends pushed out by the side buffer
-  const off=s=>line.map((p,i)=>{const n1=N[Math.max(0,i-1)],n2=N[Math.min(N.length-1,i)];let m=[n1[0]+n2[0],n1[1]+n2[1]];const l=Math.hypot(m[0],m[1])||1;m=[m[0]/l,m[1]/l];
-    const sc=fw/Math.max(.5,m[0]*n1[0]+m[1]*n1[1]),x=i===0?-sd:i===line.length-1?sd:0,t=i===0?T[0]:T[T.length-1];
-    return[p[0]+m[0]*sc*s+(x?t[0]*x:0),p[1]+m[1]*sc*s+(x?t[1]*x:0)]});
   // facing: in the open, the way it faces; on a sector, across the front toward the enemy's ground
   const i=Math.floor(T.length/2),c=open?P:T.length%2?[(line[i][0]+line[i+1][0])/2,(line[i][1]+line[i+1][1])/2]:line[i];
   let fd=open?[Math.cos(faceOf(u)),Math.sin(faceOf(u))]:N[Math.min(i,N.length-1)];
   if(!open&&(f.type==='dfront'||f.type==='efront'))fd=f.flip?fd:[-fd[0],-fd[1]]; // a defensive line faces the way it was set
   else if(!open&&TH){const o=other(u.side),at=sg=>[c[0]+fd[0]*sg*3000*k,c[1]+fd[1]*sg*3000*k];
     if(!holds(o,at(1))&&(holds(o,at(-1))||holds(u.side,at(1))))fd=[-fd[0],-fd[1]]}
+  // how far it reaches on the left (along the normals) and right of its line: forward by fw, back by bk
+  const nm=N[Math.min(i,N.length-1)],lf=nm[0]*fd[0]+nm[1]*fd[1]>0,fl=lf?fw:bk,fr=lf?bk:fw;
+  const q=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
+  for(let i=0;i<T.length;i++){const p=line[i],e=line[i+1],t=T[i],n=N[i],a=[p[0]-t[0]*sd,p[1]-t[1]*sd],b=[e[0]+t[0]*sd,e[1]+t[1]*sd];
+    const Q=[[a[0]+n[0]*fl,a[1]+n[1]*fl],[b[0]+n[0]*fl,b[1]+n[1]*fl],[b[0]-n[0]*fr,b[1]-n[1]*fr],[a[0]-n[0]*fr,a[1]-n[1]*fr]];q.push(Q);
+    for(const v of Q){if(v[0]<bb[0])bb[0]=v[0];if(v[1]<bb[1])bb[1]=v[1];if(v[0]>bb[2])bb[2]=v[0];if(v[1]>bb[3])bb[3]=v[1]}}
+  // outline: the line offset both ways (mitred at bends), ends pushed out by the side buffer
+  const off=s=>line.map((p,i)=>{const n1=N[Math.max(0,i-1)],n2=N[Math.min(N.length-1,i)];let m=[n1[0]+n2[0],n1[1]+n2[1]];const l=Math.hypot(m[0],m[1])||1;m=[m[0]/l,m[1]/l];
+    const sc=(s>0?fl:fr)/Math.max(.5,m[0]*n1[0]+m[1]*n1[1]),x=i===0?-sd:i===line.length-1?sd:0,t=i===0?T[0]:T[T.length-1];
+    return[p[0]+m[0]*sc*s+(x?t[0]*x:0),p[1]+m[1]*sc*s+(x?t[1]*x:0)]});
   // the facing mark: a small arrowhead on the middle of the forward edge, pointing out
   const m=[c[0]+fd[0]*fw,c[1]+fd[1]*fw],rt=[fd[1],-fd[0]],aw=350*k,al=550*k;
   const mark=[[m[0]+fd[0]*al,m[1]+fd[1]*al],[m[0]+rt[0]*aw,m[1]+rt[1]*aw],[m[0]-rt[0]*aw,m[1]-rt[1]*aw]];
@@ -264,9 +268,9 @@ function resolve(b){
   const rD=roll(),rA=roll(),hitD=odds**1.5*rD,hitA=odds**-1.5*rA;
   let lossD=0,lossA=0;
   for(const[br,f]of dRows)if(f>0){const l=Math.round(I*BAL.loss/100*br.mp*f*hitD*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossD+=l;
-    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*BRIG[br.kind].use))}
+    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*bT(br).use))}
   for(const[br,f,pin]of aRows)if(f>0){const I=pin?share:1,l=Math.round(I*BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
-    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*BRIG[br.kind].use))}
+    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*bT(br).use))}
   const orgD=engOrg(dRows),orgA=engOrg(aRows.filter(r=>hold||!r[2]).map(([br,f])=>[br,f])); // an assault goes on as long as those assaulting can
   b.log.push({t:clockH,brk0,...(hold?{hold:BAL.hold}:{}),odds:+odds.toFixed(3),atkP:+atkP.toFixed(1),defP:+defP.toFixed(1),
     def:{d:Math.round(dA.def),str:+dA.str.toFixed(2),front:onFront?BAL.frontDef:0,over:+over.toFixed(2),held:+held.toFixed(1),w:+dA.w.toFixed(1)},
@@ -350,7 +354,7 @@ function battlesUi(){
   const oA=last?last.orgA:100,oD=last?last.orgD:100,share=oA+oD?oA/(oA+oD)*100:50,cA=COL[b.side],cD=COL[other(b.side)];
   const status=b.done?b.done.result:!last?'Contact made: the first update comes on the next full hour.':last.orgD<35?(holdOnly(b)?'The defender is wearing down.':'The defender is wavering.'):last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
   const card=(u,rows,c)=>!u?'<p class="note">Gone.</p>':`<div class="bcard"><div class="bch">${unitSVG(u.kind,u.size,u.side)}<b>${esc(uName(u))}</b></div>`+
-    rows.map(([br,f])=>{const t=BRIG[br.kind];return `<div class="bbr"><span>${esc(brigName(u,br))}${f!=null?`<em>${Math.round(f*100)}% engaged</em>`:''}</span><span>${num(br.mp)} <small>${pct(br.mp,t.mp)}%</small></span><span class="bar"><i style="width:${br.org}%;background:${c}"></i></span><span>Org ${br.org} · Sup ${pct(br.sup,t.sup)}%</span></div>`}).join('')+'</div>';
+    rows.map(([br,f])=>{const t=bT(br);return `<div class="bbr"><span>${esc(brigName(u,br))}${br.bn?`<em>+ ${battTxt(br.bn)}</em>`:''}${f!=null?`<em>${Math.round(f*100)}% engaged</em>`:''}</span><span>${num(br.mp)} <small>${pct(br.mp,t.mp)}%</small></span><span class="bar"><i style="width:${br.org}%;background:${c}"></i></span><span>Org ${br.org} · Sup ${pct(br.sup,t.sup)}%</span></div>`}).join('')+'</div>';
   const atkCards=b.att.map(id=>{const A=byId(id);if(!A)return '';const p=last&&last.atk.find(x=>x.u===id);return card(A,(A.brigs.length?A.brigs:brigsOf(A)).map(br=>[br,p?p.eng:null]),cA)}).join('');
   const dRows=D?(D.brigs.length?D.brigs:brigsOf(D)).map((br,k)=>[br,last?last.dEng[k]:null]):[];
   let br='';
@@ -410,7 +414,7 @@ $('bStep').onclick=()=>stepSim(1);$('bStep2').onclick=()=>stepSim(4);
 $('bPlay').onclick=()=>{$('play').click();$('bPlay').textContent=running?'Pause':'Run'};
 // balance: tune while watching
 const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1],['org','Organisation drain at even odds','/ update',0,50,1],['frontDef','Defense bonus holding a front','%',0,100,1],
-  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['contact','Contact distance','km',.2,10,.1]];
+  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['supRec','Support battalion: supply recovery in battle','a battalion / hour',0,50,1],['contact','Contact distance','km',.2,10,.1]];
 $('bBal').innerHTML=BAL_UI.map(([k,l,u,mn,mx,st])=>`<label class="num">${l} <input type="number" data-bal="${k}" min="${mn}" max="${mx}" step="${st}"> ${u}</label>`).join('');
 const balShow=()=>document.querySelectorAll('[data-bal]').forEach(i=>i.value=BAL[i.dataset.bal]);
 $('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k);BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});
