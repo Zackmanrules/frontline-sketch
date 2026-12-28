@@ -47,19 +47,19 @@ const kids=u=>units.filter(c=>c.parent===u.id);
    mp manpower, sup supply, use supply used per combat update, atk attack, def defense, brk breakthrough, w front width (km),
    cw combat frontage (km): the width it fights on when manoeuvring, which sets its contact box. */
 const BRIG={
-  inf:{mp:4400,sup:300,use:4,atk:100,def:100,brk:10,w:6,cw:1},
-  mech:{mp:3800,sup:400,use:6,atk:110,def:100,brk:25,w:6,cw:1},
-  arm:{mp:3000,sup:500,use:8,atk:120,def:90,brk:40,w:6,cw:1}};
+  inf:{mp:3600,sup:300,use:4,atk:100,def:100,brk:10,w:6,cw:1},
+  mech:{mp:3450,sup:400,use:6,atk:110,def:100,brk:25,w:6,cw:1},
+  arm:{mp:2600,sup:500,use:8,atk:120,def:90,brk:40,w:6,cw:1}};
 const BRIGS_PER={X:1,XX:3,XXX:0};
 /* battalions attached to a brigade, on top of its own (b.bn: {art:1,...}). Each adds to the brigade's establishment:
    use supply per combat update, atk, def, brk, mp; front: extra defense while the unit holds a front; rec: supply it
    recovers an hour out of battle; inBattle: it also recovers BAL.supRec an hour in battle; box: how much further forward
    the unit's contact box reaches (once per unit); only: the kinds of brigade it can join (any, if not given). */
 const BATT={
-  art:{n:'Field artillery',s:'Art',use:3,atk:5,def:5,front:5,mp:400},
-  eng:{n:'Engineer',s:'Eng',use:4,def:15,mp:500},
-  sup:{n:'Support',s:'Spt',use:3,atk:5,def:5,mp:750,rec:6,inBattle:true},
-  rec:{n:'Recon',s:'Rec',use:2,atk:5,brk:7,mp:800,box:.1,only:['mech','arm']}};
+  art:{n:'Field artillery',s:'Art',use:2,atk:5,def:5,front:5,mp:200},
+  eng:{n:'Engineer',s:'Eng',use:2,def:15,mp:250},
+  sup:{n:'Support',s:'Spt',use:1,atk:5,def:5,mp:375,rec:3,inBattle:true},
+  rec:{n:'Recon',s:'Rec',use:1,atk:5,brk:7,mp:400,box:.1,only:['mech','arm']}};
 const MAX_BATT=4; // attached battalions a brigade can have
 const battN=bn=>Object.values(bn||{}).reduce((t,n)=>t+n,0),battTxt=bn=>Object.keys(BATT).filter(k=>bn&&bn[k]).map(k=>`${bn[k]>1?bn[k]+' ':''}${BATT[k].s}`).join(', ');
 // a valid set of battalions for a kind of brigade, or null for none
@@ -102,7 +102,7 @@ function tplFor(side,kind,bn,name){
 const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:4};
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2};
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
 // (without a template it is a plain one, for normalize to place)
 const newBrig=(kind,i,t)=>{const b={id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100};if(t)setTpl(b,t);return b};
@@ -128,6 +128,11 @@ const attackKm=u=>Math.round(frontageKm(u)*5)/10; // an attack goes in on half i
 const frontName=f=>f.name||'Front';
 const byId=id=>units.find(u=>u.id===id);
 const uSort=(a,b)=>RANK[b.size]-RANK[a.size]||Object.keys(KINDS).indexOf(a.kind)-Object.keys(KINDS).indexOf(b.kind)||a.num-b.num;
+// saves from before the establishments were cut (mpV 2): each brigade keeps its share of its men. Call before normalize.
+const MP_OLD={inf:4400,mech:3800,arm:3000,art:400,eng:500,sup:750,rec:800};
+function oldMen(list){for(const u of list)for(const b of Array.isArray(u.brigs)?u.brigs:[]){if(!b||!MP_OLD[b.kind])continue;const bn=battOk(b.bn,b.kind);
+  b.mp=b.mp/Object.entries(bn||{}).reduce((t,[k,n])=>t+MP_OLD[k]*n,MP_OLD[b.kind])*bT({kind:b.kind,bn}).mp}
+  return list}
 /* make any loaded units valid: no battalions, a number in placement order, a parent that can command them */
 function normalize(list){
   for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name;for(const k of['nm','sh','grp'])if(typeof u[k]!=='string'||!u[k])delete u[k];else u[k]=u[k].slice(0,80)}
@@ -151,7 +156,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=128;
+const BUILD=129;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -201,7 +206,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots,templates});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const saveObj=()=>({ground:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,templates,tplSel,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
+const saveObj=()=>({ground:2,mpV:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,templates,tplSel,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
 const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);templates=d.templates;if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)

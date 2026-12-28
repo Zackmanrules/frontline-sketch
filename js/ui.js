@@ -135,7 +135,7 @@ $('scFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
   catch(err){flash('That file isn\u2019t a Frontline sketch scenario.')}};
 scenarioMenu();
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
-$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH,depots,templates});$('dlg').showModal()};
+$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,mpV:2,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH,depots,templates});$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('copy').textContent='Copied'}catch(e){$('json').select();$('copy').textContent='Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy',1500)};
 const pair=p=>[+p[0],+p[1]];
@@ -145,6 +145,7 @@ $('load').onclick=()=>{
     if(d.version!==4||!SCENARIO_DATA[d.theater]||!d.terr)throw new Error('needs a version 4 save');
     const fs=(d.features||[]).filter(f=>f&&['arrow','zone'].includes(f.type)&&Array.isArray(f.pts));
     const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
+    if(d.mpV!==2)oldMen(us);
     commit();setTemplates(d.templates);
     feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair),...(typeof f.name==='string'?{name:f.name.slice(0,40)}:{})}));
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
