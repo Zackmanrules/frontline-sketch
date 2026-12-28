@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=127">
+<link rel="stylesheet" href="css/style.css?v=128">
 </head>
 <body>
 <div id="map"></div>
@@ -22,7 +22,9 @@
     <div class="grid3" id="kindBtns"></div>
     <div class="lbl" id="sizeLbl">Size</div>
     <div class="grid3" id="sizeBtns"></div>
-    <button id="brigEdBtn" style="width:100%;justify-content:center;margin-top:6px" title="Choose the battalions new brigades come with">Edit brigades…</button>
+    <div class="lbl">Brigade template</div>
+    <select id="tplPick" aria-label="Brigade template"></select>
+    <button id="brigEdBtn" style="width:100%;justify-content:center;margin-top:6px">Edit templates…</button>
   </div>
   <div id="fmodes" hidden>
     <div class="lbl">Frontline mode</div>
@@ -90,8 +92,8 @@
   <div id="bBody"></div>
   <details id="bBalD"><summary>Balance</summary><div id="bBal"></div></details>
 </div>
-<div class="panel" id="brigEd" aria-label="Edit brigades">
-  <header class="bhead"><h2 id="beTitle">Edit brigades</h2><button id="beClose" aria-label="Close brigade editor">×</button></header>
+<div class="panel" id="brigEd" aria-label="Brigade templates">
+  <header class="bhead"><h2 id="beTitle">Brigade templates</h2><button id="beClose" aria-label="Close brigade templates">×</button></header>
   <p class="note" id="beNote"></p>
   <div id="beBody"></div>
 </div>
@@ -171,18 +173,18 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="lib/polygon-clipping.umd.min.js"></script>
 <script src="scenarios/normandy.js"></script><!-- polygon-clipping 0.15.7, MIT, github.com/mfogel/polygon-clipping -->
-<script src="js/core.js?v=127"></script>
-<script src="js/render.js?v=127"></script>
-<script src="js/height.js?v=127"></script>
-<script src="js/edit.js?v=127"></script>
-<script src="js/roads.js?v=127"></script>
-<script src="js/ui.js?v=127"></script>
-<script src="js/time.js?v=127"></script>
-<script src="js/combat.js?v=127"></script>
-<script src="js/territory.js?v=127"></script>
-<script src="js/water.js?v=127"></script>
-<script src="js/supply.js?v=127"></script>
-<script src="js/brigades.js?v=127"></script>
-<script src="js/boot.js?v=127"></script>
+<script src="js/core.js?v=128"></script>
+<script src="js/render.js?v=128"></script>
+<script src="js/height.js?v=128"></script>
+<script src="js/edit.js?v=128"></script>
+<script src="js/roads.js?v=128"></script>
+<script src="js/ui.js?v=128"></script>
+<script src="js/time.js?v=128"></script>
+<script src="js/combat.js?v=128"></script>
+<script src="js/territory.js?v=128"></script>
+<script src="js/water.js?v=128"></script>
+<script src="js/supply.js?v=128"></script>
+<script src="js/brigades.js?v=128"></script>
+<script src="js/boot.js?v=128"></script>
 </body>
 </html>

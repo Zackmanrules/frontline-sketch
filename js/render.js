@@ -200,7 +200,7 @@ function loadScenario(sc,quiet){
   if(!SCENARIO_DATA[sc.data]){flash(`Loading ${sc.name}\u2026`);ensureData(sc.data).then(()=>loadScenario(sc,quiet),()=>flash('Could not load that scenario.'));return}
   if(!quiet)commit();
   useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};terrMod={blue:new Set(),red:new Set()};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;battles=[];nextCombatH=null;battleSel=null;contacts=[];touching=new Set();
-  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();units=normalize(d.oob?oobUnits(d.oob):sc.units.map(u=>({...u})));selId=null;depots=structuredClone(d.depots||sc.depots||[]);supRes={blue:null,red:null};supSig='';supSeq++;drawDepots();resetGround();if(d.oob)manFronts();if(sc.orders)openingOrders(d.orders);
+  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();setTemplates(templates.filter(t=>!isStd(t)));units=normalize(d.oob?oobUnits(d.oob):sc.units.map(u=>({...u})));selId=null;depots=structuredClone(d.depots||sc.depots||[]);supRes={blue:null,red:null};supSig='';supSeq++;drawDepots();resetGround();if(d.oob)manFronts();if(sc.orders)openingOrders(d.orders);
   map.setView([sc.view[0],sc.view[1]],sc.view[2]);renderAll();save();
   // the lines face each other from the start: those contacts are nothing new
   if(d.oob){checkContacts();contacts=[];battlesUi();save()}
@@ -305,6 +305,8 @@ function speedHover(u){
     hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
     `<p>Enemy territory covers no-man\u2019s land too. Water crossings don\u2019t affect movement yet.</p>`;
 }
+// its template, where that isn't the plain standard one
+const tplNote=b=>{const t=tplBy(b.tp);return t&&(!isStd(t)||t.bn)?`<small>${esc(t.name)}${b.bn?' · '+battTxt(b.bn):''}</small>`:''};
 const brigName=(u,b)=>RANK[u.size]===1?uName(u):`${ord(b.i)} ${KIND_SHORT[b.kind]} Brigade`;
 function statsPanel(u){
   const box=$('upStats'),a=agg(u),sf=u.sector&&feats.find(x=>x.id===u.sector.front);
@@ -344,10 +346,10 @@ function unitPanel(u){
     (sf?`${u.going?'Heading for':'Holds'} <b style="color:var(--ink)">${dkm(sectorKm(u,sf))}</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
        :'No sector. Drag it onto a front to assign one.')+'<br>'+supplyLine(u)+'</p></div>';
   if(RANK[u.size]===2){const B=u.brigs||[];
-    h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}${B.length?' <button class="det" data-brigedit>Edit</button>':''}</div>`+(B.length?B.map(b=>{const t=bT(b);
-      return `<div class="brow"><b>${brigName(u,b)}${b.bn?`<small>+ ${battTxt(b.bn)}</small>`:''}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
+    h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}${B.length?' <button class="det" data-brigedit>Templates</button>':''}</div>`+(B.length?B.map(b=>{const t=bT(b);
+      return `<div class="brow"><b>${brigName(u,b)}${tplNote(b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
   const p=byId(u.parent);
-  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1&&(u.brigs||[]).length?`<br>${u.brigs[0].bn?`Attached: ${battTxt(u.brigs[0].bn)} `:''}<button class="det" data-brigedit>Edit brigade</button>`:''}${RANK[u.size]===1?`<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to merge it in.</small>`:''}</p></div>`;
+  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1&&(u.brigs||[]).length?`<br>${esc(tplBy(u.brigs[0].tp)?.name||'')}${u.brigs[0].bn?` (${battTxt(u.brigs[0].bn)})`:''} <button class="det" data-brigedit>Templates</button>`:''}${RANK[u.size]===1?`<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to merge it in.</small>`:''}</p></div>`;
   if(RANK[u.size]>1){
     const ks=kids(u).sort(uSort);
     const elig=units.filter(c=>c.side===u.side&&RANK[c.size]<RANK[u.size]&&c.parent!==u.id).sort(uSort);

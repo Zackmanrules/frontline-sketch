@@ -19,7 +19,7 @@ function setTool(t){
   $('omodes').hidden=t!=='order';$('mmodes').hidden=t!=='pan';$('fmodes').hidden=t!=='front';if(t==='front'&&fmode==='trace'){map.dragging.enable();el.classList.remove('draw')}roadUnit=null;if(t==='order'&&omode==='roads'){map.dragging.enable();el.classList.remove('draw')}
   if(t!=='pan'&&selId){selId=null;renderAll()}
 }
-function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));save()}
+function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));brigEdUi();save()}
 function setBase(b){
   for(const[k,[,layer]]of Object.entries(BASES))k===b?layer.addTo(map):layer.remove();
   base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));
@@ -32,7 +32,7 @@ $('optJump').onchange=e=>{optJump=e.target.checked;save()};
 $('optBoxes').onchange=e=>{optBoxes=e.target.checked;drawBoxes();save()};
 $('optSupHov').onchange=e=>{optSupHov=e.target.checked;supHover(null);save()};
 $('optSupBr').onchange=e=>{optSupBr=e.target.checked;supHover(null);supLegend();if(selId)panel();save()};
-function setKind(k){kind=k;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));save()}
+function setKind(k){kind=k;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));beT=null;brigEdUi();save()}
 function setSize(z){size=z;document.querySelectorAll('[data-size]').forEach(b=>b.classList.toggle('on',b.dataset.size===z));$('sizeLbl').textContent='Size: '+SIZES[z];save()}
 const edit=fn=>{const o=getSel();if(!o)return;commit();fn(o);renderAll();save()};
 
@@ -96,7 +96,7 @@ function scenarioMenu(){
 function loadCustom(id){
   const c=customScens().find(x=>x.id===id);if(!c)return;
   if(!confirm(`Load \u201c${c.name}\u201d? It replaces the game you have now, and Undo can\u2019t bring that back.`))return;
-  const cur=saveObj(),keep=['dark','base','baseV','roadsOn','supplyOn','shadeOn','imperial','unitsV','optBoxes','optSupHov','optSupBr','battNew','optJump','rate','rateV','side','kind','size','sizeV','omode','mmode','fmode'];
+  const cur=saveObj(),keep=['dark','base','baseV','roadsOn','supplyOn','shadeOn','imperial','unitsV','optBoxes','optSupHov','optSupBr','optJump','rate','rateV','side','kind','size','sizeV','omode','mmode','fmode'];
   const s={...c.s};for(const k of keep)if(k in cur)s[k]=cur[k];
   holdSave=true;try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){holdSave=false;flash('Could not load it: the browser refused ('+e.name+').');return}
   location.reload();
@@ -135,7 +135,7 @@ $('scFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
   catch(err){flash('That file isn\u2019t a Frontline sketch scenario.')}};
 scenarioMenu();
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
-$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH,depots});$('dlg').showModal()};
+$('io').onclick=()=>{$('json').value=JSON.stringify({version:4,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH,depots,templates});$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('copy').textContent='Copied'}catch(e){$('json').select();$('copy').textContent='Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy',1500)};
 const pair=p=>[+p[0],+p[1]];
@@ -145,7 +145,7 @@ $('load').onclick=()=>{
     if(d.version!==4||!SCENARIO_DATA[d.theater]||!d.terr)throw new Error('needs a version 4 save');
     const fs=(d.features||[]).filter(f=>f&&['arrow','zone'].includes(f.type)&&Array.isArray(f.pts));
     const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
-    commit();
+    commit();setTemplates(d.templates);
     feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair),...(typeof f.name==='string'?{name:f.name.slice(0,40)}:{})}));
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
       exec:!!u.exec,...(typeof u.pin==='string'?{pin:u.pin}:{}),pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
