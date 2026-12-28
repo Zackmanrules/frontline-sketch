@@ -56,10 +56,10 @@ const BRIGS_PER={X:1,XX:3,XXX:0};
    recovers an hour out of battle; inBattle: it also recovers BAL.supRec an hour in battle; box: how much further forward
    the unit's contact box reaches (once per unit); only: the kinds of brigade it can join (any, if not given). */
 const BATT={
-  art:{n:'Field artillery',s:'Art',use:10,atk:5,def:5,front:5,mp:400},
-  eng:{n:'Engineer',s:'Eng',use:20,def:15,mp:500},
+  art:{n:'Field artillery',s:'Art',use:3,atk:5,def:5,front:5,mp:400},
+  eng:{n:'Engineer',s:'Eng',use:4,def:15,mp:500},
   sup:{n:'Support',s:'Spt',use:10,atk:5,def:5,mp:750,rec:6,inBattle:true},
-  rec:{n:'Recon',s:'Rec',use:15,atk:5,brk:7,mp:800,box:.1,only:['mech','arm']}};
+  rec:{n:'Recon',s:'Rec',use:2,atk:5,brk:7,mp:800,box:.1,only:['mech','arm']}};
 const MAX_BATT=4; // attached battalions a brigade can have
 const battN=bn=>Object.values(bn||{}).reduce((t,n)=>t+n,0),battTxt=bn=>Object.keys(BATT).filter(k=>bn&&bn[k]).map(k=>`${bn[k]>1?bn[k]+' ':''}${BATT[k].s}`).join(', ');
 // a valid set of battalions for a kind of brigade, or null for none
@@ -130,7 +130,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=126;
+const BUILD=127;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
