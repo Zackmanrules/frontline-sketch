@@ -93,12 +93,25 @@ function scenarioMenu(){
   $('scenario').innerHTML='<option value="">Load a scenario…</option><optgroup label="Starting">'+SCENARIOS.map((sc,i)=>`<option value="${i}">${esc(sc.name)}</option>`).join('')+'</optgroup>'+
     (C.length?'<optgroup label="Yours">'+C.map(c=>`<option value="c:${esc(c.id)}">${esc(c.name)}</option>`).join('')+'</optgroup>':'');
 }
+// which of your scenarios the game came from (null: none), so it can be updated in one click
+const SC_FROM=KEY+'.from';
+const scFrom=()=>{let id=null;try{id=localStorage.getItem(SC_FROM)}catch(e){}return customScens().find(c=>c.id===id)||null};
+function setFrom(id){try{id?localStorage.setItem(SC_FROM,id):localStorage.removeItem(SC_FROM)}catch(e){}scUpdUi()}
+function scUpdUi(){const c=scFrom(),b=$('scUpd');b.hidden=!c;if(c){b.textContent=`Update \u201c${c.name}\u201d`;b.title=`Overwrite \u201c${c.name}\u201d with the game as it is now`}}
+const scEntry=(id,name)=>({id,name,t:Date.now(),theater:theaterId,units:units.length,s:saveObj()});
+function overwrite(id){
+  const C=customScens(),c=C.find(x=>x.id===id);if(!c)return;
+  if(!confirm(`Overwrite \u201c${c.name}\u201d with the game as it is now?`+(c.theater!==theaterId?` It is on a different map (${theaterName(c.theater).split(/[:,(]/)[0].trim()}).`:'')+' The old version can\u2019t be brought back.'))return;
+  if(putCustom(C.map(x=>x===c?scEntry(c.id,c.name):x))){setFrom(c.id);scenarioMenu();flash(`Updated \u201c${c.name}\u201d.`)}
+}
+$('scUpd').onclick=()=>{const c=scFrom();if(c)overwrite(c.id)};
 function loadCustom(id){
   const c=customScens().find(x=>x.id===id);if(!c)return;
   if(!confirm(`Load \u201c${c.name}\u201d? It replaces the game you have now, and Undo can\u2019t bring that back.`))return;
   const cur=saveObj(),keep=['dark','base','baseV','roadsOn','supplyOn','shadeOn','imperial','unitsV','optBoxes','optSupHov','optSupBr','optJump','rate','rateV','side','kind','size','sizeV','omode','mmode','fmode'];
   const s={...c.s};for(const k of keep)if(k in cur)s[k]=cur[k];
   holdSave=true;try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){holdSave=false;flash('Could not load it: the browser refused ('+e.name+').');return}
+  setFrom(id);
   location.reload();
 }
 $('scenario').onchange=e=>{const v=e.target.value;e.target.value='';if(v.startsWith('c:'))loadCustom(v.slice(2));else{const sc=SCENARIOS[v];if(sc)loadScenario(sc)}};
@@ -107,24 +120,25 @@ $('scSave').onclick=()=>{
   const name=(prompt('Name for this scenario:',def)||'').trim().slice(0,80);if(!name)return;
   const old=C.find(x=>x.name===name);
   if(old&&!confirm(`You already have \u201c${name}\u201d. Replace it with the game as it is now?`))return;
-  const entry={id:old?old.id:newId(),name,t:Date.now(),theater:theaterId,units:units.length,s:saveObj()};
-  if(putCustom(old?C.map(x=>x===old?entry:x):[...C,entry])){scenarioMenu();flash(`Saved \u201c${name}\u201d. Load it from the Scenario menu.`)}
+  const entry=scEntry(old?old.id:newId(),name);
+  if(putCustom(old?C.map(x=>x===old?entry:x):[...C,entry])){setFrom(entry.id);scenarioMenu();flash(`Saved \u201c${name}\u201d. Load it from the Scenario menu.`)}
 };
 function scenarioList(){
   const C=customScens().sort((a,b)=>b.t-a.t);
   $('scList').innerHTML=C.length?C.map(c=>`<div class="scrow"><div><b>${esc(c.name)}</b><small>${esc(theaterName(c.theater).split(/[:,(]/)[0].trim())} · ${c.units??(c.s.units||[]).length} units · saved ${new Date(c.t).toLocaleString()}</small></div>`+
-    `<button data-scload="${esc(c.id)}">Load</button><button data-scdown="${esc(c.id)}">Download</button><button data-scdel="${esc(c.id)}">Delete</button></div>`).join('')
+    `<button data-scload="${esc(c.id)}">Load</button><button data-scover="${esc(c.id)}" title="Replace it with the game as it is now">Overwrite</button><button data-scdown="${esc(c.id)}">Download</button><button data-scdel="${esc(c.id)}">Delete</button></div>`).join('')
     :'<p class="note">None yet. Set up a game and press \u201cSave as scenario\u2026\u201d.</p>';
 }
 $('scManage').onclick=()=>{scenarioList();$('scDlg').showModal()};
 $('scClose').onclick=()=>$('scDlg').close();
 $('scList').addEventListener('click',e=>{
   const ld=e.target.closest('[data-scload]'),dn=e.target.closest('[data-scdown]'),dl=e.target.closest('[data-scdel]');
+  const ov=e.target.closest('[data-scover]');if(ov){overwrite(ov.dataset.scover);scenarioList();return}
   if(ld){$('scDlg').close();loadCustom(ld.dataset.scload);return}
   if(dn){const c=customScens().find(x=>x.id===dn.dataset.scdown);if(!c)return;
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({frontlineScenario:1,...c})],{type:'application/json'}));
     a.download=c.name.replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-').slice(0,60)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return}
-  if(dl){const C=customScens(),c=C.find(x=>x.id===dl.dataset.scdel);if(!c||!confirm(`Delete \u201c${c.name}\u201d?`))return;putCustom(C.filter(x=>x!==c));scenarioList();scenarioMenu()}
+  if(dl){const C=customScens(),c=C.find(x=>x.id===dl.dataset.scdel);if(!c||!confirm(`Delete \u201c${c.name}\u201d?`))return;putCustom(C.filter(x=>x!==c));scenarioList();scenarioMenu();scUpdUi()}
 });
 $('scImport').onclick=()=>$('scFile').click();
 $('scFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -133,7 +147,7 @@ $('scFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
     const entry={id:newId(),name,t:Date.now(),theater:d.s.theater,units:(d.s.units||[]).length,s:d.s};
     if(putCustom([...C,entry])){scenarioList();scenarioMenu();flash(`Imported \u201c${name}\u201d.`)}}
   catch(err){flash('That file isn\u2019t a Frontline sketch scenario.')}};
-scenarioMenu();
+scenarioMenu();scUpdUi();
 $('jump').onchange=e=>{const p=PLACES[e.target.value];if(p)map.flyTo([p[1],p[2]],p[3],{duration:1.2});e.target.value=''};
 $('io').onclick=()=>{$('json').value=JSON.stringify({version:4,mpV:2,theater:theaterId,terr,marks,claims,ogroups,features:userFeats(),units,gains,clockH,depots,templates});$('dlg').showModal()};
 $('close').onclick=()=>$('dlg').close();
@@ -146,7 +160,7 @@ $('load').onclick=()=>{
     const fs=(d.features||[]).filter(f=>f&&['arrow','zone'].includes(f.type)&&Array.isArray(f.pts));
     const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
     if(d.mpV!==2)oldMen(us);
-    commit();setTemplates(d.templates);
+    commit();setFrom(null);setTemplates(d.templates);
     feats=fs.map(f=>({id:String(f.id||newId()),type:f.type,side:f.side==='red'?'red':'blue',flip:!!f.flip,pts:f.pts.map(pair),...(typeof f.name==='string'?{name:f.name.slice(0,40)}:{})}));
     units=normalize(us.map(u=>({id:String(u.id||newId()),side:u.side==='red'?'red':'blue',kind:u.kind,size:u.size,num:u.num,parent:u.parent==null?null:String(u.parent),
       exec:!!u.exec,...(typeof u.pin==='string'?{pin:u.pin}:{}),pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,

@@ -59,6 +59,7 @@ button svg{flex:none}
 .sides button.on.red{background:var(--red);border-color:var(--red);color:#fff}
 .dot{width:12px;height:12px;border-radius:50%;display:inline-block}
 .row{display:flex;gap:6px}.row button{flex:1;justify-content:center}
+.scupd{width:100%;margin-top:6px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scupd[hidden]{display:none}
 .scrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #2e3629}.scrow>div{flex:1;min-width:0}.scrow b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scrow small{color:var(--dim)}.scrow button{min-height:30px;padding:2px 10px;font-size:13px}
 #clock{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-variant-numeric:tabular-nums}
 #clock b{font-size:16px;font-weight:600}#clock span{font-size:12px;color:var(--dim)}#clock span.run{color:var(--sand)}
