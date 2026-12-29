@@ -480,6 +480,27 @@ el.addEventListener('pointercancel',endBend);
 
 /* ---------- freehand drawing: lines, arrows, zones and unit orders ---------- */
 let stroke=null,temp=null,orderUnit=null,orderBtn=0,orderGo=false,strokeOb=null,orderPin=false,pinMark=null;
+/* an order drawn from a unit that has moved since (the clock runs while you draw): the line as it should go from where the
+   unit is now, `S`. The part it has already gone past is dropped, and the start of what's left is eased over to the unit
+   (`ease`), so it never turns back to pick the line up. P: the line, in layer points, from where the unit was. */
+function fromHere(P,S,ease=true){
+  const d0=S.distanceTo(P[0]);if(P.length<2||d0<1)return[S,...P.slice(1)];
+  // the nearest point on it, looking no further along than the unit can have come (the line may loop back past here)
+  const arc=arcs(P),max=d0*1.6+8;let bd=Infinity,q=P[0],bi=1,bs=0;
+  for(let i=1;i<P.length&&arc[i-1]<=max;i++){const a=P[i-1],b=P[i],l=arc[i]-arc[i-1]||1,
+      t=Math.max(0,Math.min(1,(max-arc[i-1])/l,((S.x-a.x)*(b.x-a.x)+(S.y-a.y)*(b.y-a.y))/(l*l))),c=L.point(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t),d=c.distanceTo(S);
+    if(d<=bd){bd=d;q=c;bi=i;bs=arc[i-1]+l*t}}
+  const left=arc[arc.length-1]-bs,end=P[P.length-1];
+  if(left<1)return end.distanceTo(L.LineUtil.closestPointOnSegment(end,P[0],S))<20?[S]:[S,end]; // gone past all of it: nothing left to do
+  const e=S.subtract(q),len=Math.min(left,Math.max(40,3*bd)),out=[S];
+  for(let i=bi;i<P.length;i++){const w=ease?Math.max(0,1-(arc[i]-bs)/len):0,c=w?P[i].add(e.multiplyBy(w)):P[i];
+    if(i===P.length-1||c.distanceTo(out[out.length-1])>1)out.push(c)}
+  return out;
+}
+// it went past the whole order while that was being drawn: it's where it was sent, so it stops
+function passedAll(u){commit();u.order=null;u.exec=false;delete u.pin;delete u.going;selId=u.id;quietUntil=Date.now()+300;renderAll();save();flash(`${uName(u)} is already past the end of that order: it stops here.`)}
+// while an order is being drawn: its line keeps starting at the unit
+function orderPreview(){if(stroke&&orderUnit&&temp)temp.setLatLngs(fromHere(stroke,lp(orderUnit.pos)).map(ll))}
 function startOrder(u,e,go){
   orderUnit=u;orderBtn=e.button;orderGo=go;stroke=[lp(u.pos)];
   orderPin=e.shiftKey&&!go&&tool==='order'&&omode==='draw'; // Shift: a holding attack
@@ -509,6 +530,7 @@ el.addEventListener('pointermove',e=>{
   const p=map.mouseEventToLayerPoint(e);
   if(p.distanceTo(stroke[stroke.length-1])<3)return;
   pushGuarded(stroke,p,orderUnit?null:strokeOb,q=>temp.addLatLng(ll(q)));
+  if(orderUnit)orderPreview();
   if(orderPin)showPinTarget(orderUnit,stroke.map(toLL));
   else if(orderUnit&&wetLL(toLL(p)))$('hint').textContent='Over water: carry on to the far shore and the order will find a bridge or a way round.';
 });
@@ -516,7 +538,7 @@ const finish=e=>{
   if(!stroke||mpan)return;
   temp.remove();pinMark?.remove();pinMark=null;
   const pin=orderPin;orderPin=false;
-  let pts=L.LineUtil.simplify(stroke,1.8);stroke=null;
+  const drawn=stroke;let pts=L.LineUtil.simplify(stroke,1.8);stroke=null;
   if(orderUnit){
     const u=orderUnit,go=orderGo;orderUnit=null;orderGo=false;
     if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<20){
@@ -524,9 +546,12 @@ const finish=e=>{
       else if(go){selId=u.id;renderAll()} // a click in order-move mode just selects the unit
       return;
     }
+    pts=L.LineUtil.simplify(fromHere(drawn,lp(u.pos)),1.8);
+    if(pts.length<2){passedAll(u);return}
     const raw=chaikin(pts,false).map(toLL);raw[0]=u.pos.slice();
+    const now=P=>{const Q=fromHere(P.map(lp),lp(u.pos),false).map(toLL);Q[0]=u.pos.slice();return Q}; // (it may have moved on while a way over water was found)
     if(pin){quietUntil=Date.now()+300;aimPin(u,raw,()=>{if(activeOg)u.og=activeOg});return}
-    const set=(P,msg)=>{commit();u.order=P;u.exec=false;delete u.pin;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;
+    const set=(P,msg)=>{P=now(P);if(P.length<2){passedAll(u);return}commit();u.order=P;u.exec=false;delete u.pin;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;
       if(go){execute([u],null,true);if(msg)flash(msg);return} // order move: it sets off now
       renderAll();save();if(msg)flash(msg)};
     routeOrderOverWater(raw).then(r=>{
@@ -534,7 +559,6 @@ const finish=e=>{
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);
       const ob=inWay(r),why=r.stopped==='ends'?`it ends on ${ob}`:'there\u2019s no bridge or way round nearby';
       if(P.length<2||pathKm(P)<.2){flash(`${ob[0].toUpperCase()+ob.slice(1)} in the way, and ${why}.`);return}
-      P[0]=u.pos.slice();
       set(P,r.stopped?`Order stops short of the ${ob}: ${why}.`:r.bridges?`Order crosses the water by ${r.bridges>1?r.bridges+' bridges':'a bridge'}${r.steep?' and goes round steep ground':''}.`:`Order goes round the ${ob}.`);
     },()=>set(raw));
     return;

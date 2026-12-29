@@ -109,6 +109,7 @@ function drawUnit(u){ugroups.get(u.id)?.remove();ugroups.set(u.id,buildUnit(u).a
 function movedPx(u,tag,px){const q=map.project(u.pos),z=map.getZoom(),o=u['_px'+tag];
   if(o&&o.z===z&&Math.abs(q.x-o.x)<px&&Math.abs(q.y-o.y)<px)return false;u['_px'+tag]={x:q.x,y:q.y,z};return true}
 function moveUnit(u){
+  if(u===orderUnit)orderPreview();
   const g=ugroups.get(u.id);if(!g||!g._m)return drawUnit(u);
   // placed to a fraction of a pixel: Leaflet's own setLatLng snaps to whole ones, which shows as judder at marching speed
   if(!u.exec)g._m.setLatLng(u.pos);
