@@ -16,8 +16,13 @@ const kmLeft=u=>u.order?pathKm([u.pos,...u.order.slice(1)]):0;
 // (with the stops to refuel, or the crawl once dry where there is no supply)
 function etaH(u){
   const km=kmLeft(u),v=speedNow(u),F=fuelBs(u);if(!F.length||u.retreat)return km/v;
-  const low=Math.min(...F.map(b=>b.fuel)),k=fuelRate(u),full=v/(low<=0?DRY_SPEED:1),wait=u.refuel&&k?(100-low)/k:0,over=km-(wait?100:low)/100*BAL.fuelKm;
-  return wait+km/full+(over<=0?0:k?Math.ceil(over/BAL.fuelKm)*100/k:over/full*(1/DRY_SPEED-1));
+  const k=fuelRate(u),R=BAL.fuelKm/100;let f=Math.min(...F.map(b=>b.fuel)),left=km,h=0;const full=v/fuelF(f);
+  if(u.refuel&&k){h=(100-f)/k;f=100}
+  for(let i=0;i<200&&left>1e-6;i++){
+    if(f<=0){if(!k)return h+left/(full*DRY_SPEED);h+=100/k;f=100}
+    const d=Math.min(left,2,f*R),g=f-d/R/2;h+=d/(full*fuelF(g));f-=d/R;if(f<1e-6)f=0;left-=d; // 2 km at a time
+  }
+  return h+(left>1e-6?left/full*(k?2:4):0); // (past 400 km a rough figure will do)
 }
 const moveWord=u=>u.exec&&u.refuel?'refueling,':u.exec&&fuelBs(u).some(dry)?'out of fuel, crawling':'moving';
 function eta(u){const h=etaH(u);return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}

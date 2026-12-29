@@ -304,7 +304,7 @@ function speedHover(u){
   return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
     hrow('Water crossing',`—<small>${imperial?'mph':'km/h'}</small>`,'ph')+
     hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
-    (slow<.995?hrow(FUELED[k]?'Out of fuel':'Short of supply',`×${slow.toFixed(2)}`):'')+
+    (slow<.995?hrow(FUELED[k]?`Fuel at ${Math.ceil(Math.min(...fuelBs(u).map(b=>b.fuel)))}%`:'Short of supply',`×${slow.toFixed(2)}`):'')+
     `<p>Enemy territory covers no-man\u2019s land too. Water crossings don\u2019t affect movement yet.</p>`;
 }
 // its template, where that isn't the plain standard one
@@ -328,7 +328,7 @@ function statsPanel(u){
     tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(bT(b).mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
     tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
     ...(a.fuel==null?[]:[tile('Fuel',`${Math.ceil(a.fuel)}<small>%</small>`,a.ws.filter(([b])=>FUELED[b.kind]).map(([b])=>hrow(brigName(u,b),`${Math.ceil(b.fuel)}%`)).join('')+hrow('Range left',dkm(a.fuel/100*BAL.fuelKm,0))+hrow('Refueling, when stopped',fr?`${+fr.toFixed(1)}%<small>an hour</small>`:'none')+
-      `<p>Driving and attacking use it, defending doesn\u2019t. A unit that runs dry stops to fill up if supply reaches it, or else crawls at a quarter speed. Empty: attack and breakthrough halved, defense unchanged.</p>`)]),
+      `<p>Driving and attacking use it, defending doesn\u2019t. The emptier the tank the slower: half speed at 50%, a quarter when dry. A unit that runs dry stops to fill up if supply reaches it. Empty: attack and breakthrough halved, defense unchanged.</p>`)]),
     tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),
     tile('Organisation',`${Math.round(a.org)}`,per(b=>`${b.org}`)+`<p>Drains in combat and refills out of it. At 0 the unit retreats.</p>`),
     tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atkB))+bn((t,B)=>t.atk-B.atk)+dryRow+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${dk(attackKm(u))}<small>${DU()}</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),

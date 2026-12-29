@@ -38,11 +38,16 @@ function refueling(u){
   if(!fuelRate(u)||u.refuel&&F.every(b=>b.fuel>99.9)){delete u.refuel;return false}
   return u.refuel=true;
 }
+// has its own troops, and nothing reaches them (false while its route is still being worked out)
+function cutOff(u){const R=supRes[u.side];return!!(u.brigs||[]).length&&!!R&&R.units.has(u.id)&&!resupRate(u)}
 function resupply(dh,busy){
   for(const u of units){const F=fuelBs(u);if(!F.length)continue;if(!u.exec)delete u.refuel;
     if(busy.has(u.id)||u.exec&&u.order&&!u.pin&&!u.refuel||F.every(b=>b.fuel>=100))continue;
     const k=fuelRate(u)*dh;if(k)for(const b of F)b.fuel=Math.min(100,b.fuel+k)}
-  for(const u of units){const f=busy.has(u.id);if(f&&!(u.brigs||[]).some(b=>b.bn&&b.bn.sup))continue;const k0=f?0:resupRate(u)*dh;if(!f&&!k0)continue;
+  for(const u of units){const f=busy.has(u.id);
+    if(!f&&cutOff(u)){const mv=u.exec&&u.order&&!u.pin&&!u.refuel?speedNow(u)*BAL.supMove/1e4:0; // what moving already took this hour, as a share
+      for(const b of u.brigs){const t=bT(b),k=Math.max(0,t.use*BAL.supIdle/100-mv*t.sup)*dh;b.sup=Math.max(0,b.sup-k)}continue}
+    if(f&&!(u.brigs||[]).some(b=>b.bn&&b.bn.sup))continue;const k0=f?0:resupRate(u)*dh;if(!f&&!k0)continue;
     for(const b of brigsOf(u)){const m=bT(b).sup,k=b.bn||f?resupRate(u,b,f)*dh:k0;if(b.sup<m)b.sup=Math.min(m,b.sup+k)}}
 } // supply keeps to the big roads more than orders do: per km, by class
 const SUP_W=[7,6,4.5,3.5];
@@ -355,11 +360,16 @@ const endDdrag=ok=>{
 };
 el.addEventListener('pointerup',()=>endDdrag(true));
 el.addEventListener('pointercancel',()=>endDdrag(false));
+// what a unit cut off from supply lives on, and how long it lasts
+function idleText(u){
+  if(!cutOff(u)||inBattle().has(u.id))return'';const a=agg(u),use=a.use*BAL.supIdle/100;if(!use)return'';
+  return a.sup<=0?' It has no supply left.':` It uses up ${+use.toFixed(1)} supply an hour: ${a.sup/use<48?Math.round(a.sup/use)+' h':(a.sup/use/24).toFixed(1)+' days'} left.`;
+}
 function supplyLine(u){
   const R=supRes[u.side],r=R&&R.units.get(u.id);
   if(!depots.some(d=>d.side===u.side))return'No supply depot on this side.';
   if(!r)return'Working out its supply route\u2026';
-  if(!r.ok)return`<b style="color:#e06a5a">${r.why}</b>`;
+  if(!r.ok)return`<b style="color:#e06a5a">${r.why}</b>`+idleText(u);
   const f=r.need?r.got/r.need:1,amt=`<b style="color:${supCol(f)}">${Math.round(f*100)}%</b> of its needs (${+r.got.toFixed(1)} of ${r.need} a combat update)`;
   return`Supplied from <b style="color:var(--ink)">${esc(r.depot.name)}</b>, ${dkm(r.km,0)} by road: gets ${amt}`+
     (r.extra&&r.extra.length?`, over ${r.extra.length+1} routes`:'')+

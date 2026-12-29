@@ -22,11 +22,13 @@ const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
    move halts to fill up if it can (u.refuel); if not it crawls on at DRY_SPEED. Dry, attack and breakthrough are cut to
    DRY_ATK; defense, supply and organisation aren't touched. */
 const FUELED={mech:1,arm:1},REFUEL_H=12,DRY_SPEED=.25,DRY_ATK=.5;
+// the emptier the tank the slower: full speed when full, half at half a tank, DRY_SPEED when dry
+const fuelF=f=>f>=50?f/100:DRY_SPEED+(.5-DRY_SPEED)*f/50;
 const dry=b=>!!FUELED[b.kind]&&b.fuel<=0;
 const fuelBs=u=>(u.brigs||[]).filter(b=>FUELED[b.kind]);
 const scenFuel=id=>id==='normandy'||id==='barbarossa'?90:150; // range on a full tank, km: shorter in the 1940s
-// what a brigade makes in the open: infantry short of supply is slower (BAL.supSlow % at none), a dry tank crawls (not in a retreat)
-const brigSpeed=(u,b,home)=>SPEED[b.kind]*(home?1:ENEMY_F[b.kind])*(FUELED[b.kind]?dry(b)&&!u.retreat?DRY_SPEED:1:1-BAL.supSlow/100*(1-Math.min(1,b.sup/bT(b).sup)));
+// what a brigade makes in the open: infantry short of supply is slower (BAL.supSlow % at none), tanks slow as their fuel runs down (not in a retreat)
+const brigSpeed=(u,b,home)=>SPEED[b.kind]*(home?1:ENEMY_F[b.kind])*(FUELED[b.kind]?u.retreat?1:fuelF(b.fuel):1-BAL.supSlow/100*(1-Math.min(1,b.sup/bT(b).sup)));
 // a unit moves at the pace of its slowest brigade; retreating: 15% faster
 const speedNow=u=>{const home=friendlyAt(u),B=u.brigs||[];return(B.length?Math.min(...B.map(b=>brigSpeed(u,b,home))):SPEED[u.kind]*(home?1:ENEMY_F[u.kind]))*(u.retreat?1.15:1)*roadF(u)};
 // driving km kilometres: fuel, and a little supply for everyone
@@ -113,7 +115,7 @@ function tplFor(side,kind,bn,name){
 const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25};
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67};
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
 // (without a template it is a plain one, for normalize to place)
 const newBrig=(kind,i,t)=>{const b={id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100,...(FUELED[kind]?{fuel:100}:{})};if(t)setTpl(b,t);return b};
@@ -169,7 +171,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=131;
+const BUILD=132;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
