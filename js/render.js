@@ -310,6 +310,23 @@ function speedHover(u){
 // its template, where that isn't the plain standard one
 const tplNote=b=>{const t=tplBy(b.tp);return t&&(!isStd(t)||t.bn)?`<small>${esc(t.name)}${b.bn?' · '+battTxt(b.bn):''}</small>`:''};
 const brigName=(u,b)=>RANK[u.size]===1?uName(u):`${ord(b.i)} ${KIND_SHORT[b.kind]} Brigade`;
+/* put new content in a panel by changing only what differs, so whatever is hovered, focused or open in it stays as it is
+   (rebuilding it makes an open hover flicker). Another unit (`id`) gets a fresh one. */
+function patch(el,id,html){
+  if(el.dataset.u!==id){el.dataset.u=id;el.innerHTML=html;return}
+  const t=document.createElement('div');t.innerHTML=html;patchKids(el,t);
+}
+function patchKids(a,b){
+  const B=[...b.childNodes];
+  while(a.childNodes.length>B.length)a.lastChild.remove();
+  B.forEach((n,i)=>{const o=a.childNodes[i];
+    if(!o){a.appendChild(n);return}
+    if(o.nodeName!==n.nodeName){o.replaceWith(n);return}
+    if(n.nodeType!==1){if(o.data!==n.data)o.data=n.data;return}
+    for(const x of [...o.attributes])if(!n.hasAttribute(x.name))o.removeAttribute(x.name);
+    for(const x of n.attributes)if(o.getAttribute(x.name)!==x.value)o.setAttribute(x.name,x.value);
+    patchKids(o,n)});
+}
 function statsPanel(u){
   const box=$('upStats'),a=agg(u),sf=u.sector&&feats.find(x=>x.id===u.sector.front);
   const sr=supRes[u.side]&&supRes[u.side].units.get(u.id),supMi=sr&&sr.conn?L.latLng(sr.conn[0]).distanceTo(sr.conn[1])/1609.34:null,
@@ -324,7 +341,7 @@ function statsPanel(u){
   const P=v=>`<small class="pc">${v}%</small>`,str=Math.round(a.str*100);
   const dryRow=a.atk<a.atkB?hrow('Out of fuel',`×${(a.atk/a.atkB).toFixed(2)}`):'',fr=a.fuel==null||!u.brigs?.length?0:fuelRate(u);
   const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
-  box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+`<div class="stats${a.fuel==null?'':' ten'}">`+[
+  patch(box,u.id,(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+`<div class="stats${a.fuel==null?'':' ten'}">`+[
     tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(bT(b).mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
     tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
     ...(a.fuel==null?[]:[tile('Fuel',`${Math.ceil(a.fuel)}<small>%</small>`,a.ws.filter(([b])=>FUELED[b.kind]).map(([b])=>hrow(brigName(u,b),`${Math.ceil(b.fuel)}%`)).join('')+hrow('Range left',dkm(a.fuel/100*BAL.fuelKm,0))+hrow('Refueling, when stopped',fr?`${+fr.toFixed(1)}%<small>an hour</small>`:'none')+
@@ -337,7 +354,7 @@ function statsPanel(u){
     tile('Front width',`${+dk(a.w)}<small>${DU()}</small>`,per((b,wb,st)=>`${+dk(wb)}<small>${DU()}${st<.65?` · ${Math.round(st*100)}%`:''}</small>`)+
       (sf?hrow('Sector held',`${dk(held)}<small>${DU()}${held>a.w+.05?' · overstretched':''}</small>`):'')+`<p>${dkm(BRIG.inf.w)} per brigade${lowW?'; brigades under 65% strength cover less':''}. A longer sector will be penalised once combat is in.</p>`),
     tile('Speed',kmh(speedNow(u)),speedHover(u))
-  ].join('')+'</div>';
+  ].join('')+'</div>');
 }
 function unitPanel(u){
   statsPanel(u);
@@ -365,7 +382,7 @@ function unitPanel(u){
       :`<p class="note" style="margin-top:6px">No ${u.size==='XXX'?'divisions or brigades':'brigades'} on this side to attach. Place some with the Unit tool.</p>`;
     h+='</div>';
   }
-  $('upBody').innerHTML=h;
+  patch($('upBody'),u.id,h);
 }
 /* ---------- orders panel: order groups execute together ---------- */
 const ogName=id=>ogroups.find(g=>g.id===id)?.name||'';
