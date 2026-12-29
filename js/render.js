@@ -264,7 +264,7 @@ function renderAll(){
     for(const c of kids(su))L.polyline([su.pos,c.pos],{color:DARK[su.side],weight:2,dashArray:'2 6',opacity:.9,interactive:false}).addTo(cmdLayer);
     const p=byId(su.parent);if(p)L.polyline([p.pos,su.pos],{color:DARK[su.side],weight:1.5,dashArray:'2 6',opacity:.5,interactive:false}).addTo(cmdLayer);
   }
-  panel();tally();roster();supplyTick();drawBoxes();brigEdUi();
+  panel();tally();roster();supplyTick();drawBoxes();brigEdUi();battleMarks();
 }
 function panel(){
   const o=getSel(),isUnit=o&&!o.type;

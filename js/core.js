@@ -14,8 +14,9 @@ const TOOLS=[
 ];
 // road-march speed off the line, km/h
 const SPEED={inf:5,mech:16,arm:16};
-// off friendly ground (no-man's land or enemy territory) units slow down: armour and mechanised to 0.9x, infantry to 0.75x
-const ENEMY_F={inf:.75,mech:.9,arm:.9};
+// off friendly ground (no-man's land or enemy territory) units slow down: armour and mechanised, feeling their way
+// off the roads, to 9 km/h; infantry to 0.75x
+const ENEMY_F={inf:.75,mech:.5625,arm:.5625};
 const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
 /* fuel: armoured and mechanized brigades have a tank, b.fuel in %, that lasts BAL.fuelKm of driving; attacking uses some
    too, defending none. Stopped, out of battle and linked to supply it fills in REFUEL_H hours. A unit that runs dry on the
@@ -171,7 +172,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=132;
+const BUILD=133;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units

@@ -195,6 +195,10 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 .bhead{display:flex;align-items:center;gap:8px}.bhead h2{font:700 22px/1.1 'Saira Condensed',sans-serif;margin:0}.bhead select{flex:1;min-width:0}.bhead button{min-height:32px;padding:2px 10px}
 .bctl{display:flex;gap:6px;margin:8px 0}.bctl button{flex:1;justify-content:center;min-height:34px}
 .bstat{margin:4px 0 8px;font-size:13.5px;color:var(--dim);line-height:1.45}.bstat b{color:var(--ink);font-size:15px}
+.bmk{background:none;border:0;cursor:pointer}.bmk>div{display:flex;flex-direction:column;align-items:center;gap:2px}.far .bmk>div{transform:scale(.7)}.mid .bmk>div{transform:scale(.85)}
+.bmk svg{width:26px;height:26px;padding:3px;box-sizing:border-box;border-radius:50%;background:#1a1e17;color:#ffd76a;border:1.5px solid #ffd76a;box-shadow:0 1px 4px #000a}.bmk:hover svg{background:#ffd76a;color:#1a1e17}
+.bmk span{display:flex;width:44px;height:8px;border-radius:4px;overflow:hidden;border:1px solid #0c0e0a;box-shadow:0 0 0 1px #fff9}.bmk i{display:block;height:100%}
+.draw .bmk,.erase .bmk,.measure .bmk{pointer-events:none!important}
 .bprog{display:flex;justify-content:space-between;font-size:13px;font-weight:600}.btug{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:4px 0 10px;background:#0006}.btug i{display:block;height:100%}
 .bsides{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bsides .lbl{margin:0 0 4px}
 .bcard{border:1px solid #3a4433;border-radius:8px;padding:6px 8px;margin-bottom:6px}.bch{display:flex;align-items:center;gap:8px;margin-bottom:4px}.bch svg{width:34px;height:auto}.bch b{font-size:14px}

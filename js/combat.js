@@ -334,7 +334,41 @@ function combatUpdate(){
 const bName=(b,id)=>{const u=byId(id);return u?uName(u):b.names[id]||'a unit gone'};
 const hhmm=h=>clockText(h+6);
 const cNm=(c,id)=>`<span style="color:${COL[id===c.a?'blue':'red']}">${esc(bName(c,id))}</span>`;
+// how a battle is going: each side's organisation, the attacker's share of the two (the bar), and in words
+function tide(b){
+  const last=b.log[b.log.length-1],oA=last?last.orgA:100,oD=last?last.orgD:100,share=oA+oD?oA/(oA+oD)*100:50;
+  const status=b.done?b.done.result:!last?'Contact made: the first update comes on the next full hour.':last.orgD<35?(holdOnly(b)?'The defender is wearing down.':'The defender is wavering.'):last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
+  return{last,oA,oD,share,status};
+}
+/* battles on the map: crossed swords where the two sides met, over a bar of who is ahead (the attacker's colour from the
+   left, as in the battle panel). A click opens that battle. Each marker is kept and updated, not remade. */
+const bMarks=new Map();
+const SWORDS='<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 4 17.5 17.5M19 4 6.5 17.5"/><path d="M14.5 19.5 19.5 14.5M9.5 19.5 4.5 14.5M18 18l2 2M6 18l-2 2" stroke-width="2"/></g></svg>';
+function battleMarks(){
+  const on=activeB().filter(b=>b.at),ids=new Set(on.map(b=>b.id));
+  for(const[id,m]of bMarks)if(!ids.has(id)){m.remove();bMarks.delete(id)}
+  if(!on.length)return;
+  // set beside the point of contact, along the line, where that keeps it clear of unit symbols and other battles
+  const c=map.getContainer().classList,s=c.contains('far')?.4:c.contains('mid')?.55:c.contains('near')?.75:1,U=units.map(u=>lp(u.pos)),put=[];
+  for(const b of on){
+    const P=lp(b.at),D=byId(b.def),A=byId(b.att[0]);let ax=[0,1];
+    if(A&&D){const p=lp(A.pos),q=lp(D.pos),l=Math.hypot(q.x-p.x,q.y-p.y);if(l>1)ax=[(q.x-p.x)/l,(q.y-p.y)/l]}
+    const free=q=>U.every(v=>Math.abs(v.x-q.x)>54*s||Math.abs(v.y-q.y)>44*s)&&put.every(v=>Math.abs(v.x-q.x)>50*s||Math.abs(v.y-q.y)>40*s);
+    const at=[0,30,-30,60,-60,90,-90].map(d=>L.point(P.x-ax[1]*d*s,P.y+ax[0]*d*s)).find(free)||P;put.push(at);
+    const t=tide(b),cA=COL[b.side],cD=COL[other(b.side)],txt=`${b.att.map(id=>bName(b,id)).join(', ')} vs ${bName(b,b.def)}${holdOnly(b)?' (holding attack)':''}\n${t.status}\nOrganisation ${t.oA} / ${t.oD}. Click for the battle.`;
+    let m=bMarks.get(b.id);
+    if(!m){m=L.marker(b.at,{keyboard:false,zIndexOffset:2000,icon:L.divIcon({className:'bmk',iconSize:[46,38],iconAnchor:[23,19],html:`<div>${SWORDS}<span><i></i><i></i></span></div>`})}).addTo(map);
+      m.getElement().dataset.bm=b.id;bMarks.set(b.id,m)}
+    m.setLatLng(ll(at));const e=m.getElement(),[x,y]=e.querySelectorAll('i');
+    x.style.cssText=`width:${t.share}%;background:${cA}`;y.style.cssText=`width:${100-t.share}%;background:${cD}`;if(e.title!==txt)e.title=txt;
+  }
+}
+map.on('zoomend',battleMarks);
+// a press on a marker is the marker's alone: caught on the way down, before the map's own tools (it often sits on a front)
+for(const ev of['pointerdown','mousedown','dblclick','click'])document.addEventListener(ev,e=>{
+  const m=e.button===0&&e.target.closest?.('.bmk');if(!m)return;e.stopPropagation();if(ev==='click')openBattle(m.dataset.bm)},true);
 function battlesUi(){
+  battleMarks();
   const ent=battles.flatMap(b=>b.log.map(l=>({b,l}))).sort((x,y)=>y.l.t-x.l.t).slice(0,80);
   const ends=battles.filter(b=>b.done);
   $('cloglist').innerHTML=ent.length||ends.length||contacts.length?[...ends.map(b=>({b,t:b.done.t,end:1})),...ent.map(e=>({b:e.b,t:e.l.t,l:e.l})),...contacts.map(c=>({c,t:c.t}))].sort((x,y)=>y.t-x.t||(y.end||0)-(x.end||0)).slice(0,80).map(e=>e.c?
@@ -349,10 +383,9 @@ function battlesUi(){
   if(!b){$('bBody').innerHTML='<p class="note">No battles yet. A unit attacks an enemy holding a front once its contact box reaches that unit\'s stretch of front.</p>';sel.innerHTML='';return}
   battleSel=b.id;
   sel.innerHTML=battles.slice().reverse().map(x=>`<option value="${x.id}"${x.id===b.id?' selected':''}>${x.done?'Over':'On'} · ${esc(bName(x,x.att[0]))} vs ${esc(bName(x,x.def))}</option>`).join('');
-  const D=byId(b.def),last=b.log[b.log.length-1],dur=((b.done?b.done.t:clockH)-b.start);
+  const D=byId(b.def),{last,oA,oD,share,status}=tide(b),dur=((b.done?b.done.t:clockH)-b.start);
   const totA=b.log.reduce((t,l)=>t+l.lossA,0),totD=b.log.reduce((t,l)=>t+l.lossD,0);
-  const oA=last?last.orgA:100,oD=last?last.orgD:100,share=oA+oD?oA/(oA+oD)*100:50,cA=COL[b.side],cD=COL[other(b.side)];
-  const status=b.done?b.done.result:!last?'Contact made: the first update comes on the next full hour.':last.orgD<35?(holdOnly(b)?'The defender is wearing down.':'The defender is wavering.'):last.orgA<35?'The attack is faltering.':last.odds>1.15?'The attacker has the upper hand.':last.odds<.87?'The defender is holding well.':'Evenly matched.';
+  const cA=COL[b.side],cD=COL[other(b.side)];
   const card=(u,rows,c)=>!u?'<p class="note">Gone.</p>':`<div class="bcard"><div class="bch">${unitSVG(u.kind,u.size,u.side)}<b>${esc(uName(u))}</b></div>`+
     rows.map(([br,f])=>{const t=bT(br);return `<div class="bbr"><span>${esc(brigName(u,br))}${br.bn?`<em>+ ${battTxt(br.bn)}</em>`:''}${f!=null?`<em>${Math.round(f*100)}% engaged</em>`:''}</span><span>${num(br.mp)} <small>${pct(br.mp,t.mp)}%</small></span><span class="bar"><i style="width:${br.org}%;background:${c}"></i></span><span>Org ${br.org} · Sup ${pct(br.sup,t.sup)}%</span></div>`}).join('')+'</div>';
   const atkCards=b.att.map(id=>{const A=byId(id);if(!A)return '';const p=last&&last.atk.find(x=>x.u===id);return card(A,(A.brigs.length?A.brigs:brigsOf(A)).map(br=>[br,p?p.eng:null]),cA)}).join('');
