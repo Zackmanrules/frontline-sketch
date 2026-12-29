@@ -27,7 +27,21 @@ function resupRate(u,b,fighting){
   const t=b&&b.bn?bT(b):null;
   return(fighting?(t?t.inBattle*BAL.supRec:0):base+(t?t.rec:0))*(r.need?r.got/r.need:1);
 }
+// how fast a stopped unit's tanks fill, % an hour (0: not linked to supply); roads that bring only part of its needs slow it
+function fuelRate(u){const R=supRes[u.side],r=R&&R.units.get(u.id);if(!r||!r.ok)return 0;
+  // from where it is now: links are worked out every so often, and it may have driven far from this one
+  const at=u.sector&&!u.going?r.conn[0]:u.pos;if(L.latLng(at).distanceTo(r.conn[1])/1609.34>RESUP_MAX_MI)return 0;
+  return 100/REFUEL_H*(r.need?r.got/r.need:1)}
+// on the move: does it have to stay put to fill up? It halts when a tank runs dry, until all are full or supply is cut
+function refueling(u){
+  const F=fuelBs(u);if(!F.length||u.retreat||!u.refuel&&!F.some(dry)){delete u.refuel;return false}
+  if(!fuelRate(u)||u.refuel&&F.every(b=>b.fuel>99.9)){delete u.refuel;return false}
+  return u.refuel=true;
+}
 function resupply(dh,busy){
+  for(const u of units){const F=fuelBs(u);if(!F.length)continue;if(!u.exec)delete u.refuel;
+    if(busy.has(u.id)||u.exec&&u.order&&!u.pin&&!u.refuel||F.every(b=>b.fuel>=100))continue;
+    const k=fuelRate(u)*dh;if(k)for(const b of F)b.fuel=Math.min(100,b.fuel+k)}
   for(const u of units){const f=busy.has(u.id);if(f&&!(u.brigs||[]).some(b=>b.bn&&b.bn.sup))continue;const k0=f?0:resupRate(u)*dh;if(!f&&!k0)continue;
     for(const b of brigsOf(u)){const m=bT(b).sup,k=b.bn||f?resupRate(u,b,f)*dh:k0;if(b.sup<m)b.sup=Math.min(m,b.sup+k)}}
 } // supply keeps to the big roads more than orders do: per km, by class

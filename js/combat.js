@@ -269,7 +269,7 @@ function resolve(b){
   let lossD=0,lossA=0;
   for(const[br,f]of dRows)if(f>0){const l=Math.round(I*BAL.loss/100*br.mp*f*hitD*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossD+=l;
     br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*bT(br).use))}
-  for(const[br,f,pin]of aRows)if(f>0){const I=pin?share:1,l=Math.round(I*BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
+  for(const[br,f,pin]of aRows)if(f>0){const I=pin?share:1;if(FUELED[br.kind])br.fuel=Math.max(0,br.fuel-I*BAL.fuelAtk);const l=Math.round(I*BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
     br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*bT(br).use))}
   const orgD=engOrg(dRows),orgA=engOrg(aRows.filter(r=>hold||!r[2]).map(([br,f])=>[br,f])); // an assault goes on as long as those assaulting can
   b.log.push({t:clockH,brk0,...(hold?{hold:BAL.hold}:{}),odds:+odds.toFixed(3),atkP:+atkP.toFixed(1),defP:+defP.toFixed(1),
@@ -414,7 +414,7 @@ $('bStep').onclick=()=>stepSim(1);$('bStep2').onclick=()=>stepSim(4);
 $('bPlay').onclick=()=>{$('play').click();$('bPlay').textContent=running?'Pause':'Run'};
 // balance: tune while watching
 const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1],['org','Organisation drain at even odds','/ update',0,50,1],['frontDef','Defense bonus holding a front','%',0,100,1],
-  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['supRec','Support battalion: supply recovery in battle','a battalion / hour',0,50,1],['contact','Contact distance','km',.2,10,.1]];
+  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['supRec','Support battalion: supply recovery in battle','a battalion / hour',0,50,1],['fuelKm','Fuel: range on a full tank (set by the scenario)','km',10,1000,10],['fuelAtk','Fuel used attacking','% of a tank / hour',0,50,.5],['supMove','Supply used moving','% per 100 km',0,100,1],['supSlow','Infantry slowdown with no supply left','%',0,90,1],['contact','Contact distance','km',.2,10,.1]];
 $('bBal').innerHTML=BAL_UI.map(([k,l,u,mn,mx,st])=>`<label class="num">${l} <input type="number" data-bal="${k}" min="${mn}" max="${mx}" step="${st}"> ${u}</label>`).join('');
 const balShow=()=>document.querySelectorAll('[data-bal]').forEach(i=>i.value=BAL[i.dataset.bal]);
 $('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k);BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});

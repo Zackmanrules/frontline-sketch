@@ -12,14 +12,25 @@ const TOOLS=[
   {id:'height',name:'Height',key:'H',icon:'<path d="M2 20l7-12 4 6 3-4 6 10z"/>',hint:'Hover for the ground height under the mouse. Click to pin a reading; from the second pin on, the slope from the last one shows too. Backspace removes a pin, Esc clears.'},
   {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
 ];
-/* road-march speed off the line, km/h. Infantry walks ~5 mph; the others are placeholders for now */
-const SPEED={inf:8,mech:16,arm:16};
+// road-march speed off the line, km/h
+const SPEED={inf:5,mech:16,arm:16};
 // off friendly ground (no-man's land or enemy territory) units slow down: armour and mechanised to 0.9x, infantry to 0.75x
 const ENEMY_F={inf:.75,mech:.9,arm:.9};
 const friendlyAt=u=>!TH||holds(u.side,toW(u.pos));
-// a unit moves at the pace of its slowest brigade
-const mkind=u=>{const B=u.brigs||[];let k=B.length?B[0].kind:u.kind;for(const b of B)if(SPEED[b.kind]<SPEED[k])k=b.kind;return k};
-const speedNow=u=>{const k=mkind(u);return SPEED[k]*(friendlyAt(u)?1:ENEMY_F[k])*(u.retreat?1.15:1)*roadF(u)}; // retreating: 15% faster
+/* fuel: armoured and mechanized brigades have a tank, b.fuel in %, that lasts BAL.fuelKm of driving; attacking uses some
+   too, defending none. Stopped, out of battle and linked to supply it fills in REFUEL_H hours. A unit that runs dry on the
+   move halts to fill up if it can (u.refuel); if not it crawls on at DRY_SPEED. Dry, attack and breakthrough are cut to
+   DRY_ATK; defense, supply and organisation aren't touched. */
+const FUELED={mech:1,arm:1},REFUEL_H=12,DRY_SPEED=.25,DRY_ATK=.5;
+const dry=b=>!!FUELED[b.kind]&&b.fuel<=0;
+const fuelBs=u=>(u.brigs||[]).filter(b=>FUELED[b.kind]);
+const scenFuel=id=>id==='normandy'||id==='barbarossa'?90:150; // range on a full tank, km: shorter in the 1940s
+// what a brigade makes in the open: infantry short of supply is slower (BAL.supSlow % at none), a dry tank crawls (not in a retreat)
+const brigSpeed=(u,b,home)=>SPEED[b.kind]*(home?1:ENEMY_F[b.kind])*(FUELED[b.kind]?dry(b)&&!u.retreat?DRY_SPEED:1:1-BAL.supSlow/100*(1-Math.min(1,b.sup/bT(b).sup)));
+// a unit moves at the pace of its slowest brigade; retreating: 15% faster
+const speedNow=u=>{const home=friendlyAt(u),B=u.brigs||[];return(B.length?Math.min(...B.map(b=>brigSpeed(u,b,home))):SPEED[u.kind]*(home?1:ENEMY_F[u.kind]))*(u.retreat?1.15:1)*roadF(u)};
+// driving km kilometres: fuel, and a little supply for everyone
+function wear(u,km){for(const b of u.brigs||[]){if(FUELED[b.kind])b.fuel=Math.max(0,b.fuel-km*100/BAL.fuelKm);b.sup=Math.max(0,b.sup-km*BAL.supMove/1e4*bT(b).sup)}}
 // on a road: motorways and highways 1.5x, rural highways and main roads 1.25x (the road within 40 m of the unit;
 // worked out again every 50 m or so it moves)
 const ROAD_F=[1.5,1.5,1.25,1.25],roadAt=new WeakMap();
@@ -102,23 +113,25 @@ function tplFor(side,kind,bn,name){
 const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2};
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25};
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
 // (without a template it is a plain one, for normalize to place)
-const newBrig=(kind,i,t)=>{const b={id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100};if(t)setTpl(b,t);return b};
+const newBrig=(kind,i,t)=>{const b={id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100,...(FUELED[kind]?{fuel:100}:{})};if(t)setTpl(b,t);return b};
 const brigStr=b=>STR_MP*b.mp/bT(b).mp+STR_SUP*b.sup/bT(b).sup;
 // below 65% strength a brigade covers less front, down to half its width at 30%
 const widthF=st=>st>=.65?1:st<=.3?.5:.5+.5*(st-.3)/.35;
 // the brigades a unit's numbers come from: its own, or for a headquarters everything it commands
 const brigsOf=u=>RANK[u.size]>1&&!(u.brigs||[]).length?kids(u).flatMap(brigsOf):(u.brigs||[]);
 function agg(u){
-  const B=brigsOf(u),o={n:B.length,mp:0,mpM:0,sup:0,supM:0,use:0,org:0,str:0,atk:0,def:0,brk:0,w:0,ws:[]};
+  const B=brigsOf(u),o={n:B.length,mp:0,mpM:0,sup:0,supM:0,use:0,org:0,str:0,atk:0,def:0,brk:0,atkB:0,brkB:0,fuel:0,fuelM:0,w:0,ws:[]};
   o.onFront=!!(u.sector&&!u.going&&feats.some(f=>f.id===u.sector.front));
   if(!B.length)return o;
   for(const b of B){const t=bT(b),st=brigStr(b),wb=t.w*widthF(st);
     o.mp+=b.mp;o.mpM+=t.mp;o.sup+=b.sup;o.supM+=t.sup;o.use+=t.use;o.org+=b.org*t.mp;o.str+=st*t.mp;
-    o.atk+=t.atk*t.mp;o.def+=(t.def+(o.onFront&&t.front||0))*t.mp;o.brk+=t.brk*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
-  for(const k of['org','str','atk','def','brk'])o[k]/=o.mpM; // weighted by establishment
+    const p=dry(b)?DRY_ATK:1;if(FUELED[b.kind]){o.fuel+=b.fuel*t.mp;o.fuelM+=t.mp}
+    o.atkB+=t.atk*t.mp;o.brkB+=t.brk*t.mp;o.atk+=t.atk*p*t.mp;o.def+=(t.def+(o.onFront&&t.front||0))*t.mp;o.brk+=t.brk*p*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
+  o.fuel=o.fuelM?o.fuel/o.fuelM:null; // (null: nothing that needs any)
+  for(const k of['org','str','atk','def','brk','atkB','brkB'])o[k]/=o.mpM; // weighted by establishment
   o.atkE=o.atk*o.str;o.brkE=o.brk*o.str;o.defE=o.def*o.str*(o.onFront?1+BAL.frontDef/100:1);
   return o;
 }
@@ -143,7 +156,7 @@ function normalize(list){
   for(const u of list){delete u.stats;
     if(!Array.isArray(u.brigs))u.brigs=Array.from({length:BRIGS_PER[u.size]},(_,i)=>newBrig(u.kind,i+1));
     u.brigs=u.brigs.filter(b=>b&&typeof b==='object').map((b,i)=>{const kd=BRIG[b.kind]?b.kind:u.kind,tp0=tplBy(b.tp),tp=tp0&&tp0.side===u.side&&tp0.kind===kd?tp0:tplFor(u.side,kd,b.bn),bn=tp.bn,t=bT({kind:kd,bn}),n=(v,m)=>Math.max(0,Math.min(m,Math.round(+v)||0));
-      return{id:typeof b.id==='string'?b.id:newId(),kind:kd,i:Number.isInteger(b.i)?b.i:i+1,mp:n(b.mp,t.mp),sup:n(b.sup,t.sup),org:n(b.org,100),tp:tp.id,...(bn?{bn:{...bn}}:{})}})}
+      return{id:typeof b.id==='string'?b.id:newId(),kind:kd,i:Number.isInteger(b.i)?b.i:i+1,mp:n(b.mp,t.mp),sup:n(b.sup,t.sup),org:n(b.org,100),...(FUELED[kd]?{fuel:typeof b.fuel==='number'&&b.fuel>=0?Math.min(100,b.fuel):100}:{}),tp:tp.id,...(bn?{bn:{...bn}}:{})}})}
   return list;
 }
 const PLACES=[
@@ -156,7 +169,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=129;
+const BUILD=130;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -204,12 +217,12 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 
 /* ---------- persistence & history ---------- */
 const userFeats=()=>feats.filter(f=>f.type!=='front');
-const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots,templates});
+const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots,templates,fuelKm:BAL.fuelKm});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
 const saveObj=()=>({ground:2,mpV:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,templates,tplSel,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
 const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
-const restore=s=>{const d=JSON.parse(s);templates=d.templates;if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)
+const restore=s=>{const d=JSON.parse(s);templates=d.templates;if(d.fuelKm&&d.fuelKm!==BAL.fuelKm){BAL.fuelKm=d.fuelKm;balShow()}if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)
   feats=d.feats;units=d.units;if(typeof d.clockH==='number')clockH=d.clockH;gains=normGains(d.gains);terr=d.terr;markAllMod(theaterId);marks=d.marks;claims=d.claims;ogroups=d.ogroups||[];battles=d.battles||[];contacts=d.contacts||[];touching=new Set(d.touching||[]);if(typeof d.rng==='number')rng=d.rng;nextCombatH=d.nextCombatH??null;if(Array.isArray(d.depots)){depots=d.depots;drawDepots()}if(!ogroups.some(g=>g.id===activeOg))activeOg=null;resetGround();battlesUi();showClock();if(!getSel())selId=null;renderAll();save()};
 const getSel=()=>feats.find(f=>f.id===selId)||units.find(u=>u.id===selId);
 

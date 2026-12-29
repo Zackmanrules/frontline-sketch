@@ -200,7 +200,7 @@ function loadScenario(sc,quiet){
   if(!SCENARIO_DATA[sc.data]){flash(`Loading ${sc.name}\u2026`);ensureData(sc.data).then(()=>loadScenario(sc,quiet),()=>flash('Could not load that scenario.'));return}
   if(!quiet)commit();
   useTheater(sc.data);const d=SCENARIO_DATA[sc.data];terr={blue:structuredClone(d.blue),red:structuredClone(d.red)};terrMod={blue:new Set(),red:new Set()};marks={tags:[],splits:[]};claims={blue:[],red:[]};ogroups=[];activeOg=null;battles=[];nextCombatH=null;battleSel=null;contacts=[];touching=new Set();
-  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();setTemplates(templates.filter(t=>!isStd(t)));units=normalize(d.oob?oobUnits(d.oob):sc.units.map(u=>({...u})));selId=null;depots=structuredClone(d.depots||sc.depots||[]);supRes={blue:null,red:null};supSig='';supSeq++;drawDepots();resetGround();if(d.oob)manFronts();if(sc.orders)openingOrders(d.orders);
+  feats=[];setRunning(false);clockH=0;gains={blue:[],red:[]};epoch=sc.start?Date.parse(sc.start+'Z')-6*3600e3:null;showClock();setTemplates(templates.filter(t=>!isStd(t)));BAL.fuelKm=scenFuel(sc.data);balShow();units=normalize(d.oob?oobUnits(d.oob):sc.units.map(u=>({...u})));selId=null;depots=structuredClone(d.depots||sc.depots||[]);supRes={blue:null,red:null};supSig='';supSeq++;drawDepots();resetGround();if(d.oob)manFronts();if(sc.orders)openingOrders(d.orders);
   map.setView([sc.view[0],sc.view[1]],sc.view[2]);renderAll();save();
   // the lines face each other from the start: those contacts are nothing new
   if(d.oob){checkContacts();contacts=[];battlesUi();save()}
@@ -299,10 +299,12 @@ const pct=(a,b)=>b?Math.round(a/b*100):0,num=v=>Math.round(v).toLocaleString();
 const hrow=(l,v,cls)=>`<div${cls?` class="${cls}"`:''}><span>${l}</span><b>${v}</b></div>`;
 const tile=(l,v,hov)=>hov?`<div class="stat hov" tabindex="0" aria-label="${l} breakdown"><span>${l}</span><b>${v}</b><div class="hovp" role="tooltip"><h3>${l}</h3>${hov}</div></div>`:`<div class="stat"><span>${l}</span><b>${v}</b></div>`;
 function speedHover(u){
-  const k=mkind(u),f=SPEED[k],e=f*ENEMY_F[k],here=friendlyAt(u);
+  const here=friendlyAt(u),B=u.brigs||[],k=B.length?B.reduce((m,b)=>brigSpeed(u,b,here)<brigSpeed(u,m,here)?b:m).kind:u.kind,f=SPEED[k],e=f*ENEMY_F[k],
+    slow=B.length?speedNow(u)/roadF(u)/(u.retreat?1.15:1)/(here?f:e):1;
   return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
     hrow('Water crossing',`—<small>${imperial?'mph':'km/h'}</small>`,'ph')+
     hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
+    (slow<.995?hrow(FUELED[k]?'Out of fuel':'Short of supply',`×${slow.toFixed(2)}`):'')+
     `<p>Enemy territory covers no-man\u2019s land too. Water crossings don\u2019t affect movement yet.</p>`;
 }
 // its template, where that isn't the plain standard one
@@ -314,20 +316,23 @@ function statsPanel(u){
     fighting=inBattle().has(u.id),rates=sr&&sr.ok?(u.brigs||[]).map(b=>+resupRate(u,b,fighting).toFixed(1)):[],r0=Math.min(...rates),r1_=Math.max(...rates),
     resup=!rates.length||!r1_?(fighting?'none in battle':'none'):`${r0<r1_?r0+' to ':''}${r1_}<small>a brigade an hour</small>`,
     bn=f=>{const v=a.ws.reduce((t,[b])=>t+(b.bn?f(bT(b),BRIG[b.kind]):0)*bT(b).mp,0)/(a.mpM||1);return v?hrow('of which battalions',`+${+v.toFixed(1)}`):''};
-  const key=resup+'|'+(supMi==null?'':supMi.toFixed(1))+'|'+u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,b.sup,b.org,battTxt(b.bn)].join()).join(';');
+  const key=resup+'|'+(supMi==null?'':supMi.toFixed(1))+'|'+u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,Math.round(b.sup),b.org,Math.ceil(b.fuel||0),battTxt(b.bn)].join()).join(';');
   if(box.dataset.k===key)return; // unchanged: keep the DOM (and any open hover) as it is
   box.dataset.k=key;
   if(!a.n){box.innerHTML=`<p class="note">Headquarters: no troops of its own, and nothing under its command yet.</p>`;return}
   const per=f=>a.ws.map(([b,wb,st])=>hrow(brigName(u,b),f(b,wb,st))).join('');
   const P=v=>`<small class="pc">${v}%</small>`,str=Math.round(a.str*100);
+  const dryRow=a.atk<a.atkB?hrow('Out of fuel',`×${(a.atk/a.atkB).toFixed(2)}`):'',fr=a.fuel==null||!u.brigs?.length?0:fuelRate(u);
   const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
-  box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+'<div class="stats">'+[
+  box.innerHTML=(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+`<div class="stats${a.fuel==null?'':' ten'}">`+[
     tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(bT(b).mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
     tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
+    ...(a.fuel==null?[]:[tile('Fuel',`${Math.ceil(a.fuel)}<small>%</small>`,a.ws.filter(([b])=>FUELED[b.kind]).map(([b])=>hrow(brigName(u,b),`${Math.ceil(b.fuel)}%`)).join('')+hrow('Range left',dkm(a.fuel/100*BAL.fuelKm,0))+hrow('Refueling, when stopped',fr?`${+fr.toFixed(1)}%<small>an hour</small>`:'none')+
+      `<p>Driving and attacking use it, defending doesn\u2019t. A unit that runs dry stops to fill up if supply reaches it, or else crawls at a quarter speed. Empty: attack and breakthrough halved, defense unchanged.</p>`)]),
     tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),
     tile('Organisation',`${Math.round(a.org)}`,per(b=>`${b.org}`)+`<p>Drains in combat and refills out of it. At 0 the unit retreats.</p>`),
-    tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atk))+bn((t,B)=>t.atk-B.atk)+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${dk(attackKm(u))}<small>${DU()}</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
-    tile('Breakthrough',`${Math.round(a.brkE)}`,hrow('Base',Math.round(a.brk))+bn((t,B)=>t.brk-B.brk)+hrow('Strength',`×${a.str.toFixed(2)}`)+`<p>Counts when attacking a held stretch of front.</p>`),
+    tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atkB))+bn((t,B)=>t.atk-B.atk)+dryRow+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${dk(attackKm(u))}<small>${DU()}</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
+    tile('Breakthrough',`${Math.round(a.brkE)}`,hrow('Base',Math.round(a.brkB))+bn((t,B)=>t.brk-B.brk)+dryRow+hrow('Strength',`×${a.str.toFixed(2)}`)+`<p>Counts when attacking a held stretch of front.</p>`),
     tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+bn((t,B)=>t.def-B.def+(a.onFront?t.front:0))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${BAL.frontDef}%`:'—',a.onFront?'':'ph')),
     tile('Front width',`${+dk(a.w)}<small>${DU()}</small>`,per((b,wb,st)=>`${+dk(wb)}<small>${DU()}${st<.65?` · ${Math.round(st*100)}%`:''}</small>`)+
       (sf?hrow('Sector held',`${dk(held)}<small>${DU()}${held>a.w+.05?' · overstretched':''}</small>`):'')+`<p>${dkm(BRIG.inf.w)} per brigade${lowW?'; brigades under 65% strength cover less':''}. A longer sector will be penalised once combat is in.</p>`),
@@ -338,7 +343,7 @@ function unitPanel(u){
   statsPanel(u);
   $('upSym').innerHTML=unitSVG(u.kind,u.size,u.side);
   $('upName').textContent=uName(u);
-  $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · `+(isPin(u)?pinText(u):u.order?`${u.exec?'moving':'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]))} · ${eta(u)}`:'holding position');
+  $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · `+(isPin(u)?pinText(u):u.order?`${u.exec?moveWord(u):'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]))} · ${eta(u)}`:'holding position');
   $('upOrder').style.display=u.order?'':'none';
   let h='';
   const sf=u.sector&&feats.find(x=>x.id===u.sector.front);
@@ -347,7 +352,7 @@ function unitPanel(u){
        :'No sector. Drag it onto a front to assign one.')+'<br>'+supplyLine(u)+'</p></div>';
   if(RANK[u.size]===2){const B=u.brigs||[];
     h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}${B.length?' <button class="det" data-brigedit>Templates</button>':''}</div>`+(B.length?B.map(b=>{const t=bT(b);
-      return `<div class="brow"><b>${brigName(u,b)}${tplNote(b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
+      return `<div class="brow"><b>${brigName(u,b)}${tplNote(b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%${FUELED[b.kind]?` · Fuel ${Math.ceil(b.fuel)}%`:''}</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
   const p=byId(u.parent);
   h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1&&(u.brigs||[]).length?`<br>${esc(tplBy(u.brigs[0].tp)?.name||'')}${u.brigs[0].bn?` (${battTxt(u.brigs[0].bn)})`:''} <button class="det" data-brigedit>Templates</button>`:''}${RANK[u.size]===1?`<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to merge it in.</small>`:''}</p></div>`;
   if(RANK[u.size]>1){
@@ -368,7 +373,7 @@ function ordersPanel(){
   for(const u of units)if(u.og&&(!u.order||!ogroups.some(g=>g.id===u.og)))delete u.og; // finished or cancelled orders leave their group
   if(odrag)return; // don't rebuild under a drag
   const ord=units.filter(u=>u.order).sort(uSort);
-  const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${isPin(u)?esc(pinText(u)):`${u.exec?'moving':'ready'} · ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)} · ${eta(u)}`}</i></span></div>`;
+  const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${isPin(u)?esc(pinText(u)):`${u.exec?moveWord(u):'ready'} · ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)} · ${eta(u)}`}</i></span></div>`;
   let h='';
   for(const g of ogroups){const us=ord.filter(u=>u.og===g.id),ready=us.filter(u=>!u.exec).length;
     h+=`<section class="og${g.id===activeOg?' act':''}" data-og="${esc(g.id)}"><div class="oghead" data-ogsel="${esc(g.id)}" title="${g.id===activeOg?'Orders you draw join this group. Click to stop.':'Click, then draw orders with the Order tool to add them here'}"><b>${esc(g.name)}</b><div class="ogbar"><small>${us.length} order${us.length===1?'':'s'}${g.id===activeOg?' · drawing into':''}</small>`+
@@ -418,7 +423,7 @@ const rOpen=new Set();let rShown=null;
 function roster(){
   $('rcount').textContent=units.length?`${units.length} unit${units.length===1?'':'s'}`:'';
   const row=(u,depth)=>{const n=kids(u).length;
-    return `<button class="rrow${u.id===selId?' on':''}"${u.order?' draggable="true"':''} data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${isPin(u)?esc(pinText(u)):u.order?`${u.exec?'moving':'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)}`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
+    return `<button class="rrow${u.id===selId?' on':''}"${u.order?' draggable="true"':''} data-unit="${esc(u.id)}" style="padding-left:${6+depth*16}px">${unitSVG(u.kind,u.size,u.side)}<span><b>${esc(uName(u))}</b><i${u.order?' class="go"':''}>${isPin(u)?esc(pinText(u)):u.order?`${u.exec?moveWord(u):'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)}`:u.sector&&feats.find(x=>x.id===u.sector.front)?`holding ${esc(frontName(feats.find(x=>x.id===u.sector.front)))}`:'holding'}${n?` · ${n} subordinate${n===1?'':'s'}`:''}</i></span></button>`+
       kids(u).sort(uSort).map(c=>row(c,depth+1)).join('')};
   // units in named groups (a scenario's armies) fold away under a heading; the selected unit's opens by itself
   const top=u=>{let p;while((p=byId(u.parent)))u=p;return u},su=byId(selId),sg=su&&su.id!==rShown?top(su):null;

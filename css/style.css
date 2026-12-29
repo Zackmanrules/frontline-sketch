@@ -160,7 +160,7 @@ textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;background
 #upBody>.up-sec{border-top:0;margin-top:0;padding-top:0}
 /* unit stats: one row of value tiles */
 .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-@media(min-width:1700px){.stats{grid-template-columns:repeat(9,minmax(0,1fr))}}
+@media(min-width:1700px){.stats{grid-template-columns:repeat(9,minmax(0,1fr))}.stats.ten{grid-template-columns:repeat(10,minmax(0,1fr))}}
 .stat{position:relative;background:#ffffff0a;border:1px solid #3a4433;border-radius:8px;padding:5px 8px 6px}
 .brow{display:grid;grid-template-columns:1fr auto auto;gap:0 8px;align-items:center;font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid #2e3629}.brow b{color:var(--ink);font-weight:600;grid-row:span 2}.brow span{text-align:right;grid-column:2}.brow .det{grid-column:3;grid-row:1/span 2;min-height:26px;padding:2px 9px;font-size:12px}
 #upBody>.up-sec.wide{grid-column:span 2}

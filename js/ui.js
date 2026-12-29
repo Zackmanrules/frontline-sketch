@@ -154,7 +154,7 @@ $('load').onclick=()=>{
       ...(Array.isArray(u.brigs)?{brigs:u.brigs}:{}),
       ...(typeof u.og==='string'?{og:u.og}:{}),nm:u.nm,sh:u.sh,grp:u.grp})));
     ogroups=(Array.isArray(d.ogroups)?d.ogroups:[]).filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,40)}));activeOg=null;
-    gains=normGains(d.gains);useTheater(d.theater);terr={blue:d.terr.blue||{},red:d.terr.red||{}};markAllMod(d.theater);marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
+    gains=normGains(d.gains);useTheater(d.theater);BAL.fuelKm=scenFuel(d.theater);balShow();terr={blue:d.terr.blue||{},red:d.terr.red||{}};markAllMod(d.theater);marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
     if(Array.isArray(d.depots)){depots=d.depots.filter(x=>x&&Array.isArray(x.pos)).map(x=>({side:x.side==='red'?'red':'blue',name:String(x.name||'Supply').slice(0,40),pos:pair(x.pos)}));drawDepots()}
     selId=null;resetGround();renderAll();save();$('dlg').close();
     const all=[...feats.flatMap(f=>f.pts),...units.map(u=>u.pos)];

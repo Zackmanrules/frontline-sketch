@@ -13,7 +13,14 @@ function showClock(){
   $('exec').textContent=n?`Execute orders (${n})`:'Execute orders';
 }
 const kmLeft=u=>u.order?pathKm([u.pos,...u.order.slice(1)]):0;
-function eta(u){const h=kmLeft(u)/speedNow(u);return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
+// (with the stops to refuel, or the crawl once dry where there is no supply)
+function etaH(u){
+  const km=kmLeft(u),v=speedNow(u),F=fuelBs(u);if(!F.length||u.retreat)return km/v;
+  const low=Math.min(...F.map(b=>b.fuel)),k=fuelRate(u),full=v/(low<=0?DRY_SPEED:1),wait=u.refuel&&k?(100-low)/k:0,over=km-(wait?100:low)/100*BAL.fuelKm;
+  return wait+km/full+(over<=0?0:k?Math.ceil(over/BAL.fuelKm)*100/k:over/full*(1/DRY_SPEED-1));
+}
+const moveWord=u=>u.exec&&u.refuel?'refueling,':u.exec&&fuelBs(u).some(dry)?'out of fuel, crawling':'moving';
+function eta(u){const h=etaH(u);return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
 function setRunning(on){running=on;last=0;showClock();if(on)requestAnimationFrame(tick)}
 /* walk a unit d metres along its order; returns true when it arrives */
 function advance(u,d){
@@ -54,9 +61,9 @@ function simulate(dh){
   startPins();
   const done=[],pushed=new Set(),busy=inBattle(),movers=[],pushers=[];
   for(const u of units){
-    if(!u.exec||!u.order||u.pin||(udrag&&udrag.u===u)||busy.has(u.id))continue;
+    if(!u.exec||!u.order||u.pin||(udrag&&udrag.u===u)||busy.has(u.id)||refueling(u))continue;
     const prev=u.pos,going=!!u.going; // a unit taking up its sector doesn't cut into the enemy's ground on the way
-    const arrived=advance(u,speedNow(u)*1000*dh);if(arrived){done.push(u);delete u.retreat;delete u.going}
+    const km=speedNow(u)*dh,arrived=advance(u,km*1000);wear(u,km);if(arrived){done.push(u);delete u.retreat;delete u.going}
     if(!u.retreat&&going)movers.push({u,prev});
     else if(!u.retreat){
       // cut into enemy ground every PUSH_STEP metres (and on arrival), sweeping from where it last cut
@@ -84,7 +91,7 @@ function execute(go,what,noCommit){
   if(!noCommit)commit();
   const pins=go.filter(isPin);for(const u of pins)u.exec=true;go=go.filter(u=>!isPin(u));
   for(const u of go){u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
-  if(go.length)flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(pins.length?` ${pins.length} opening a holding attack.`:'')+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'5 mph':'8 km/h'}.`:''));
+  if(go.length)flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(pins.length?` ${pins.length} opening a holding attack.`:'')+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'3 mph':'5 km/h'}.`:''));
   startPins();
   renderAll();save();if(!running)setRunning(true);else showClock();
 }
