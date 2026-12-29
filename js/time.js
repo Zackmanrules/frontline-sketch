@@ -67,7 +67,7 @@ function simulate(dh){
   const done=[],pushed=new Set(),busy=inBattle(),movers=[],pushers=[];
   for(const u of units){
     if(!u.exec||!u.order||u.pin||(udrag&&udrag.u===u)||busy.has(u.id)||refueling(u))continue;
-    const prev=u.pos,going=!!u.going; // a unit taking up its sector doesn't cut into the enemy's ground on the way
+    const prev=u.pos,going=!!u.going||!!u.retreat; // a unit taking up its sector doesn't cut into the enemy's ground on the way, nor one falling back (its last step included)
     const km=speedNow(u)*dh,arrived=advance(u,km*1000);wear(u,km);if(arrived){done.push(u);delete u.retreat;delete u.going}
     if(!u.retreat&&going)movers.push({u,prev});
     else if(!u.retreat){

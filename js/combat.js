@@ -96,7 +96,7 @@ function checkContacts(movers=[]){
   for(let i=fresh.length-1;i>=0;i--)if(attacking.has(fresh[i][0].id+'|'+fresh[i][1].id))fresh.splice(i,1);
   const prevOf=new Map(movers.map(m=>[m.u.id,m.prev])),closing=[];
   for(const k of now){if(!was.has(k)||attacking.has(k))continue;const[ai,bi]=k.split('|'),A=units.find(u=>u.id===ai),B=units.find(u=>u.id===bi);
-    for(const[M,E]of[[A,B],[B,A]]){if(!M||!E||!M.exec||!prevOf.has(M.id))continue;const eb=boxNow.get(E.id);
+    for(const[M,E]of[[A,B],[B,A]]){if(!M||!E||!M.exec||!prevOf.has(M.id)||beaten(M,E))continue;const eb=boxNow.get(E.id);
       if(nearness(toW(M.pos),eb)<nearness(toW(prevOf.get(M.id)),eb)-kAt(toW(M.pos))){closing.push([A,B,M]);break}}}
   for(const[A,B,M]of closing)if(M.exec&&!busy.has(M.id))fresh.push([A,B]);
   // a retreating unit isn't stopped by contact, and doesn't stop whoever follows it
@@ -280,12 +280,82 @@ function resolve(b){
     if(orgD<=brk0)b.done={t:clockH,result:`${uName(D)} is worn down, but still holds its line.`};
     else if(orgA<=brk0)b.done={t:clockH,result:'The holding attack ran out of steam.'};
     return}
-  if(orgD<=BAL.breakOrg){retreat(D,C.map(x=>x.A));b.done={t:clockH,result:`${uName(D)} broke and fell back ${dkm(RETREAT_KM,0)}.`}}
-  else if(orgA<=BAL.breakOrg){for(const{A}of C)if(!pins.has(A.id))fallBack(A,D);b.done={t:clockH,result:'The attack ran out of steam and stopped.'}}
+  if(orgD<=BAL.breakOrg){const As=C.map(x=>x.A);
+    if(surrounded(D)){const x=trapLoss(D),km=trapRetreat(D,As);b.log[b.log.length-1].lossD+=x;
+      b.done={t:clockH,result:`${uName(D)} broke while surrounded: it lost another ${num(x)} men and ${BAL.trapSup}% of its supply, and ${km?`fell back ${dkm(km)}`:'had nowhere to go'}.`}}
+    else{retreat(D,As);b.done={t:clockH,result:`${uName(D)} broke and fell back ${dkm(RETREAT_KM,0)}.`}}}
+  else if(orgA<=BAL.breakOrg){let x=0,who=[];
+    for(const{A}of C)if(!pins.has(A.id)){if(surrounded(A)){x+=trapLoss(A);who.push(uName(A));trapBack(A,D)}else fallBack(A,D)}
+    b.log[b.log.length-1].lossA+=x;
+    b.done={t:clockH,result:'The attack ran out of steam and stopped.'+(who.length?` ${who.join(' and ')}, surrounded, lost another ${num(x)} men and ${BAL.trapSup}% of ${who.length>1?'their':'its'} supply.`:'')}}
 }
 function retreat(D,As){
   const W=toW(D.pos),m=As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]),v=unit(sub(W,m)),k=kAt(W);
   D.sector=null;D.retreat=true;D.order=[D.pos.slice(),fromW(add(W,v,RETREAT_KM*1000*k))];D.exec=true;
+}
+/* ---------- surrounded units ----------
+   A unit is surrounded when it can't get back to its side's main ground (to a depot, or TRAP_BOX km out over ground its
+   side holds; for a side without depots, any TRAP_KM2 of it will do: a beachhead) without crossing ground the enemy holds or more than TRAP_GRAY km of no-man's land at a time (a gray zone is
+   mostly 3 to 5 km across: straight over one to its own side is a way back, a long run down it isn't).
+   Beaten, it loses men (BAL.trapMin to trapMax %) and supply (BAL.trapSup %) on top, and may only fall back over ground its
+   side holds or has lost to the enemy: never into the gray zone, nor onto ground that was the enemy's to begin with. */
+const TRAP_BOX=45,TRAP_GRAY=8,TRAP_CELL=750,TRAP_KM2=1500;
+function surrounded(u){
+  if(!u.pos||!TH)return false;
+  const W=toW(u.pos),k=kAt(W),c=TRAP_CELL*k,N=Math.round(TRAP_BOX*1000/TRAP_CELL),own=heldTest(u.side),foe=heldTest(other(u.side));
+  // what's at a cell: 0 the enemy's, 1 no-man's land (or water, or off the map: an island close by isn't cut off), 2 its side's
+  const seen=new Map(),at=(i,j)=>{const key=i*1000+j;let v=seen.get(key);if(v===undefined){const q=[W[0]+i*c,W[1]+j*c],g=fromW(q);
+    seen.set(key,v=own(g[1],g[0])?2:foe(g[1],g[0])?0:1)}return v};
+  const D=depots.filter(d=>d.side===u.side).map(d=>{const q=toW(d.pos);return[Math.round((q[0]-W[0])/c),Math.round((q[1]-W[1])/c)]});
+  // spread out from it, counting how far each way has gone through no-man's land since ground of its own; an enemy
+  // spearhead takes the ground just round the unit it hits, so it sets off from any cell within 1.5 km
+  // (distances in half cells: 2 straight, 3 diagonally)
+  const best=new Map(),lim=Math.floor(TRAP_GRAY*2000/TRAP_CELL),B=Array.from({length:lim+1},()=>[]),need=D.length?Infinity:TRAP_KM2*1e6/TRAP_CELL**2;let held=0,lo=0;
+  const reach=(i,j,g)=>{const key=i*1000+j;if((best.get(key)??Infinity)<=g)return;best.set(key,g);B[g].push([i,j]);if(g<lo)lo=g};
+  for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){const v=at(i,j);if(v)reach(i,j,v===2?0:2)}
+  while(lo<B.length){const n=B[lo].pop();if(!n){lo++;continue}const[i,j]=n,g=lo;if(best.get(i*1000+j)!==g)continue;
+    const out=Math.abs(i)>=N||Math.abs(j)>=N;
+    if(at(i,j)===2&&(out||++held>need||D.some(d=>Math.abs(d[0]-i)<=2&&Math.abs(d[1]-j)<=2)))return false;
+    if(out)continue;
+    for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++){if(!x&&!y)continue;const v=at(i+x,j+y);if(!v||x&&y&&(!at(i+x,j)||!at(i,j+y)))continue;
+      const h=v===2?0:g+(x&&y?3:2);if(h<=lim)reach(i+x,j+y,h)}}
+  return true;
+}
+// a surrounded unit's extra losses; returns the men lost
+function trapLoss(u){
+  const f=(BAL.trapMin+rand()*Math.max(0,BAL.trapMax-BAL.trapMin))/100;let t=0;
+  for(const b of u.brigs){const l=Math.round(b.mp*f);b.mp-=l;t+=l;b.sup*=1-BAL.trapSup/100}
+  return t;
+}
+/* the ways it may fall back: straight lines over allowed ground, at most `max` km. Calls see(q,d) for each spot on them
+   (mercator, metres), nearest first; false ends that line. Standing on other ground (the attack may just have taken it) it
+   may first cross up to 3 km more of the same kind. */
+function trapWays(u,max,see){
+  const W=toW(u.pos),k=kAt(W),own=heldTest(u.side),was=gains[other(u.side)]||[],gray=grayTest();
+  const ok=q=>{const g=fromW(q);return own(g[1],g[0])||inMP(q,was)},in0=ok(W),g0=!in0&&gray(W);
+  for(let i=0;i<72;i++){const t=i/36*Math.PI,v=[Math.cos(t),Math.sin(t)];let on=in0;
+    for(let d=200;d<=max*1000;d+=200){const q=add(W,v,d*k),o=ok(q);
+      if(!o&&(on||d>3000||gray(q)!==g0))break;on=on||o;if(see(q,d,v,o)===false)break}}
+}
+// beaten in defense: to the spot furthest from its enemies, best straight away from those that beat it. Returns the km (0: it stays)
+function trapRetreat(D,As){
+  const W=toW(D.pos),k=kAt(W),foes=units.filter(e=>e.side!==D.side&&(e.brigs||[]).length).map(e=>toW(e.pos)),near=q=>foes.reduce((m,e)=>Math.min(m,len(sub(q,e))/k),2*RETREAT_KM*1000);
+  const away=unit(sub(W,As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]))),n0=near(W);let best=null;
+  trapWays(D,RETREAT_KM,(q,d,v,o)=>{const n=near(q);if(n<Math.min(n0*.8,3000))return false; // not through them
+    const s=n-n0+d*.3*(v[0]*away[0]+v[1]*away[1]);if(o&&n>n0+500&&(!best||s>best.s)&&!wetLL(fromW(q)))best={s,q,d}});
+  D.sector=null;delete D.going;
+  if(best){D.retreat=true;D.exec=true;D.order=[D.pos.slice(),fromW(best.q)];return best.d/1000}
+  // it stays where it is, still in their way: the winners go on past it (a new order can take it on again)
+  D.order=null;D.exec=false;for(const A of As)if(A.order)A.beat={d:D.id,end:A.order[A.order.length-1].slice()};
+  return 0;
+}
+const beaten=(A,D)=>{const b=A.beat,e=b&&b.d===D.id&&A.order&&A.order[A.order.length-1];return!!e&&e[0]===b.end[0]&&e[1]===b.end[1]};
+// beaten attacking: it stops, stepping back only as far as it must (as below), over ground it may be on
+function trapBack(A,D){
+  const db=boxOf(D),p0=A.pos,W=toW(p0);A.order=null;A.exec=false;A.going=false;if(!db)return;
+  const clear=q=>{A.pos=fromW(q);const ab=boxOf(A);A.pos=p0;return!ab||!boxesTouch(ab,db)};if(clear(W))return;
+  let best=null;trapWays(A,RETREAT_KM,(q,d,v,o)=>{if(best&&d>=best.d)return false;if(o&&clear(q)&&!wetLL(fromW(q)))best={q,d}});
+  if(best){A.retreat=true;A.exec=true;A.order=[p0.slice(),fromW(best.q)]}
 }
 /* a beaten attacker stays where it is, its order dropped; it only steps back (straight away from where it met the enemy's
    line) as far as it takes for the two boxes to stop overlapping, plus 200 m. If that leaves it in the gray zone (or it
@@ -447,7 +517,7 @@ $('bStep').onclick=()=>stepSim(1);$('bStep2').onclick=()=>stepSim(4);
 $('bPlay').onclick=()=>{$('play').click();$('bPlay').textContent=running?'Pause':'Run'};
 // balance: tune while watching
 const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1],['org','Organisation drain at even odds','/ update',0,50,1],['frontDef','Defense bonus holding a front','%',0,100,1],
-  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['supRec','Support battalion: supply recovery in battle','a battalion / hour',0,50,1],['fuelKm','Fuel: range on a full tank (set by the scenario)','km',10,1000,10],['fuelAtk','Fuel used attacking','% of a tank / hour',0,50,.5],['supMove','Supply used moving','% per 100 km',0,100,1],['supIdle','Supply used out of battle when cut off from supply','% of use in battle',0,200,1],['supSlow','Infantry slowdown with no supply left','%',0,90,1],['contact','Contact distance','km',.2,10,.1]];
+  ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['trapMin','Surrounded and beaten: men lost, at least','%',0,100,1],['trapMax','Surrounded and beaten: men lost, at most','%',0,100,1],['trapSup','Surrounded and beaten: supply lost','%',0,100,1],['supRec','Support battalion: supply recovery in battle','a battalion / hour',0,50,1],['fuelKm','Fuel: range on a full tank (set by the scenario)','km',10,1000,10],['fuelAtk','Fuel used attacking','% of a tank / hour',0,50,.5],['supMove','Supply used moving','% per 100 km',0,100,1],['supIdle','Supply used out of battle when cut off from supply','% of use in battle',0,200,1],['supSlow','Infantry slowdown with no supply left','%',0,90,1],['contact','Contact distance','km',.2,10,.1]];
 $('bBal').innerHTML=BAL_UI.map(([k,l,u,mn,mx,st])=>`<label class="num">${l} <input type="number" data-bal="${k}" min="${mn}" max="${mx}" step="${st}"> ${u}</label>`).join('');
 const balShow=()=>document.querySelectorAll('[data-bal]').forEach(i=>i.value=BAL[i.dataset.bal]);
 $('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k);BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});
