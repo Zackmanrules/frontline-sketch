@@ -116,7 +116,7 @@ function tplFor(side,kind,bn,name){
 const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10};
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10,trapStr:50,lostMin:3,lostMax:5,lostSup:5};
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
 // (without a template it is a plain one, for normalize to place)
 const newBrig=(kind,i,t)=>{const b={id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100,...(FUELED[kind]?{fuel:100}:{})};if(t)setTpl(b,t);return b};
@@ -173,7 +173,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=137;
+const BUILD=138;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
