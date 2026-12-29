@@ -15,7 +15,7 @@ function showClock(){
 const kmLeft=u=>u.order?pathKm([u.pos,...u.order.slice(1)]):0;
 // (with the stops to refuel, or the crawl once dry where there is no supply)
 function etaH(u){
-  const km=kmLeft(u),v=speedNow(u),F=fuelBs(u);if(!F.length||u.retreat)return km/v;
+  const km=kmLeft(u),v=u.join&&u.join.f&&joinOf(u)?speedNow(u)/roadF(u)/u.join.f:speedNow(u),F=fuelBs(u);if(!F.length||u.retreat)return km/v;
   const k=fuelRate(u),R=BAL.fuelKm/100;let f=Math.min(...F.map(b=>b.fuel)),left=km,h=0;const full=v/fuelF(f);
   if(u.refuel&&k){h=(100-f)/k;f=100}
   for(let i=0;i<200&&left>1e-6;i++){
@@ -24,7 +24,7 @@ function etaH(u){
   }
   return h+(left>1e-6?left/full*(k?2:4):0); // (past 400 km a rough figure will do)
 }
-const moveWord=u=>u.exec&&u.refuel?'refueling,':u.exec&&fuelBs(u).some(dry)?'out of fuel, crawling':'moving';
+const moveWord=u=>u.exec&&u.refuel?'refueling,':u.exec&&fuelBs(u).some(dry)?'out of fuel, crawling':joinOf(u)?`rejoining ${uShort(joinOf(u))},`:'moving';
 function eta(u){const h=etaH(u);return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
 function setRunning(on){running=on;last=0;showClock();if(on)requestAnimationFrame(tick)}
 /* walk a unit d metres along its order; returns true when it arrives */
@@ -84,10 +84,11 @@ function simulate(dh){
   if(movers.length&&supConns.size){const F=movers.filter(m=>movedPx(m.u,'s',1)).map(m=>m.u);if(F.length)supFollow(F)}
   while(nextCombatH<=clockH){combatUpdate();nextCombatH+=1}
   resupply(dh,inBattle());
+  const jn=joinTick();
   for(const s of consolidate())pushed.add(s);
   for(const s of pocketTick())pushed.add(s);
   if(pushed.size)groundSoon([...pushed]);
-  return done;
+  return done.filter(u=>!jn.has(u.id));
 }
 $('play').onclick=()=>{setRunning(!running);save();$('bPlay').textContent=running?'Pause':'Run'};
 $('rate').onchange=e=>{rate=+e.target.value;save()};

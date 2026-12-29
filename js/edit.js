@@ -162,6 +162,8 @@ el.addEventListener('pointermove',e=>{
   }
   drawUnit(u);
 });
+// dropping a brigade on a division this far from where it stood sends it marching (unless units are set to jump)
+const farJoin=(u,d,from=udrag.was.pos)=>!optJump&&map.distance(from,d.pos)>=JOIN_NEAR;
 const secPreview=L.layerGroup().addTo(map);
 el.addEventListener('pointermove',e=>{
   // while dragging a unit over one of its side's fronts, preview the sector it would hold
@@ -169,7 +171,7 @@ el.addEventListener('pointermove',e=>{
   const u=udrag.u,p=map.mouseEventToLayerPoint(e);
   secPreview.clearLayers();udrag.target=null;udrag.merge=null;udrag.edge=null;
   if(u.size==='X'){const d=units.find(o=>o!==u&&o.side===u.side&&o.size==='XX'&&lp(o.pos).distanceTo(p)<28);
-    if(d){udrag.merge=d;$('hint').textContent=(d.brigs||[]).length>=MAX_BRIGS?`${uName(d)} is full (${MAX_BRIGS} brigades).`:`Release to merge ${uName(u)} into ${uName(d)}.`;return}}
+    if(d){udrag.merge=d;$('hint').textContent=(d.brigs||[]).length>=MAX_BRIGS?`${uName(d)} is full (${MAX_BRIGS} brigades).`:farJoin(u,d)?`Release to send ${uName(u)} back to ${uName(d)}: it marches there and merges.`:`Release to merge ${uName(u)} into ${uName(d)}.`;return}}
   const hit=frontNear(p,u.side,30);
   if(!hit){
     // no front here: the edge of ground its side has taken? then a new front of its frontage goes there
@@ -195,14 +197,18 @@ el.addEventListener('pointermove',e=>{
 // (by road where that's quicker, the planned road route found in the background), executed straight away
 function toSector(u,from,to){
   u.pos=from.slice();const direct=[from.slice(),to];u.order=direct;u.exec=true;u.going=true;delete u.pin;
+  // still on that march? (the clock may be running: walking makes a new list of points, ending in the same one) and the
+  // rest of a planned route from where it has got to
+  const on=()=>byId(u.id)===u&&!!u.order&&u.order[u.order.length-1]===to;
+  const rest=P=>{let k=0,bd=Infinity;P.forEach((q,i)=>{const d=map.distance(q,u.pos);if(d<bd&&i<P.length-1){bd=d;k=i}});return[u.pos.slice(),...P.slice(k+1,-1),to]};
   // roads where they stay on the unit's own ground, else across country on it; only if neither finds a way does it
   // fall back to the old line (round water and steep ground, wherever that leads)
   findRoute(from,to,true,u.side).then(async r=>{
-    if(u.order!==direct)return;
-    if(r&&r.road){const pts=thinPath(r.path);if(pts.length>=2){u.order=[u.pos.slice(),...pts.slice(1,-1),to];renderAll();save();return}}
-    const lp_=await landPath(from,to,u.side).catch(()=>null);if(u.order!==direct)return;
-    if(lp_){const P=lp_.pts.slice();P[0]=u.pos.slice();P[P.length-1]=to;u.order=P;renderAll();save();return}
-    routeOrderOverWater(direct).then(w=>{if(u.order!==direct||(!w.bridges&&!w.round))return;const P=L.LineUtil.simplify(w.pts.map(lp),.8).map(toLL);P[0]=u.pos.slice();u.order=P;renderAll();save()},()=>{});
+    if(!on())return;
+    if(r&&r.road){const pts=thinPath(r.path);if(pts.length>=2){u.order=rest(pts);renderAll();save();return}}
+    const lp_=await landPath(from,to,u.side).catch(()=>null);if(!on())return;
+    if(lp_){u.order=rest(lp_.pts);renderAll();save();return}
+    routeOrderOverWater(direct).then(w=>{if(!on()||(!w.bridges&&!w.round))return;const P=L.LineUtil.simplify(w.pts.map(lp),.8).map(toLL);u.order=rest(P);renderAll();save()},()=>{});
   },()=>{});
 }
 function joinOrder(o,S){
@@ -219,6 +225,7 @@ function joinOrder(o,S){
 const endUdrag=()=>{
   if(!udrag)return;
   let {u,o,moved,target,merge}=udrag;const udrag0=udrag;udrag=null;el.classList.remove('bending');secPreview.clearLayers();
+  if(moved&&merge&&farJoin(u,merge,udrag0.was.pos)&&!divFull(merge)){const w=udrag0.was;u.pos=w.pos;u.order=w.order;u.sector=w.sector;quietUntil=Date.now()+300;rejoin(u,merge,true);return}
   if(moved&&merge&&mergeInto(u,merge)){quietUntil=Date.now()+300;renderAll();save();return}
   if(moved&&!target&&udrag0.edge){const f=makeEdgeFront(u.side,udrag0.edge.Q);feats.push(f);const P=f.pts.map(lp),A=arcs(P);
     target=sectorFor(u,f,A[A.length-1]/2);if(!target)feats.pop()}

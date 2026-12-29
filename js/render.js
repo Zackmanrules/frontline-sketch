@@ -93,7 +93,7 @@ function detachBrig(d,bid){
   const free=spots.map(([x,y])=>c.add(L.point(x,y))).find(q=>units.every(o=>lp(o.pos).distanceTo(q)>40))||c.add(L.point(52,0));
   const nu={id:newId(),side:d.side,kind:b.kind,size:'X',num:n,parent:d.id,pos:toLL(free),order:null,brigs:[{...b,i:1}]};
   units.push(nu);selId=nu.id;renderAll();save();
-  flash(`${uName(nu)} detached from ${uName(d)}. Drag it back onto the division to merge it.`);
+  flash(`${uName(nu)} detached from ${uName(d)}. Rejoin in its panel sends it back, or drag it onto the division.`);
 }
 function mergeInto(bu,d){
   if((d.brigs||[]).length>=MAX_BRIGS){flash(`${uName(d)} already has ${MAX_BRIGS} brigades.`);return false}
@@ -354,7 +354,7 @@ function unitPanel(u){
     h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}${B.length?' <button class="det" data-brigedit>Templates</button>':''}</div>`+(B.length?B.map(b=>{const t=bT(b);
       return `<div class="brow"><b>${brigName(u,b)}${tplNote(b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%${FUELED[b.kind]?` · Fuel ${Math.ceil(b.fuel)}%`:''}</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
   const p=byId(u.parent);
-  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1&&(u.brigs||[]).length?`<br>${esc(tplBy(u.brigs[0].tp)?.name||'')}${u.brigs[0].bn?` (${battTxt(u.brigs[0].bn)})`:''} <button class="det" data-brigedit>Templates</button>`:''}${RANK[u.size]===1?`<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to merge it in.</small>`:''}</p></div>`;
+  h+=`<div class="up-sec"><p class="note">${p?`Commanded by ${goUnit(p)}`:'Independent: not under any higher command.'}${RANK[u.size]===1&&(u.brigs||[]).length?`<br>${esc(tplBy(u.brigs[0].tp)?.name||'')}${u.brigs[0].bn?` (${battTxt(u.brigs[0].bn)})`:''} <button class="det" data-brigedit>Templates</button>`:''}${RANK[u.size]===1?`${p&&RANK[p.size]===2?`<br><button class="det" data-rejoin${divFull(p)||joinOf(u)?' disabled':''} title="March back by the fastest way and merge (at once if within ${dkm(3,0)})">${joinOf(u)?'On its way back':divFull(p)?'Division is full':`Rejoin ${esc(uShort(p))}`}</button>`:''}<br><small>Drag it onto ${p&&RANK[p.size]===2?'its':'a'} division to ${p&&RANK[p.size]===2?'do the same':'send it there and merge'}.</small>`:''}</p></div>`;
   if(RANK[u.size]>1){
     const ks=kids(u).sort(uSort);
     const elig=units.filter(c=>c.side===u.side&&RANK[c.size]<RANK[u.size]&&c.parent!==u.id).sort(uSort);
@@ -373,7 +373,7 @@ function ordersPanel(){
   for(const u of units)if(u.og&&(!u.order||!ogroups.some(g=>g.id===u.og)))delete u.og; // finished or cancelled orders leave their group
   if(odrag)return; // don't rebuild under a drag
   const ord=units.filter(u=>u.order).sort(uSort);
-  const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${isPin(u)?esc(pinText(u)):`${u.exec?moveWord(u):'ready'} · ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)} · ${eta(u)}`}</i></span></div>`;
+  const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${isPin(u)?esc(pinText(u)):`${u.exec?moveWord(u).replace(/,$/,''):'ready'} · ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)} · ${eta(u)}`}</i></span></div>`;
   let h='';
   for(const g of ogroups){const us=ord.filter(u=>u.og===g.id),ready=us.filter(u=>!u.exec).length;
     h+=`<section class="og${g.id===activeOg?' act':''}" data-og="${esc(g.id)}"><div class="oghead" data-ogsel="${esc(g.id)}" title="${g.id===activeOg?'Orders you draw join this group. Click to stop.':'Click, then draw orders with the Order tool to add them here'}"><b>${esc(g.name)}</b><div class="ogbar"><small>${us.length} order${us.length===1?'':'s'}${g.id===activeOg?' · drawing into':''}</small>`+

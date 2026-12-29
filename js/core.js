@@ -154,6 +154,7 @@ function normalize(list){
   for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name;for(const k of['nm','sh','grp'])if(typeof u[k]!=='string'||!u[k])delete u[k];else u[k]=u[k].slice(0,80)}
   for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
   for(const u of list){if(typeof u.face!=='number'||!isFinite(u.face))delete u.face;u.exec=!!(u.exec&&u.order);if(typeof u.pin!=='string'||!u.order)delete u.pin;const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
+  for(const u of list){const j=u.join;if(j&&!(typeof j.d==='string'&&Array.isArray(j.end)&&typeof j.t==='number'&&u.size==='X'))delete u.join}
   for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
   // brigades: units from before brigades get a full set; loaded ones are kept within bounds
   for(const u of list){delete u.stats;
@@ -172,7 +173,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=133;
+const BUILD=134;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units

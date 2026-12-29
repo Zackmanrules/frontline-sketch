@@ -90,7 +90,9 @@ async function loadFor(sx,sy,tx,ty){
   await Promise.all(jobs);
 }
 // dry: the links between the route's ends and the roads may not cross water (roads may: that's a bridge)
-async function findRoute(from,to,dry,side){
+// (fast: by the time it takes at the speeds units make, rather than strongly preferring roads)
+async function findRoute(from,to,dry,side,fast){
+  const OFF=fast?1.5:OFF_K,KC=c=>fast?1.5/ROAD_F[c]:RCLS[c].k;
   const sx=from[1],sy=from[0],tx=to[1],ty=to[0];
   await loadFor(sx,sy,tx,ty);if(dry)await ensureWaterLL([from,to],.3);
   const {X,Y,adj,E}=RG,kx=MLAT*Math.cos((sy+ty)/2*D2M),direct=Math.hypot((tx-sx)*kx,(ty-sy)*MLAT);
@@ -107,22 +109,22 @@ async function findRoute(from,to,dry,side){
   const ends=(x,y)=>{for(const r of[5000,15000]){let C=nearRoads(x,y,r);if(dry)C=C.filter(okWet(x,y));if(mine)C=C.filter(okOwn(x,y));if(C.length)return C}return[]};
   const S=ends(sx,sy),T=ends(tx,ty);
   if(!S.length||!T.length)return null;
-  let best={cost:dry&&wetLine(from,to)||!ownLine(sx,sy,tx,ty)?Infinity:direct*OFF_K,path:[sx,sy,tx,ty],road:0};
-  for(const s of S)for(const t of T)if(s.e===t.e){const e=E[s.e],c=(s.d+t.d)*OFF_K+Math.abs(s.s-t.s)*RCLS[e.c].k;
+  let best={cost:dry&&wetLine(from,to)||!ownLine(sx,sy,tx,ty)?Infinity:direct*OFF,path:[sx,sy,tx,ty],road:0};
+  for(const s of S)for(const t of T)if(s.e===t.e){const e=E[s.e],c=(s.d+t.d)*OFF+Math.abs(s.s-t.s)*KC(e.c);
     if(c<best.cost&&ownPath(subRoad(e,s.s,t.s)))best={cost:c,path:[sx,sy,...subRoad(e,s.s,t.s),tx,ty],road:Math.abs(s.s-t.s)}}
   const n=X.length,g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),seed=new Array(n),goal=new Map(),heap=[];
   const hpush=(f,v)=>{heap.push([f,v]);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
   const hpop=()=>{const top=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(b<heap.length&&heap[b][0]<heap[m][0])m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top};
   const h=v=>.98*Math.hypot((X[v]-tx)*kx,(Y[v]-ty)*MLAT);
-  for(const s of S){const e=E[s.e],k=RCLS[e.c].k;
-    for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=s.d*OFF_K+dist*k;if(c<g[v]&&ownPath(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;seed[v]={s,end:v===e.a?0:e.len,road:dist};hpush(c+h(v),v)}}}
-  for(const t of T){const e=E[t.e],k=RCLS[e.c].k;
-    for(const[v,dist]of[[e.a,t.s],[e.b,e.len-t.s]]){const c=t.d*OFF_K+dist*k,o=goal.get(v);if((!o||c<o.c)&&ownPath(subRoad(e,v===e.a?0:e.len,t.s)))goal.set(v,{c,t,from:v===e.a?0:e.len,road:dist})}}
+  for(const s of S){const e=E[s.e],k=KC(e.c);
+    for(const[v,dist]of[[e.a,s.s],[e.b,e.len-s.s]]){const c=s.d*OFF+dist*k;if(c<g[v]&&ownPath(subRoad(e,s.s,v===e.a?0:e.len))){g[v]=c;seed[v]={s,end:v===e.a?0:e.len,road:dist};hpush(c+h(v),v)}}}
+  for(const t of T){const e=E[t.e],k=KC(e.c);
+    for(const[v,dist]of[[e.a,t.s],[e.b,e.len-t.s]]){const c=t.d*OFF+dist*k,o=goal.get(v);if((!o||c<o.c)&&ownPath(subRoad(e,v===e.a?0:e.len,t.s)))goal.set(v,{c,t,from:v===e.a?0:e.len,road:dist})}}
   const done=new Uint8Array(n);let end=-1,endCost=best.cost;
   while(heap.length){
     const[f,v]=hpop();if(done[v])continue;done[v]=1;if(f>=endCost)break;
     const gl=goal.get(v);if(gl&&g[v]+gl.c<endCost){endCost=g[v]+gl.c;end=v}
-    for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a,c=g[v]+e.len*RCLS[e.c].k;
+    for(const ei of adj[v]){const e=E[ei],w=e.a===v?e.b:e.a,c=g[v]+e.len*KC(e.c);
       if(c<g[w]&&ownEdge(ei)){g[w]=c;via[w]=ei;seed[w]=null;hpush(c+h(w),w)}}
   }
   if(end<0)return best.cost<Infinity?best:null;
