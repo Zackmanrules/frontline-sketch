@@ -25,7 +25,7 @@ function setBase(b){
   base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));
   document.body.classList.toggle('sat',b==='sat');document.body.classList.toggle('topo',b==='topo');save();
 }
-function setDark(on){dark=on;document.body.classList.toggle('dark',on);$('darkTog').textContent='Dark map: '+(on?'on':'off');$('darkTog').setAttribute('aria-pressed',on);$('darkTog').classList.toggle('on',on);save();renderAll()}
+function setDark(on){const was=dark;dark=on;if(was!==on)terrDark();document.body.classList.toggle('dark',on);$('darkTog').textContent='Dark map: '+(on?'on':'off');$('darkTog').setAttribute('aria-pressed',on);$('darkTog').classList.toggle('on',on);save();renderAll()}
 $('darkTog').onclick=()=>setDark(!dark);
 $('optJoin').onchange=e=>{optJoin=e.target.checked;save()};
 $('optJump').onchange=e=>{optJump=e.target.checked;save()};

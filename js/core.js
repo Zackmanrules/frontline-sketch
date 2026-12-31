@@ -173,7 +173,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=140;
+const BUILD=141;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -222,7 +222,7 @@ function dryTile(D,S){
 function plainTile(D,S,z){
   const N=S*S,B=16,M=S/B,sum=new Float32Array(M*M),cnt=new Float32Array(M*M),land=new Uint8Array(N),far=z<=10;
   for(let o=0;o<N;o++){const i=o*4,r=D[i],g=D[i+1],b=D[i+2];
-    if(b>g+2&&b>r||b>r+25||r>215&&r-b>105&&g<r+4||Math.max(r,g,b)-Math.min(r,g,b)<14)continue; // water; roads; greys
+    if(b>g+2&&b>r||b>r+25||r>205&&r-b>147&&g<r+4||Math.max(r,g,b)-Math.min(r,g,b)<14)continue; // water; roads; greys
     if(!far&&!(g>r&&g>b+8))continue;
     land[o]=1;const c=(o/S/B|0)*M+((o%S)/B|0);sum[c]+=.3*r+.59*g+.11*b;cnt[c]++}
   if(!far){for(let o=0;o<N;o++)if(land[o]){const i=o*4;D[i]=D[i+1]=D[i+2]=(.3*D[i]+.59*D[i+1]+.11*D[i+2])*1.07}return}
