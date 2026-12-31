@@ -6,22 +6,22 @@ const JOIN_NEAR=3000; // metres: closer than this a brigade merges at once
 /* the fastest way from A to B ([lat,lon]) at the speeds units really make: a road is worth taking where it is quick, open
    country (speed 1) where that is shorter, over dry, not too steep ground. It keeps to that side's own ground if it can.
    Returns {pts,h (km at open-country speed),own} or null. */
-async function fastRoute(A,B,side){
+async function fastRoute(A,B,side,mtn){
   const m=(a,b)=>map.distance(a,b),direct=m(A,B);
   for(const own of[side,undefined]){
     const mine=own?heldTest(own):null,ownAt=q=>!mine||m(q,B)<1500||m(q,A)<300||mine(q[1],q[0]);
-    const C=[],r=await findRoute(A,B,true,own,true).catch(()=>null);
+    const C=[],r=await findRoute(A,B,true,own,true,mtn).catch(()=>null);
     if(r&&r.road){const P=thinPath(r.path);if(P.length>1){P[0]=A.slice();P[P.length-1]=B.slice();C.push(P)}}
     // over land, by the same planner as water crossings; it can't beat a road route already as quick as the straight line
-    if(!C.length||r.cost>direct*1.5){const l=await landPath(A,B,own).catch(()=>null);if(l)C.push(l.pts)}
+    if(!C.length||r.cost>direct*1.5){const l=await landPath(A,B,own,mtn).catch(()=>null);if(l)C.push(l.pts)}
     let best=null;
-    for(const P of C){const q=await cutCorners(P,ownAt);if(!best||q.h<best.h)best=q}
+    for(const P of C){const q=await cutCorners(P,ownAt,mtn);if(!best||q.h<best.h)best=q}
     if(best)return{...best,own:!!own};
   }
   return null;
 }
 // leave the route across country wherever that is quicker and the way is clear
-async function cutCorners(P,ownAt){
+async function cutCorners(P,ownAt,mtn){
   // points along the route, evenly spread (300 at most), and the time to reach each by it
   const tot=pathKm(P)*1000,step=Math.max(150,tot/300),N=[P[0]],T=[0];let t=0;
   for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],d=map.distance(a,b),n=Math.max(1,Math.ceil(d/step));
@@ -30,8 +30,8 @@ async function cutCorners(P,ownAt){
       t+=d/n/f;N.push(at(k/n));T.push(t)}}
   await Promise.all([ensureWaterLL(N),ensureSlopePts(N).catch(()=>{})]);
   let checks=4000;
-  const clear=(a,b,d)=>{if(checks--<0||wetLine(a,b))return false;
-    const n=Math.ceil(d/80);let s=0;for(let i=1;i<n;i++){const q=[a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n];s=steepLL(q)?s+1:0;if(s>1||(i%3===0&&!ownAt(q)))return false}return true};
+  const clear=(a,b,d)=>{if(checks--<0||wetLine(a,b,0,0,false,mtn))return false;
+    const n=Math.ceil(d/80);let s=0;for(let i=1;i<n;i++){const q=[a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n];s=!mtn&&steepLL(q)?s+1:0;if(s>1||(i%3===0&&!ownAt(q)))return false}return true};
   const G=T.slice(),from=N.map((_,i)=>i-1);
   for(let j=2;j<N.length;j++){G[j]=G[j-1]+T[j]-T[j-1];from[j]=j-1;
     for(let i=0;i<j-1;i++){if(G[i]+(T[j]-T[i])*.6>G[j]&&G[i]>=G[j])continue;const d=map.distance(N[i],N[j]);
@@ -58,7 +58,7 @@ function rejoin(u,D,kept){
 }
 async function planJoin(u,D,first){
   const j=u.join,end=D.pos.slice();joining.add(u.id);
-  let r=null;try{r=await fastRoute(u.pos.slice(),end,u.side)}catch(e){}
+  let r=null;try{r=await fastRoute(u.pos.slice(),end,u.side,u.mtn)}catch(e){}
   joining.delete(u.id);
   if(byId(u.id)!==u||u.join!==j||(u.order&&!joinOf(u)))return; // undone, or told to do something else meanwhile
   if(!r){j.t=clockH;if(!u.exec){delete u.join;u.order=null;renderAll();save();flash(`No way over land back to ${uName(D)}.`)}return}

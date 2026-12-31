@@ -14,7 +14,8 @@ function showClock(){
 }
 const kmLeft=u=>u.order?pathKm([u.pos,...u.order.slice(1)]):0;
 // (with the stops to refuel, or the crawl once dry where there is no supply)
-function etaH(u){
+function etaH(u){const v=speedNow(u);return marchH(u)+(u.order?riverH(u,v):0)}
+function marchH(u){
   const km=kmLeft(u),v=u.join&&u.join.f&&joinOf(u)?speedNow(u)/roadF(u)/u.join.f:speedNow(u),F=fuelBs(u);if(!F.length||u.retreat)return km/v;
   const k=fuelRate(u),R=BAL.fuelKm/100;let f=Math.min(...F.map(b=>b.fuel)),left=km,h=0;const full=v/fuelF(f);
   if(u.refuel&&k){h=(100-f)/k;f=100}
@@ -24,7 +25,7 @@ function etaH(u){
   }
   return h+(left>1e-6?left/full*(k?2:4):0); // (past 400 km a rough figure will do)
 }
-const moveWord=u=>u.exec&&u.refuel?'refueling,':u.exec&&fuelBs(u).some(dry)?'out of fuel, crawling':joinOf(u)?`rejoining ${uShort(joinOf(u))},`:'moving';
+const moveWord=u=>u.exec&&fording(u)?`${u.ford.far?'over the river, forming up':'at the river, getting ready to cross'} (${Math.ceil((u.ford.t-clockH)*60)} min),`:u.exec&&inRiver(u)?'crossing a river,':u.exec&&u.refuel?'refueling,':u.exec&&fuelBs(u).some(dry)?'out of fuel, crawling':joinOf(u)?`rejoining ${uShort(joinOf(u))},`:'moving';
 function eta(u){const h=etaH(u);return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
 function setRunning(on){running=on;last=0;if(on)groundLoad();showClock();if(on)requestAnimationFrame(tick)}
 /* walk a unit d metres along its order; returns true when it arrives */
@@ -68,7 +69,7 @@ function simulate(dh){
   for(const u of units){
     if(!u.exec||!u.order||u.pin||(udrag&&udrag.u===u)||busy.has(u.id)||refueling(u))continue;
     const prev=u.pos,going=!!u.going||!!u.retreat; // a unit taking up its sector doesn't cut into the enemy's ground on the way, nor one falling back (its last step included)
-    const km=speedNow(u)*dh,arrived=advance(u,km*1000);wear(u,km);if(arrived){done.push(u);delete u.retreat;delete u.going}
+    const{km,arrived}=march(u,dh,speedNow(u));if(km)wear(u,km);if(arrived){done.push(u);delete u.retreat;delete u.going}
     if(!u.retreat&&going)movers.push({u,prev});
     else if(!u.retreat){
       // cut into enemy ground every PUSH_STEP metres (and on arrival), sweeping from where it last cut

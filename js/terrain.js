@@ -6,6 +6,7 @@ const TV={forest:.72,hill:8,mount:20,marsh:.6}; // share under trees; average sl
 const TV0={...TV}; // the starting values; the forest and hill ones have sliders in the testing options
 const TV_COL={forest:[34,148,66],marsh:[38,186,200]};
 const TV_LINES={light:{hill:[158,74,8],mount:[142,26,18]},dark:{hill:[255,170,64],mount:[255,112,78]}},tvLine=()=>TV_LINES[dark?'dark':'light']; // to stand out from the green on either map
+const RV_COL='rgb(24,96,214)'; // rivers at least 100 m wide (js/rivers.js), from zoom 7
 const TV_N=250,TV_ATTR='Land cover: &copy; ESA WorldCover 2021, OpenStreetMap via Overture';
 let terrShown=false,tvHave=null;const tvTiles=new Map(),tvIndex=()=>tvHave||(tvHave=fetch('terrain/index.json?v='+BUILD).then(r=>r.json()).then(a=>new Set(a),()=>{tvHave=null;return new Set()}));
 function tvTile(lon,lat){
@@ -34,7 +35,8 @@ const TerrainLayer=L.GridLayer.extend({
     const lon=x=>(c.x+x/S)/n*360-180,lat=y=>Math.atan(Math.sinh(Math.PI*(1-2*(c.y+y/S)/n)))/D2M;
     const cx=x=>(lon(x)+180)/3*TV_N-.5,cy=y=>(90-lat(y))/3*TV_N-.5,need=[];
     for(let a=Math.floor(cx(0)/TV_N);a<=Math.floor((cx(S)+1)/TV_N);a++)for(let b=Math.floor(cy(0)/TV_N);b<=Math.floor((cy(S)+1)/TV_N);b++)need.push(tvTile(a*3-180,87-b*3).p);
-    el.again=()=>{try{this.paint(el,S,cx,cy)}catch(e){console.error(e)}};
+    if(c.z>=7){const p=riverLoad([[lat(0),lon(0)],[lat(S),lon(S)]]);if(p)need.push(p)}
+    el.again=()=>{try{this.paint(el,S,cx,cy);if(c.z>=7)paintRivers(el,c)}catch(e){console.error(e)}};
     Promise.all(need).then(()=>{tvJobs.push({el,z:c.z,k:this._tileCoordsToKey(c),run:()=>{el.again();done(null,el)}});if(!tvBusy){tvBusy=true;setTimeout(tvRun)}});
     return el;
   },
@@ -71,7 +73,7 @@ function setTerrOn(on){
   document.body.classList.toggle('tvOn',on);$('terrLegend').hidden=!on;on?terrLayer.addTo(map):terrLayer.remove();
   if(was&&map.hasLayer(BASES.topo[1]))BASES.topo[1].redraw(); // with or without its own land colours
 }
-function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+'<small>Only large areas: over '+Math.round(TV.forest*100)+'% trees or 60% marsh. Hills: ground '+TV.hill+'% steep or more on average, mountains '+TV.mount+'%, closed like water except by road. A unit is in the ground under its symbol; what that does is under Balance in the battle panel. Present-day land.</small>'}
+function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+`<span><i style="background:${RV_COL}"></i>River, 100 m wide or more</span>`+'<small>Only large areas: over '+Math.round(TV.forest*100)+'% trees or 60% marsh. Hills: ground '+TV.hill+'% steep or more on average, mountains '+TV.mount+'%, closed like water except by road and to mountain troops. A unit is in the ground under its symbol; what that does is under Balance in the battle panel. Present-day land.</small>'}
 terrLegend();
 // the lines' colour goes with the map: light or dark
 function terrDark(){terrLegend();if(terrOn)terrLayer.redraw()}
@@ -139,4 +141,4 @@ function groundInfo(u){
   return`Ground: <b style="color:var(--ink)">${groundTxt(G)}</b>`+((u.brigs||[]).length&&o.length?`: ${o.join(', ')}`+(G.some(g=>HIGH[g]&&BAL[asG(g)+'Def']>0)?'. The hill part of the defense doesn\u2019t count against attackers standing higher':'')+'.':'');
 }
 // the data under every unit (and the heights of those in battle), loaded before it's needed
-const groundLoad=()=>{for(const u of units)if(u.pos)groundAt(u.pos[0],u.pos[1]);for(const b of activeB())for(const id of[b.def,...b.att]){const u=byId(id);if(u)unitH(u)}};
+const groundLoad=()=>{for(const u of units)if(u.pos){groundAt(u.pos[0],u.pos[1]);if(u.exec)rvAhead(u)}for(const b of activeB())for(const id of[b.def,...b.att]){const u=byId(id);if(u)unitH(u)}};

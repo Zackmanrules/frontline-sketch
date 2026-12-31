@@ -91,7 +91,7 @@ async function loadFor(sx,sy,tx,ty){
 }
 // dry: the links between the route's ends and the roads may not cross water (roads may: that's a bridge)
 // (fast: by the time it takes at the speeds units make, rather than strongly preferring roads)
-async function findRoute(from,to,dry,side,fast){
+async function findRoute(from,to,dry,side,fast,mtn){
   const OFF=fast?1.5:OFF_K,KC=c=>fast?1.5/ROAD_F[c]:RCLS[c].k;
   const sx=from[1],sy=from[0],tx=to[1],ty=to[0];
   await loadFor(sx,sy,tx,ty);if(dry)await ensureWaterLL([from,to],.3);
@@ -104,12 +104,12 @@ async function findRoute(from,to,dry,side,fast){
   const ownPath=g=>{if(!mine)return true;for(let i=2;i<g.length;i+=2)if(!ownLine(g[i-2],g[i-1],g[i],g[i+1]))return false;return true};
   const ownEdge=ei=>{if(!mine)return true;let v=okE.get(ei);if(v===undefined){const g=E[ei].g;v=true;for(let i=2;i<g.length&&v;i+=2)v=ownLine(g[i-2],g[i-1],g[i],g[i+1]);okE.set(ei,v)}return v};
   // the road points to join at either end: within 5 km, or 15 km if none of those will do
-  const okWet=(x,y)=>c=>{const q=subRoad(E[c.e],c.s,c.s);return!wetLine([y,x],[q[1],q[0]],40,150,true)};
+  const okWet=(x,y)=>c=>{const q=subRoad(E[c.e],c.s,c.s);return!wetLine([y,x],[q[1],q[0]],40,150,true,mtn)};
   const okOwn=(x,y)=>c=>{const q=subRoad(E[c.e],c.s,c.s);return ownAt(q[0],q[1])&&ownLine(x,y,q[0],q[1])};
   const ends=(x,y)=>{for(const r of[5000,15000]){let C=nearRoads(x,y,r);if(dry)C=C.filter(okWet(x,y));if(mine)C=C.filter(okOwn(x,y));if(C.length)return C}return[]};
   const S=ends(sx,sy),T=ends(tx,ty);
   if(!S.length||!T.length)return null;
-  let best={cost:dry&&wetLine(from,to,0,0,true)||!ownLine(sx,sy,tx,ty)?Infinity:direct*OFF,path:[sx,sy,tx,ty],road:0};
+  let best={cost:dry&&wetLine(from,to,0,0,true,mtn)||!ownLine(sx,sy,tx,ty)?Infinity:direct*OFF,path:[sx,sy,tx,ty],road:0};
   for(const s of S)for(const t of T)if(s.e===t.e){const e=E[s.e],c=(s.d+t.d)*OFF+Math.abs(s.s-t.s)*KC(e.c);
     if(c<best.cost&&ownPath(subRoad(e,s.s,t.s)))best={cost:c,path:[sx,sy,...subRoad(e,s.s,t.s),tx,ty],road:Math.abs(s.s-t.s)}}
   const n=X.length,g=new Float64Array(n).fill(Infinity),via=new Int32Array(n).fill(-1),seed=new Array(n),goal=new Map(),heap=[];
@@ -144,13 +144,13 @@ function thinPath(f){
 let routing=0;
 function roadOrder(u,to){
   const n=++routing;flash('Finding a road route\u2026');
-  if(shutLL(to)){flash(wetLL(to)?'That\u2019s water: pick a spot on land.':'Those are mountains: units can go through by road, but not stop there.');return}
-  findRoute(u.pos,to,true).then(r=>{
+  if(shutLL(to,u)){flash(wetLL(to)?'That\u2019s water: pick a spot on land.':'Those are mountains: units can go through by road, but not stop there.');return}
+  findRoute(u.pos,to,true,undefined,false,u.mtn).then(r=>{
     if(n!==routing)return;
     if(!r){flash('No way there: no major road nearby, or water or mountains in the way with no road across. Road data covers western Europe and the lower 48 US states so far.');return}
     const pts=thinPath(r.path);if(pts.length<2)return;
     commit();u.order=[u.pos.slice(),...pts.slice(1)];u.exec=false;delete u.pin;if(activeOg)u.og=activeOg;selId=u.id;roadUnit=u;quietUntil=Date.now()+300;renderAll();save();
-    const km=pathKm(u.order);flash(r.road?`Road route: ${dkm(km)}, ${dkm(Math.min(km,r.road/1000))} of it on major roads.`:`No useful road: going cross-country, ${dkm(km)}.`);
+    const km=pathKm(u.order);flash(r.road?`Road route: ${dkm(km)}, ${dkm(Math.min(km,r.road/1000))} of it on major roads.`:`No useful road: going cross-country, ${dkm(km)}.`);riverNote(u,`Road route: ${dkm(km)}.`);
   },()=>{if(n===routing)flash('Could not load the road data.')});
 }
 // overlay: the tiles in view, one canvas layer each; all major roads close in, the bigger ones further out

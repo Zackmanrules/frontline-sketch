@@ -91,7 +91,7 @@ function detachBrig(d,bid){
   // set it down beside the division, on the first spot that isn't on top of another unit
   const c=lp(d.pos),spots=[[52,0],[-52,0],[0,58],[52,58],[-52,58],[0,-58],[104,0],[-104,0]];
   const free=spots.map(([x,y])=>c.add(L.point(x,y))).find(q=>units.every(o=>lp(o.pos).distanceTo(q)>40))||c.add(L.point(52,0));
-  const nu={id:newId(),side:d.side,kind:b.kind,size:'X',num:n,parent:d.id,pos:toLL(free),order:null,brigs:[{...b,i:1}]};
+  const nu={id:newId(),side:d.side,kind:b.kind,size:'X',num:n,parent:d.id,...(d.mtn?{mtn:true}:{}),pos:toLL(free),order:null,brigs:[{...b,i:1}]};
   units.push(nu);selId=nu.id;renderAll();save();
   flash(`${uName(nu)} detached from ${uName(d)}. Rejoin in its panel sends it back, or drag it onto the division.`);
 }
@@ -166,9 +166,9 @@ function sectorFor(u,f,s){
   }
   const want=frontageKm(u)*1000/mppAt(project(P,arc,P[0]).q);
   // water on the front can't be held: dropped on it, go to the land on whichever side of its middle the mouse is
-  const mpp=mppAt(P[0]),pad=Math.max(.5,120/mpp)+60/mpp,run=wetRunAt(P,arc,s);let dir=0;
+  const mpp=mppAt(P[0]),pad=Math.max(.5,120/mpp)+60/mpp,run=wetRunAt(P,arc,s,u);let dir=0;
   if(run){dir=s<(run[0]+run[1])/2?-1:1;s=dir<0?run[0]-pad:run[1]+pad;if(s<0||s>tot)return null}
-  const W=wetStretches(P,arc,s-want*1.6,s+want*1.6).map(([a,b])=>[a-pad,b+pad]);
+  const W=wetStretches(P,arc,s-want*1.6,s+want*1.6,u).map(([a,b])=>[a-pad,b+pad]);
   // still within reach of water: step off it, the same way (or to the nearer side)
   for(let k=0;k<6;k++){const w=W.find(([a,b])=>s>a&&s<b);if(!w)break;const d=dir||(s-w[0]<w[1]-s?-1:1);s=d<0?w[0]-.01:w[1]+.01}
   if(s<0||s>tot||W.some(([a,b])=>s>a&&s<b))return null;
@@ -303,11 +303,11 @@ function speedHover(u){
   const here=friendlyAt(u),B=u.brigs||[],k=B.length?B.reduce((m,b)=>brigSpeed(u,b,here)<brigSpeed(u,m,here)?b:m).kind:u.kind,f=SPEED[k],e=f*ENEMY_F[k],gs=groundSpeed(u),
     slow=B.length?speedNow(u)/roadF(u)/(u.retreat?1.15:1)/(here?f:e)/gs:1;
   return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
-    hrow('Water crossing',`—<small>${imperial?'mph':'km/h'}</small>`,'ph')+
+    hrow(`Crossing a river over 100 m wide${inRiver(u)?' · here':''}`,`×${rvSlow().toFixed(2)}`)+
     hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
     (gs<.995?hrow(groundTxt(groundOf(u))+(roadF(u)>1?', on a main road':''),`×${gs.toFixed(2)}`):'')+
     (slow<.995?hrow(FUELED[k]?`Fuel at ${Math.ceil(Math.min(...fuelBs(u).map(b=>b.fuel)))}%`:'Short of supply',`×${slow.toFixed(2)}`):'')+
-    `<p>Enemy territory covers no-man\u2019s land too. Water crossings don\u2019t affect movement yet.</p>`;
+    `<p>Enemy territory covers no-man\u2019s land too. At a river over 100 m wide, bridge or not, a unit also waits ${BAL.riverWait} h on each bank.</p>`;
 }
 // its template, where that isn't the plain standard one
 const tplNote=b=>{const t=tplBy(b.tp);return t&&(!isStd(t)||t.bn)?`<small>${esc(t.name)}${b.bn?' · '+battTxt(b.bn):''}</small>`:''};
@@ -355,14 +355,14 @@ function statsPanel(u){
     tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+bn((t,B)=>t.def-B.def+(a.onFront?t.front:0))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${BAL.frontDef}%`:'—',a.onFront?'':'ph')+gr(a.gD)),
     tile('Front width',`${+dk(a.w)}<small>${DU()}</small>`,per((b,wb,st)=>`${+dk(wb)}<small>${DU()}${st<.65?` · ${Math.round(st*100)}%`:''}</small>`)+
       (sf?hrow('Sector held',`${dk(held)}<small>${DU()}${held>a.w+.05?' · overstretched':''}</small>`):'')+`<p>${dkm(BRIG.inf.w)} per brigade${lowW?'; brigades under 65% strength cover less':''}. A longer sector will be penalised once combat is in.</p>`),
-    tile('Speed',kmh(speedNow(u)),speedHover(u))
+    tile('Speed',kmh(u.exec&&fording(u)?0:speedNow(u)*(inRiver(u)?rvSlow():1)),speedHover(u))
   ].join('')+'</div>');
 }
 function unitPanel(u){
   statsPanel(u);
   $('upSym').innerHTML=unitSVG(u.kind,u.size,u.side);
   $('upName').textContent=uName(u);
-  $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · `+(isPin(u)?pinText(u):u.order?`${u.exec?moveWord(u):'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]))} · ${eta(u)}`:'holding position');
+  $('upMeta').innerHTML=`<b style="color:${COL[u.side]}">${sideName(u.side)}</b> · ${u.mtn?'mountain troops · ':''}`+(isPin(u)?pinText(u):u.order?`${u.exec?moveWord(u):'ordered'} ${dkm(pathKm([u.pos,...u.order.slice(1)]))} · ${eta(u)}`:'holding position');
   $('upOrder').style.display=u.order?'':'none';
   let h='';
   const sf=u.sector&&feats.find(x=>x.id===u.sector.front);

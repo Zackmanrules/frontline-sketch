@@ -7,14 +7,18 @@ function waterIndex(){return widxP||(widxP=fetch('water/index.json?v='+BUILD).th
 function loadWater(k){
   if(wtiles.has(k))return wtiles.get(k);
   const p=!WIDX.tiles[k]?Promise.resolve(wdata.set(k,[])):fetch(`water/t/${k}.bin.gz`).then(r=>{if(!r.ok)throw new Error('water tile '+k);return gunzip(r)}).then(B=>{
+    wdata.set(k,readPolys(B,k))}).catch(e=>{wtiles.delete(k);throw e});
+  wtiles.set(k,p);return p;
+}
+// a tile's polygons, lon/lat
+function readPolys(B,k){
     let i=0;const v=()=>{let r=0,s=1,b;do{b=B[i++];r+=(b&127)*s;s*=128}while(b&128);return r},z=()=>{const u=v();return u%2?-(u+1)/2:u/2};
     const[tx,ty]=k.split('_').map(Number);let px=tx*1e5,py=ty*1e5;const polys=[];
     for(let n=v();n--;){const rings=[];let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
       for(let m=v();m--;){const c=v(),R=new Float64Array(2*c);for(let j=0;j<c;j++){px+=z();py+=z();const x=px/1e5,y=py/1e5;R[2*j]=x;R[2*j+1]=y;
           if(!rings.length){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}rings.push(R)}
       polys.push({x0,y0,x1,y1,rings})}
-    wdata.set(k,polys)}).catch(e=>{wtiles.delete(k);throw e});
-  wtiles.set(k,p);return p;
+    return polys;
 }
 // load the lakes in a lon/lat box (skipped when the box is huge)
 async function ensureWater(x0,y0,x1,y1){
@@ -36,10 +40,12 @@ function wetAt(lat,lon){
   return false;
 }
 const wetLL=q=>wetAt(q[0],q[1]);
-/* mountains (js/terrain.js) are closed ground just as water is: units can't stand there and only roads lead through */
-const mtLL=q=>mountAt(q[0],q[1]),shutLL=q=>wetLL(q)||mtLL(q),shutWhy=q=>wetLL(q)?'water':mtLL(q)?'mountains':null;
+/* mountains (js/terrain.js) are closed ground just as water is: units can't stand there and only roads lead through,
+   except for mountain troops (u.mtn), who go anywhere on them. u: the unit asking, if there is one */
+const mtLL=(q,u)=>!(u&&u.mtn)&&mountAt(q[0],q[1]),shutLL=(q,u)=>wetLL(q)||mtLL(q,u),shutWhy=(q,u)=>wetLL(q)?'water':mtLL(q,u)?'mountains':null;
 // does the straight line from W to `to` (mercator) lead into mountains? One that starts in them may get out
-function mountWay(W,to){
+function mountWay(W,to,u){
+  if(u&&u.mtn)return false;
   const n=Math.max(1,Math.ceil(len(sub(to,W))/kAt(W)/200));let out=!mtLL(fromW(W));
   for(let i=1;i<=n;i++){const m=mtLL(fromW(add(W,sub(to,W),i/n)));if(!m)out=true;else if(out||i===n)return true}return false}
 /* steep ground: slope (%) from the terrain tiles at zoom 11 (about 60 m a pixel), worked out once per tile. Off-road,
@@ -66,15 +72,15 @@ const slopeLL=q=>{const px=lonPx(q[1]),py=latPx(q[0]),S=slopeReady.get(slopeKey(
 const steepLL=q=>slopeLL(q)>MAX_SLOPE;
 // does the straight line a->b cross water or mountains (out: bar those it starts in)? (checked about every 60 m; skip the first `spare0` metres, e.g. from a
 // spot on the shore, and the last `spare`, e.g. a bridge it lands on)
-function wetLine(a,b,spare=0,spare0=0,out=false){
+function wetLine(a,b,spare=0,spare0=0,out=false,mtn=false){
   const d=Math.hypot((b[1]-a[1])*MLAT*Math.cos(a[0]*D2M),(b[0]-a[0])*MLAT),n=Math.ceil(d/60);
-  for(let i=0;i<=n;i++){const t=i/Math.max(1,n);if(d*(1-t)<spare)break;if(d*t<spare0)continue;const la=a[0]+(b[0]-a[0])*t,lo=a[1]+(b[1]-a[1])*t;if(wetAt(la,lo))return true;if(!mountAt(la,lo))out=false;else if(!out)return true}
+  for(let i=0;i<=n;i++){const t=i/Math.max(1,n);if(d*(1-t)<spare)break;if(d*t<spare0)continue;const la=a[0]+(b[0]-a[0])*t,lo=a[1]+(b[1]-a[1])*t;if(wetAt(la,lo))return true;if(mtn)continue;if(!mountAt(la,lo))out=false;else if(!out)return true}
   return false;
 }
 map.on('moveend',()=>{if(map.getZoom()>=7){const b=map.getBounds().pad(.2);ensureWater(b.getWest(),b.getSouth(),b.getEast(),b.getNorth()).catch(()=>{})}});
 /* a way over land from A to B ([lat,lon]): a grid over the box round them, water cells blocked except where a road
    crosses (a bridge); A* over it, then pulled straight wherever the line of sight is clear. Null if there's none. */
-async function landPath(A,B,side){
+async function landPath(A,B,side,mtn){
   const lat0=(A[0]+B[0])/2,kx=MLAT*Math.cos(lat0*D2M),dist=Math.hypot((B[1]-A[1])*kx,(B[0]-A[0])*MLAT);
   await roadIndex().catch(()=>{});
   for(let m=Math.max(4000,dist*.4),tries=0;tries<3;tries++,m*=2.5){
@@ -97,13 +103,13 @@ async function landPath(A,B,side){
     }
     // steep ground (3): a cell where at least a third of the slope pixels in it are too steep
     {const SP=new Uint16Array(W*H),ST=new Uint16Array(W*H),px0=Math.floor(lonPx(x0)),px1=Math.ceil(lonPx(x1)),py0=Math.floor(latPx(y1)),py1=Math.ceil(latPx(y0));
-      if((px1-px0)*(py1-py0)<2.5e7){const colX=new Int32Array(px1-px0+1);for(let i=px0;i<=px1;i++)colX[i-px0]=Math.floor(cx(pxLon(i+.5)));
+      if(!mtn&&(px1-px0)*(py1-py0)<2.5e7){const colX=new Int32Array(px1-px0+1);for(let i=px0;i<=px1;i++)colX[i-px0]=Math.floor(cx(pxLon(i+.5)));
         for(let py=py0;py<=py1;py++){const Y=Math.floor(cy(pxLat(py+.5)));if(Y<0||Y>=H)continue;
           for(let px=px0;px<=px1;px++){const X=colX[px-px0];if(X<0||X>=W)continue;const S=slopeReady.get(slopeKey(Math.floor(px/256),Math.floor(py/256)));if(!S)continue;
             const q=Y*W+X;SP[q]++;if(S[(py&255)*256+(px&255)]>MAX_SLOPE)ST[q]++}}
         for(let q=0;q<W*H;q++)if(!G[q]&&ST[q]&&ST[q]*3>=SP[q])G[q]=3}}
     // mountains: the same (they come in cells of over 1 km, so a look every 250 m will do)
-    {const B=Math.max(1,Math.floor(250/c));for(let y=0;y<H;y+=B)for(let x=0;x<W;x+=B)if(mountAt(y0+(y+B/2)*c/MLAT,x0+(x+B/2)*c/kx))
+    if(!mtn){const B=Math.max(1,Math.floor(250/c));for(let y=0;y<H;y+=B)for(let x=0;x<W;x+=B)if(mountAt(y0+(y+B/2)*c/MLAT,x0+(x+B/2)*c/kx))
       for(let j=y;j<Math.min(H,y+B);j++)for(let i=x;i<Math.min(W,x+B);i++)if(!G[j*W+i])G[j*W+i]=3}
     // side: ground not held by that side (5) is closed too, bar the last 1.5 km to B (a front sits on the edge of it)
     // and the first 300 m from A; nothing opens it again
@@ -162,7 +168,8 @@ async function landPath(A,B,side){
 /* an order drawn across water: each crossing is replanned over land, by a bridge or round the end of the lake, whichever
    is shorter, from a little before the water (up to ~12 km back on the drawn line) to a little after; one that can't be
    got round stops at the shore. The unit keeps to land and is pulled straight wherever it can see clear ground. */
-async function routeOrderOverWater(ptsLL){
+async function routeOrderOverWater(ptsLL,u){
+  const mtn=!!(u&&u.mtn);
   await ensureWaterLL(ptsLL);
   // sample the drawn line about every 80 m, marking where it's over water
   const S=[];
@@ -170,7 +177,7 @@ async function routeOrderOverWater(ptsLL){
     for(let j=1;j<=n;j++)S.push([p[0]+(a[0]-p[0])*j/n,p[1]+(a[1]-p[1])*j/n])}
   await ensureSlopePts(S).catch(()=>{});
   // in the way: water (1), mountains (4), or steep ground (3) at two samples running or more (a lone steep pixel is a bank or a cutting)
-  const kind=S.map(q=>wetLL(q)?1:mtLL(q)?4:steepLL(q)?3:0);
+  const kind=S.map(q=>wetLL(q)?1:mtn?0:mtLL(q)?4:steepLL(q)?3:0);
   for(let i=0;i<kind.length;i++)if(kind[i]===3&&kind[i-1]!==3&&kind[i+1]!==3)kind[i]=0;
   const wet=kind.map(Boolean);
   if(!wet.some(Boolean))return{pts:ptsLL,bridges:0};
@@ -188,7 +195,7 @@ async function routeOrderOverWater(ptsLL){
     let e=c;while(e+1<X.length&&X[e+1][0]-X[e][1]<150&&X[e+1][1]<S.length)note(++e);
     let q=Math.min(e+1<X.length?X[e+1][0]-1:S.length-1,X[e][1]+150);while(q>X[e][1]&&wet[q])q--;
     const p=Math.max(a,i-1-150);
-    const r=await landPath(S[p],S[q]);
+    const r=await landPath(S[p],S[q],undefined,mtn);
     if(!r){take(a+1,i-1);return{pts:out,stopped:'nobridge',bridges,round,...what()}}
     take(a+1,p);out.push(...r.pts.slice(1));a=q;c=e;
     if(r.bridge)bridges++;else round++;if(r.pass&&mount)pass++;
@@ -204,16 +211,16 @@ const wayMsg=r=>r.bridges||r.pass?`Order ${[r.bridges&&`crosses the water by ${r
 function arcPoint(P,arc,s){let lo=1,hi=P.length-1;while(lo<hi){const m=(lo+hi)>>1;if(arc[m]<s)lo=m+1;else hi=m}
   const t=Math.max(0,Math.min(1,(s-arc[lo-1])/((arc[lo]-arc[lo-1])||1)));return L.point(P[lo-1].x+(P[lo].x-P[lo-1].x)*t,P[lo-1].y+(P[lo].y-P[lo-1].y)*t)}
 /* sectors: where the front runs over water, as stretches of its arc [a,b] (layer px), near arc position s */
-function wetStretches(P,arc,s0,s1){
+function wetStretches(P,arc,s0,s1,u){
   const tot=arc[arc.length-1],mpp=mppAt(P[0]),step=Math.max(.5,120/mpp),out=[];let run=null;
-  for(let s=Math.max(0,s0);s<=Math.min(tot,s1);s+=step){const w=shutLL(toLL(arcPoint(P,arc,s)));
+  for(let s=Math.max(0,s0);s<=Math.min(tot,s1);s+=step){const w=shutLL(toLL(arcPoint(P,arc,s)),u);
     if(w&&!run)run=[s,s];else if(w)run[1]=s;else if(run){out.push(run);run=null}}
   if(run)out.push(run);return out.filter(([a,b])=>(b-a+step)*mpp>=WET_MIN);
 }
 const WET_MIN=500; // metres of water along a front before it splits the front for sectors
 // the whole stretch of water the front crosses at s (up to 150 km each way), or null on land
-function wetRunAt(P,arc,s){
-  const mpp=mppAt(P[0]),step=Math.max(.5,120/mpp),tot=arc[arc.length-1],w=x=>shutLL(toLL(arcPoint(P,arc,x)));
+function wetRunAt(P,arc,s,u){
+  const mpp=mppAt(P[0]),step=Math.max(.5,120/mpp),tot=arc[arc.length-1],w=x=>shutLL(toLL(arcPoint(P,arc,x)),u);
   if(!w(s))return null;let a=s,b=s;const lim=150000/mpp;
   while(a-step>=0&&s-a<lim&&w(a-step))a-=step;while(b+step<=tot&&b-s<lim&&w(b+step))b+=step;
   return(b-a+step)*mpp<WET_MIN?null:[a,b]; // a front over less than WET_MIN of water can be held across it

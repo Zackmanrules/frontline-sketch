@@ -166,7 +166,7 @@ $('load').onclick=()=>{
       exec:!!u.exec,...(typeof u.pin==='string'?{pin:u.pin}:{}),pos:pair(u.pos),order:Array.isArray(u.order)&&u.order.length>1?u.order.map(pair):null,
       sector:u.sector&&Array.isArray(u.sector.a)&&Array.isArray(u.sector.b)?{front:String(u.sector.front),a:pair(u.sector.a),b:pair(u.sector.b)}:null,
       ...(Array.isArray(u.brigs)?{brigs:u.brigs}:{}),
-      ...(typeof u.og==='string'?{og:u.og}:{}),...(u.join?{join:u.join}:{}),nm:u.nm,sh:u.sh,grp:u.grp})));
+      ...(typeof u.og==='string'?{og:u.og}:{}),...(u.join?{join:u.join}:{}),nm:u.nm,sh:u.sh,grp:u.grp,...(typeof u.mtn==='boolean'?{mtn:u.mtn}:{}),...(u.ford?{ford:u.ford}:{})})));
     ogroups=(Array.isArray(d.ogroups)?d.ogroups:[]).filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,40)}));activeOg=null;
     gains=normGains(d.gains);useTheater(d.theater);BAL.fuelKm=scenFuel(d.theater);balShow();terr={blue:d.terr.blue||{},red:d.terr.red||{}};markAllMod(d.theater);marks=d.marks||{tags:[],splits:[]};claims=d.claims||{blue:[],red:[]};clockH=+d.clockH||0;
     if(Array.isArray(d.depots)){depots=d.depots.filter(x=>x&&Array.isArray(x.pos)).map(x=>({side:x.side==='red'?'red':'blue',name:String(x.name||'Supply').slice(0,40),pos:pair(x.pos)}));drawDepots()}

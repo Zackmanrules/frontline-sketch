@@ -116,7 +116,7 @@ function tplFor(side,kind,bn,name){
 const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10,trapStr:50,lostMin:3,lostMax:5,lostSup:5,
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10,trapStr:50,lostMin:3,lostMax:5,lostSup:5,riverSpd:-90,riverWait:1,
   // ground under a unit: % on its speed, defense, attack, breakthrough; supply a brigade uses on top, in and out of battle
   forestSpd:-25,forestDef:5,forestAtk:-5,forestBrk:-10,forestUse:0,forestIdle:0,marshSpd:-50,marshDef:-5,marshAtk:-10,marshBrk:-15,marshUse:3,marshIdle:1,
   hillSpd:-25,hillDef:10,hillAtk:-5,hillBrk:-15,hillUse:0,hillIdle:0,highM:10}; // highM: metres an attacker has to stand higher
@@ -154,12 +154,16 @@ function oldMen(list){for(const u of list)for(const b of Array.isArray(u.brigs)?
   b.mp=b.mp/Object.entries(bn||{}).reduce((t,[k,n])=>t+MP_OLD[k]*n,MP_OLD[b.kind])*bT({kind:b.kind,bn}).mp}
   return list}
 /* make any loaded units valid: no battalions, a number in placement order, a parent that can command them */
+// mountain troops: may stand and move in mountains (u.mtn). By name in the scenarios: those called that, and the others that
+// start in the Carpathians
+const MTN_NM=/\bMountain\b|^Hungarian Rapid Corps$|^[12]\w+ Hungarian Motorized Brigade$|^8th Hungarian Border Brigade$|^13th Rifle Corps$/;
 function normalize(list){
   for(const u of list){if(!SIZES[u.size])u.size='X';if(!KINDS[u.kind])u.kind='inf';if(!Number.isInteger(u.num))u.num=0;u.parent=typeof u.parent==='string'?u.parent:null;delete u.name;for(const k of['nm','sh','grp'])if(typeof u[k]!=='string'||!u[k])delete u[k];else u[k]=u[k].slice(0,80)}
   for(const u of list)if(!u.num)u.num=list.filter(x=>x!==u&&x.side===u.side&&x.kind===u.kind&&x.size===u.size).reduce((m,x)=>Math.max(m,x.num),0)+1;
   for(const u of list){if(typeof u.face!=='number'||!isFinite(u.face))delete u.face;u.exec=!!(u.exec&&u.order);if(typeof u.pin!=='string'||!u.order)delete u.pin;const sc=u.sector;if(!(sc&&typeof sc.front==='string'&&Array.isArray(sc.a)&&Array.isArray(sc.b)))u.sector=null}
   for(const u of list){const j=u.join;if(j&&!(typeof j.d==='string'&&Array.isArray(j.end)&&typeof j.t==='number'&&u.size==='X'))delete u.join}
   for(const u of list){const p=list.find(x=>x.id===u.parent);if(!p||p.side!==u.side||RANK[p.size]<=RANK[u.size])u.parent=null}
+  for(const u of list)if(u.mtn===undefined?MTN_NM.test(u.nm||''):u.mtn===true)u.mtn=true;else delete u.mtn;
   // brigades: units from before brigades get a full set; loaded ones are kept within bounds
   for(const u of list){delete u.stats;
     if(!Array.isArray(u.brigs))u.brigs=Array.from({length:BRIGS_PER[u.size]},(_,i)=>newBrig(u.kind,i+1));
@@ -177,7 +181,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=145;
+const BUILD=146;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units

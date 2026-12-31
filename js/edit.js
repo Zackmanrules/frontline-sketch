@@ -135,7 +135,7 @@ const endOext=()=>{
   if(u.going){delete u.going;u.sector=null} // redirected on its way to a sector: it no longer holds it
   u.order=P;const tok=u._otok=(u._otok||0)+1;
   if(go)execute([u],null,true);else{renderAll();save()}
-  routeOrderOverWater(P).then(r=>{
+  routeOrderOverWater(P,u).then(r=>{
     if(u._otok!==tok||!u.order||(!r.bridges&&!r.round&&!r.stopped))return;
     const Q=L.LineUtil.simplify(r.pts.map(lp),.8),i=project(Q,arcs(Q),lp(u.pos)).i,R=[u.pos.slice(),...Q.slice(i).map(toLL)],ob=inWay(r);
     if(R.length<2||pathKm(R)<.2){flash(`Order left as drawn: ${ob} in the way.`);return}
@@ -203,12 +203,12 @@ function toSector(u,from,to){
   const rest=P=>{let k=0,bd=Infinity;P.forEach((q,i)=>{const d=map.distance(q,u.pos);if(d<bd&&i<P.length-1){bd=d;k=i}});return[u.pos.slice(),...P.slice(k+1,-1),to]};
   // roads where they stay on the unit's own ground, else across country on it; only if neither finds a way does it
   // fall back to the old line (round water and steep ground, wherever that leads)
-  findRoute(from,to,true,u.side).then(async r=>{
+  findRoute(from,to,true,u.side,false,u.mtn).then(async r=>{
     if(!on())return;
     if(r&&r.road){const pts=thinPath(r.path);if(pts.length>=2){u.order=rest(pts);renderAll();save();return}}
-    const lp_=await landPath(from,to,u.side).catch(()=>null);if(!on())return;
+    const lp_=await landPath(from,to,u.side,u.mtn).catch(()=>null);if(!on())return;
     if(lp_){u.order=rest(lp_.pts);renderAll();save();return}
-    routeOrderOverWater(direct).then(w=>{if(!on()||(!w.bridges&&!w.round))return;const P=L.LineUtil.simplify(w.pts.map(lp),.8).map(toLL);u.order=rest(P);renderAll();save()},()=>{});
+    routeOrderOverWater(direct,u).then(w=>{if(!on()||(!w.bridges&&!w.round))return;const P=L.LineUtil.simplify(w.pts.map(lp),.8).map(toLL);u.order=rest(P);renderAll();save()},()=>{});
   },()=>{});
 }
 function joinOrder(o,S){
@@ -229,7 +229,7 @@ const endUdrag=()=>{
   if(moved&&merge&&mergeInto(u,merge)){quietUntil=Date.now()+300;renderAll();save();return}
   if(moved&&!target&&udrag0.edge){const f=makeEdgeFront(u.side,udrag0.edge.Q);feats.push(f);const P=f.pts.map(lp),A=arcs(P);
     target=sectorFor(u,f,A[A.length-1]/2);if(!target)feats.pop()}
-  if(moved&&!target&&shutLL(u.pos)){const no=shutWhy(u.pos);
+  if(moved&&!target&&shutLL(u.pos,u)){const no=shutWhy(u.pos,u);
     const w=udrag0.was;u.pos=w.pos;u.order=w.order;u.sector=w.sector;past.pop();
     flash(no==='water'?'Units can\u2019t stand on water.':'Units can\u2019t stand in mountains: only roads lead through them.');quietUntil=Date.now()+300;renderAll();return}
   if(moved){
@@ -243,7 +243,7 @@ const endUdrag=()=>{
         if(o.u.order)o.u.order[0]=o.u.pos;drawUnit(o.u)}
       const Q=subPath(P,arc,s1,s2),mid=subPath(P,arc,(s1+s2)/2,(s1+s2)/2)[0];
       let S=behind([Q[0],mid,Q[Q.length-1]],f,38)[1];
-      for(const d of[24,56,80,110]){if(!shutLL(toLL(S)))break;S=behind([Q[0],mid,Q[Q.length-1]],f,d)[1]}
+      for(const d of[24,56,80,110]){if(!shutLL(toLL(S),u))break;S=behind([Q[0],mid,Q[Q.length-1]],f,d)[1]}
       const msg=`${dkm(pathKm(Q.map(ll)))} of ${frontName(f)}`+(others.length?`, sharing it with ${others.map(o=>uName(o.u)).join(', ')}`:'');
       if(optJump){delete u.going;u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);flash(`${uName(u)} now holds ${msg}.`)}
       else{toSector(u,udrag0.was.pos,toLL(S));o=null;flash(`${uName(u)} is heading for its sector: ${msg}.`)}
@@ -254,7 +254,7 @@ const endUdrag=()=>{
   }
   if(moved&&o){u.order=L.LineUtil.simplify(o.cur,.8).map(toLL);
     // bending the order may have pulled it over water: plan the crossings again
-    const was=u.order;routeOrderOverWater(was).then(r=>{if(u.order!==was||(!r.bridges&&!r.round&&!r.stopped))return;
+    const was=u.order;routeOrderOverWater(was,u).then(r=>{if(u.order!==was||(!r.bridges&&!r.round&&!r.stopped))return;
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);P[0]=u.pos.slice();
       if(P.length<2||pathKm(P)<.2){u.order=null;flash(`Order cancelled: ${inWay(r)} in the way.`)}else u.order=P;
       if(r.stopped)flash(`Order stops short: ${inWay(r)} with no ${noWay(r)} or way round nearby.`);renderAll();save()},()=>{})}
@@ -532,7 +532,7 @@ el.addEventListener('pointermove',e=>{
   pushGuarded(stroke,p,orderUnit?null:strokeOb,q=>temp.addLatLng(ll(q)));
   if(orderUnit)orderPreview();
   if(orderPin)showPinTarget(orderUnit,stroke.map(toLL));
-  else if(orderUnit){const no=shutWhy(toLL(p));if(no)$('hint').textContent=no==='water'?'Over water: carry on to the far shore and the order will find a bridge or a way round.':'Mountains: carry on past them and the order will find a road through or a way round.'}
+  else if(orderUnit){const no=shutWhy(toLL(p),orderUnit);if(no)$('hint').textContent=no==='water'?'Over water: carry on to the far shore and the order will find a bridge or a way round.':'Mountains: carry on past them and the order will find a road through or a way round.'}
 });
 const finish=e=>{
   if(!stroke||mpan)return;
@@ -552,9 +552,9 @@ const finish=e=>{
     const now=P=>{const Q=fromHere(P.map(lp),lp(u.pos),false).map(toLL);Q[0]=u.pos.slice();return Q}; // (it may have moved on while a way over water was found)
     if(pin){quietUntil=Date.now()+300;aimPin(u,raw,()=>{if(activeOg)u.og=activeOg});return}
     const set=(P,msg)=>{P=now(P);if(P.length<2){passedAll(u);return}commit();u.order=P;u.exec=false;delete u.pin;if(activeOg)u.og=activeOg;selId=u.id;quietUntil=Date.now()+300;
-      if(go){execute([u],null,true);if(msg)flash(msg);return} // order move: it sets off now
-      renderAll();save();if(msg)flash(msg)};
-    routeOrderOverWater(raw).then(r=>{
+      if(go){execute([u],null,true);if(msg)flash(msg);riverNote(u,msg);return} // order move: it sets off now
+      renderAll();save();if(msg)flash(msg);riverNote(u,msg)};
+    routeOrderOverWater(raw,u).then(r=>{
       if(!r.bridges&&!r.round&&!r.stopped){set(raw);return}
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);
       const ob=inWay(r),why=r.stopped==='ends'?`it ends ${r.end}`:`there\u2019s no ${noWay(r)} or way round nearby`;
@@ -648,7 +648,7 @@ function endDline(){
   // the unit stands just behind the middle of its line
   const arc=arcs(P),tot=arc[arc.length-1],mid=subPath(P,arc,tot/2,tot/2)[0],i=Math.max(1,project(P,arc,mid).i);
   let S=behind([P[i-1],mid,P[i]],f,38)[1];
-  for(const k of[24,56,80]){if(!shutLL(toLL(S)))break;S=behind([P[i-1],mid,P[i]],f,k)[1]}
+  for(const k of[24,56,80]){if(!shutLL(toLL(S),u))break;S=behind([P[i-1],mid,P[i]],f,k)[1]}
   const msg=`${dkm(pathKm(f.pts))} defensive line`;
   if(optJump){delete u.going;u.pos=toLL(S);u.order=null;u.exec=false;flash(`${uName(u)} now holds a ${msg}.`)}
   else{toSector(u,u.pos.slice(),toLL(S));if(!running)setRunning(true);flash(`${uName(u)} is heading for its ${msg}.`)}
