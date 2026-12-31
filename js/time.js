@@ -26,7 +26,7 @@ function etaH(u){
 }
 const moveWord=u=>u.exec&&u.refuel?'refueling,':u.exec&&fuelBs(u).some(dry)?'out of fuel, crawling':joinOf(u)?`rejoining ${uShort(joinOf(u))},`:'moving';
 function eta(u){const h=etaH(u);return h<1?`${Math.round(h*60)} min to go`:`${h.toFixed(1)} h to go`}
-function setRunning(on){running=on;last=0;showClock();if(on)requestAnimationFrame(tick)}
+function setRunning(on){running=on;last=0;if(on)groundLoad();showClock();if(on)requestAnimationFrame(tick)}
 /* walk a unit d metres along its order; returns true when it arrives */
 function advance(u,d){
   const P=[u.pos,...u.order.slice(1)];

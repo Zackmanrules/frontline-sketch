@@ -17,7 +17,7 @@ No build step: `index.html` loads plain scripts in this order, and they share on
 | `js/height.js` | Ground height tiles |
 | `js/edit.js` | Measuring, panning, dragging units, bending lines, freehand drawing |
 | `js/roads.js` | Road tiles, road overlay, road routing |
-| `js/terrain.js` | Terrain overlay: forest, hills and marsh (data made by `tools/terrain/build.py`) |
+| `js/terrain.js` | Terrain overlay (forest, marsh, hills, mountains) and what that ground does to attacks and movement (data made by `tools/terrain/build.py`) |
 | `js/ui.js` | Toolbar, options and scenario menus |
 | `js/time.js` | Clock and movement |
 | `js/combat.js` | Contact boxes, combat, battle panel |

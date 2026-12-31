@@ -1,13 +1,14 @@
-"""Terrain overlay data: forest, marsh and local relief on a 0.012 degree grid, one 250 x 250 PNG per 3 x 3 degree square
-(R: share of the cell under trees, G: share that is marsh, both 0-15 x 17; B: relief, metres / 4).
+"""Terrain overlay data: forest, marsh and steepness on a 0.012 degree grid, one 250 x 250 PNG per 3 x 3 degree square
+(R: share of the cell under trees, G: share that is marsh, both 0-15 x 17; B: average slope, % x 4).
 Sources: ESA WorldCover 2021 (CC BY 4.0) for trees and open marsh, OpenStreetMap wetlands via Overture Maps (ODbL) for
 swamps, AWS Terrain Tiles for heights. Needs rasterio, numpy, pillow, pyarrow, shapely.
   python build.py wet WORK          fetch the wetlands (once)
-  python build.py tiles WORK OUT    make the tiles; squares.json in WORK lists them as [lon, lat] of the south-west corner"""
+  python build.py tiles WORK OUT    make the tiles;   python build.py slopes WORK OUT   only the slopes again, in tiles already made
+  (squares.json in WORK lists them as [lon, lat] of the south-west corner)"""
 import sys,os,json,io,math,time,urllib.request
 from concurrent.futures import ThreadPoolExecutor,ProcessPoolExecutor
 import numpy as np
-W=sys.argv[2];SQ=[tuple(q) for q in json.load(open(W+'/squares.json'))];N=250;S=6 # S: samples a cell, each way, for heights and wetlands
+W=sys.argv[2];SQ=[tuple(q) for q in json.load(open(W+'/squares.json'))];N=250;S=6 # S: samples a cell, each way, for slopes and wetlands
 WET_MIN=.01 # a wetland smaller than this (degrees, either way) is left out: about 1 km
 
 def wet():
@@ -41,24 +42,33 @@ def wet():
             if n%25==0:print(n,len(out),round(time.time()-t0),flush=True)
     pickle.dump(out,open(W+'/wet.pkl','wb'));print('done',len(out),round(time.time()-t0),flush=True)
 
-def heights(lon,lat):
-    """metres on the fine grid, one cell wider than the square all round"""
+def steep(lon,lat):
+    """average slope of each cell, %, from heights about 120 m apart"""
     from PIL import Image
-    z=9;n=2**z*256;d=3/N/S;m=S*2
-    xs=(lon-m*d+d*(np.arange(N*S+2*m)+.5)+180)/360*n;la=np.radians(lat+3+m*d-d*(np.arange(N*S+2*m)+.5))
-    ys=(1-np.log(np.tan(la)+1/np.cos(la))/math.pi)/2*n;X=xs.astype(int);Y=ys.astype(int);x0,y0=X[0]//256,Y[0]//256
-    A=np.zeros(((Y[-1]//256-y0+1)*256,(X[-1]//256-x0+1)*256),np.float32)
+    z=10;n=2**z*256;d=3/N/S
+    xs=(lon+d*(np.arange(N*S)+.5)+180)/360*n;la=np.radians(lat+3-d*(np.arange(N*S)+.5))
+    ys=(1-np.log(np.tan(la)+1/np.cos(la))/math.pi)/2*n;X=xs.astype(int);Y=ys.astype(int);x0,y0=(X[0]-2)//256,(Y[0]-2)//256;x1,y1=(X[-1]+2)//256,(Y[-1]+2)//256
+    A=np.zeros(((y1-y0+1)*256,(x1-x0+1)*256),np.float32)
     def get(k):
-        for a in range(4):
+        for a in range(5):
             try:
                 r=urllib.request.urlopen(f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{k[0]}/{k[1]}.png',timeout=30).read()
                 q=np.asarray(Image.open(io.BytesIO(r)).convert('RGB')).astype(np.float32);A[(k[1]-y0)*256:(k[1]-y0+1)*256,(k[0]-x0)*256:(k[0]-x0+1)*256]=q[:,:,0]*256+q[:,:,1]+q[:,:,2]/256-32768;return
             except Exception as e:err=e;time.sleep(1+a)
         raise err
-    with ThreadPoolExecutor(8) as ex:list(ex.map(get,[(x,y) for x in range(x0,X[-1]//256+1) for y in range(y0,Y[-1]//256+1)]))
-    P=np.pad(A,1,'edge');h,w=A.shape # 3 x 3 median: the source has single-pixel spikes of hundreds of metres along coasts
-    A=np.median(np.stack([P[i:i+h,j:j+w] for i in range(3) for j in range(3)]),0)
-    return np.maximum(A[np.ix_(Y-y0*256,X-x0*256)],0)
+    with ThreadPoolExecutor(16) as ex:list(ex.map(get,[(x,y) for x in range(x0,x1+1) for y in range(y0,y1+1)]))
+    A=np.maximum(A,0);P=np.pad(A,1,'edge');h,w=A.shape # the source has single-pixel spikes of hundreds of metres along coasts: those take the median of their neighbours
+    for r in range(0,h,512):
+        k=min(h,r+512);M=np.median(np.stack([P[r+i:k+i,j:j+w] for i in range(3) for j in range(3)]),0);b=A[r:k];b[np.abs(b-M)>60]=M[np.abs(b-M)>60]
+    m=(40075017*np.cos(la)/n)[:,None];G=lambda i,j:A[np.ix_(Y-y0*256+i,X-x0*256+j)] # metres a pixel, by row
+    return (100*np.hypot(G(0,1)-G(0,-1),G(1,0)-G(-1,0))/2/m).reshape(N,S,N,S).mean((1,3))
+
+def slopes(q):
+    """put new slopes in a tile already made"""
+    from PIL import Image
+    p=f'{sys.argv[3]}/{q[0]}_{q[1]}.png'
+    if not os.path.exists(p):return
+    a=np.array(Image.open(p).convert('RGB'));a[:,:,2]=np.clip(np.round(steep(*q)),0,63)*4;Image.fromarray(a).save(p,optimize=True)
 
 def tile(q):
     import rasterio,pickle,shapely
@@ -81,13 +91,16 @@ def tile(q):
     g=[a for a,b in pickle.load(open(W+'/wet/%d_%d.pkl'%q,'rb'))]
     F=N*S;osm=box(rasterize([(shapely.from_wkb(a),1) for a in g],out_shape=(F,F),transform=from_origin(lon,lat+3,3/F,3/F),dtype='uint8').astype(float)*(c[::3,::3]!=80)) if g else 0
     marsh=np.maximum(esa,osm)
-    H=heights(lon,lat);M=N+4;hi=H.reshape(M,S,M,S).max((1,3));lo=H.reshape(M,S,M,S).min((1,3)) # relief: highest less lowest over the cell and its neighbours
-    win=lambda a,f:f(np.stack([a[1+i:M-3+i,1+j:M-3+j] for i in range(3) for j in range(3)]),0)
-    rel=win(hi,np.max)-win(lo,np.min)
-    Image.fromarray(np.dstack([np.round(tree*15)*17,np.round(marsh*15)*17,np.clip(rel/4,0,255)//4*4]).astype(np.uint8)).save(out,optimize=True)
+    Image.fromarray(np.dstack([np.round(tree*15)*17,np.round(marsh*15)*17,np.clip(np.round(steep(lon,lat)),0,63)*4]).astype(np.uint8)).save(out,optimize=True)
 
 if __name__=='__main__':
     if sys.argv[1]=='wet':wet()
+    elif sys.argv[1]=='slopes':
+        t0=time.time()
+        with ProcessPoolExecutor(3) as ex:
+            for n,_ in enumerate(ex.map(slopes,SQ)):
+                if n%20==0:print(n,round(time.time()-t0),flush=True)
+        print('done',round(time.time()-t0))
     else:
         import pickle,shapely
         G=pickle.load(open(W+'/wet.pkl','rb'));os.makedirs(W+'/wet',exist_ok=True);os.makedirs(sys.argv[3],exist_ok=True)

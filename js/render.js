@@ -300,11 +300,12 @@ const pct=(a,b)=>b?Math.round(a/b*100):0,num=v=>Math.round(v).toLocaleString();
 const hrow=(l,v,cls)=>`<div${cls?` class="${cls}"`:''}><span>${l}</span><b>${v}</b></div>`;
 const tile=(l,v,hov)=>hov?`<div class="stat hov" tabindex="0" aria-label="${l} breakdown"><span>${l}</span><b>${v}</b><div class="hovp" role="tooltip"><h3>${l}</h3>${hov}</div></div>`:`<div class="stat"><span>${l}</span><b>${v}</b></div>`;
 function speedHover(u){
-  const here=friendlyAt(u),B=u.brigs||[],k=B.length?B.reduce((m,b)=>brigSpeed(u,b,here)<brigSpeed(u,m,here)?b:m).kind:u.kind,f=SPEED[k],e=f*ENEMY_F[k],
-    slow=B.length?speedNow(u)/roadF(u)/(u.retreat?1.15:1)/(here?f:e):1;
+  const here=friendlyAt(u),B=u.brigs||[],k=B.length?B.reduce((m,b)=>brigSpeed(u,b,here)<brigSpeed(u,m,here)?b:m).kind:u.kind,f=SPEED[k],e=f*ENEMY_F[k],gs=groundSpeed(u,k),
+    slow=B.length?speedNow(u)/roadF(u)/(u.retreat?1.15:1)/(here?f:e)/gs:1;
   return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
     hrow('Water crossing',`—<small>${imperial?'mph':'km/h'}</small>`,'ph')+
     hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
+    (gs<.995?hrow(groundTxt(groundShare([groundAt(...u.pos)]))+(roadF(u)>1?', on a main road':''),`×${gs.toFixed(2)}`):'')+
     (slow<.995?hrow(FUELED[k]?`Fuel at ${Math.ceil(Math.min(...fuelBs(u).map(b=>b.fuel)))}%`:'Short of supply',`×${slow.toFixed(2)}`):'')+
     `<p>Enemy territory covers no-man\u2019s land too. Water crossings don\u2019t affect movement yet.</p>`;
 }
@@ -367,7 +368,7 @@ function unitPanel(u){
   const sf=u.sector&&feats.find(x=>x.id===u.sector.front);
   h+=`<div class="up-sec"><p class="note">Frontage: <b style="color:var(--ink)">${dkm(frontageKm(u))}</b><br>`+
     (sf?`${u.going?'Heading for':'Holds'} <b style="color:var(--ink)">${dkm(sectorKm(u,sf))}</b> of <button class="go-unit" data-gofront="${esc(sf.id)}">${esc(frontName(sf))}</button> <button class="det" data-unsector="${esc(u.id)}" style="margin-left:4px">Release</button>`
-       :'No sector. Drag it onto a front to assign one.')+'<br>'+supplyLine(u)+'</p></div>';
+       :'No sector. Drag it onto a front to assign one.')+'<br>'+groundInfo(u)+'<br>'+supplyLine(u)+'</p></div>';
   if(RANK[u.size]===2){const B=u.brigs||[];
     h+=`<div class="up-sec wide"><div class="lbl">Brigades · ${B.length}${B.length?' <button class="det" data-brigedit>Templates</button>':''}</div>`+(B.length?B.map(b=>{const t=bT(b);
       return `<div class="brow"><b>${brigName(u,b)}${tplNote(b)}</b><span>${num(b.mp)} men · ${pct(b.mp,t.mp)}%</span><span>Org ${b.org} · Sup ${pct(b.sup,t.sup)}%${FUELED[b.kind]?` · Fuel ${Math.ceil(b.fuel)}%`:''}</span><button class="det" data-detbrig="${esc(b.id)}" title="Put this brigade on the map as its own unit, still under this division">Detach</button></div>`}).join(''):'<p class="note">All detached. Drag a brigade onto the division to merge it back.</p>')+'</div>'}
