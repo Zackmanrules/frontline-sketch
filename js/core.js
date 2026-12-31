@@ -173,7 +173,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=139;
+const BUILD=140;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -216,10 +216,29 @@ function dryTile(D,S){
     for(let k=0;k<3;k++)D[o*4+k]=(D[a*4+k]+D[b*4+k])>>1}
   for(let i=0;i<N*4;i+=4){const r=D[i],g=D[i+1],b=D[i+2];if(r>165&&b-r>5&&b-r<42&&g>=r-2&&g-r<17&&b-g>3)D[i]=D[i+1]=D[i+2]=b-3}
 }
+/* under the terrain overlay the map gives up its own land colours, so the only green is the overlay's: zoomed out it is
+   coloured by height, darker the lower, which goes to one even grey with just the relief left in it; close in, only its
+   woods are green. Water, roads and labels keep their colours. */
+function plainTile(D,S,z){
+  const N=S*S,B=16,M=S/B,sum=new Float32Array(M*M),cnt=new Float32Array(M*M),land=new Uint8Array(N),far=z<=10;
+  for(let o=0;o<N;o++){const i=o*4,r=D[i],g=D[i+1],b=D[i+2];
+    if(b>g+2&&b>r||b>r+25||r>215&&r-b>105&&g<r+4||Math.max(r,g,b)-Math.min(r,g,b)<14)continue; // water; roads; greys
+    if(!far&&!(g>r&&g>b+8))continue;
+    land[o]=1;const c=(o/S/B|0)*M+((o%S)/B|0);sum[c]+=.3*r+.59*g+.11*b;cnt[c]++}
+  if(!far){for(let o=0;o<N;o++)if(land[o]){const i=o*4;D[i]=D[i+1]=D[i+2]=(.3*D[i]+.59*D[i+1]+.11*D[i+2])*1.07}return}
+  // how bright the land is round about, smoothed: dividing by it takes out the height colouring and leaves the relief
+  const m=new Float32Array(M*M);
+  for(let y=0;y<M;y++)for(let x=0;x<M;x++){let s=0,n=0;for(let j=-2;j<=2;j++)for(let k=-2;k<=2;k++){const a=y+j,c=x+k;if(a<0||c<0||a>=M||c>=M)continue;s+=sum[a*M+c];n+=cnt[a*M+c]}m[y*M+x]=n>20?s/n:0}
+  let all=0,q=0;for(const v of m)if(v){all+=v;q++}if(!q)return;for(let i=0;i<m.length;i++)if(!m[i])m[i]=all/q;
+  for(let y=0;y<S;y++){const fy=Math.max(0,Math.min(M-1.001,(y+.5)/B-.5)),j=fy|0,v=fy-j;
+    for(let x=0;x<S;x++){const o=y*S+x;if(!land[o])continue;const fx=Math.max(0,Math.min(M-1.001,(x+.5)/B-.5)),k=fx|0,u=fx-k,c=j*M+k,i=o*4;
+      const near=(m[c]*(1-u)+m[c+1]*u)*(1-v)+(m[c+M]*(1-u)+m[c+M+1]*u)*v;D[i]=D[i+1]=D[i+2]=222*(.3*D[i]+.59*D[i+1]+.11*D[i+2])/near}}
+}
+let terrOn=false; // the terrain overlay (js/terrain.js)
 const DryTopo=L.TileLayer.extend({createTile(c,done){
   const el=document.createElement('canvas'),S=256,im=new Image();el.width=el.height=S;el.setAttribute('role','presentation');im.crossOrigin='anonymous';
   im.onload=()=>{const g=el.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,S,S);
-    try{const d=g.getImageData(0,0,S,S);dryTile(d.data,S);g.putImageData(d,0,0)}catch(e){} // (can't be read: shown as it is)
+    try{const d=g.getImageData(0,0,S,S);dryTile(d.data,S);if(terrOn)plainTile(d.data,S,c.z);g.putImageData(d,0,0)}catch(e){} // (can't be read: shown as it is)
     el.complete=true;done(null,el)}; // (complete: Leaflet drops tiles that aren't when zooming)
   im.onerror=()=>done(new Error('tile'),el);im.src=this.getTileUrl(c);return el}});
 const BASES={

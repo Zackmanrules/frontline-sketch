@@ -14,7 +14,6 @@ body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
 body.topo.dark .leaflet-ground-pane{mix-blend-mode:color}body.topo .leaflet-ground-pane path{fill-opacity:var(--topoTint,.35)}
 /* the terrain overlay keeps its own colours on the dark map, and the sides' shading steps back for it */
 body.dark .leaflet-tile.tv,body.dark.sat .leaflet-tile.tv{filter:none}
-body.tvOn.topo.topoFar .leaflet-tile:not(.tv){filter:saturate(.15)}body.dark.tvOn.topo.topoFar .leaflet-tile:not(.tv){filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.15)}
 body.tvOn .leaflet-ground-pane,body.tvOn .leaflet-gains-pane{opacity:.7}body.tvOn .leaflet-grayzone-pane{opacity:.6}
 .gz{fill:url(#gzL)}body.dark .gz{fill:url(#gzD)}
 #sel{overflow-y:auto;flex:0 1 auto!important;min-height:100px}
