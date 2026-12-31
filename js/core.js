@@ -173,7 +173,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=138;
+const BUILD=139;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -198,10 +198,34 @@ function ensureData(id){
   if(!SCEN_FILES[id])return Promise.reject(new Error('unknown scenario '+id));
   return new Promise((ok,no)=>{const s=document.createElement('script');s.src=SCEN_FILES[id]+'?v='+BUILD;s.onload=()=>SCENARIO_DATA[id]?ok():no(new Error('no data'));s.onerror=()=>no(new Error('could not load '+id));document.head.appendChild(s)});
 }
+/* OpenTopoMap without its wetlands, which it draws nearly everywhere: rows of dashes, one pixel high and pure blue, over a
+   pale lavender. Each tile is cleaned as it loads; relief, contours, water, roads and buildings stay as they are. */
+function dryTile(D,S){
+  const N=S*S,mark=new Uint8Array(N),blue=i=>D[i]<48&&D[i+1]<54&&D[i+2]>225,bluish=i=>D[i]<80&&D[i+2]-D[i]>120;
+  for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+    if(!blue((y*S+x)*4))continue;let e=x;while(e+1<S&&blue((y*S+e+1)*4))e++;
+    // a dash: a level run with nothing blue along most of it above or below (a river or a letter has some)
+    let n=0;for(let k=x;k<=e;k++)if(y&&bluish(((y-1)*S+k)*4)||y<S-1&&bluish(((y+1)*S+k)*4))n++;
+    if(e-x<3)for(const k of[x-1,e+1])if(k>=0&&k<S&&(y&&bluish(((y-1)*S+k)*4)||y<S-1&&bluish(((y+1)*S+k)*4)))n=9; // a short one has to stand alone
+    if(n<=(e-x+1)*.4)for(let k=x;k<=e;k++)mark[y*S+k]=1;
+    x=e}
+  // its ends fade out over a pixel: those go too
+  for(let y=0;y<S;y++)for(let x=0;x<S;x++){const o=y*S+x;if(mark[o]!==1)continue;
+    if(x&&!mark[o-1]&&D[o*4-2]-D[o*4-4]>25)mark[o-1]=2;if(x<S-1&&!mark[o+1]&&D[o*4+6]-D[o*4+4]>25)mark[o+1]=2}
+  for(let o=0;o<N;o++){if(!mark[o])continue;const up=o>=S&&!mark[o-S]?o-S:-1,dn=o<N-S&&!mark[o+S]?o+S:-1,a=up<0?dn:up,b=dn<0?up:dn;if(a<0)continue;
+    for(let k=0;k<3;k++)D[o*4+k]=(D[a*4+k]+D[b*4+k])>>1}
+  for(let i=0;i<N*4;i+=4){const r=D[i],g=D[i+1],b=D[i+2];if(r>165&&b-r>5&&b-r<42&&g>=r-2&&g-r<17&&b-g>3)D[i]=D[i+1]=D[i+2]=b-3}
+}
+const DryTopo=L.TileLayer.extend({createTile(c,done){
+  const el=document.createElement('canvas'),S=256,im=new Image();el.width=el.height=S;el.setAttribute('role','presentation');im.crossOrigin='anonymous';
+  im.onload=()=>{const g=el.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,S,S);
+    try{const d=g.getImageData(0,0,S,S);dryTile(d.data,S);g.putImageData(d,0,0)}catch(e){} // (can't be read: shown as it is)
+    el.complete=true;done(null,el)}; // (complete: Leaflet drops tiles that aren't when zooming)
+  im.onerror=()=>done(new Error('tile'),el);im.src=this.getTileUrl(c);return el}});
 const BASES={
   map:['Map',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,keepBuffer:4,attribution:'Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'})],
   sat:['Satellite',L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,keepBuffer:4,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'})],
-  topo:['Terrain',L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,keepBuffer:4,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)'})]
+  topo:['Terrain',new DryTopo('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{subdomains:'abc',maxZoom:17,keepBuffer:4,attribution:'&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA), wetlands left out'})]
 };
 
 // units shown: miles (mph, square miles, feet) or kilometres; everything is kept in metric underneath
@@ -223,7 +247,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots,templates,fuelKm:BAL.fuelKm});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const saveObj=()=>({ground:2,mpV:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,templates,tplSel,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
+const saveObj=()=>({ground:2,mpV:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,terrOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,templates,tplSel,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
 const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);templates=d.templates;if(d.fuelKm&&d.fuelKm!==BAL.fuelKm){BAL.fuelKm=d.fuelKm;balShow()}if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)

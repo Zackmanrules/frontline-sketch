@@ -12,6 +12,10 @@ body.dark .leaflet-bar a{background:#283023;color:#ece9dc;border-color:#3d4836}
 /* Terrain colours the land itself (strongly when zoomed out), which drowns a light tint: there each side's ground
    recolours the relief instead, so the hills still show through. Stronger zoomed out, where the colouring is strongest */
 body.topo.dark .leaflet-ground-pane{mix-blend-mode:color}body.topo .leaflet-ground-pane path{fill-opacity:var(--topoTint,.35)}
+/* the terrain overlay keeps its own colours on the dark map, and the sides' shading steps back for it */
+body.dark .leaflet-tile.tv,body.dark.sat .leaflet-tile.tv{filter:none}
+body.tvOn.topo.topoFar .leaflet-tile:not(.tv){filter:saturate(.15)}body.dark.tvOn.topo.topoFar .leaflet-tile:not(.tv){filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.15)}
+body.tvOn .leaflet-ground-pane,body.tvOn .leaflet-gains-pane{opacity:.7}body.tvOn .leaflet-grayzone-pane{opacity:.6}
 .gz{fill:url(#gzL)}body.dark .gz{fill:url(#gzD)}
 #sel{overflow-y:auto;flex:0 1 auto!important;min-height:100px}
 #fname{width:100%;font:700 19px 'Saira Condensed',sans-serif;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:7px;padding:4px 6px;margin:0 0 4px -6px;min-height:40px}
@@ -23,12 +27,13 @@ body.topo.dark .leaflet-ground-pane{mix-blend-mode:color}body.topo .leaflet-grou
 .secrow .go-unit{all:unset;cursor:pointer;font:600 13px/1.25 Inter;color:var(--ink)}.secrow .go-unit:hover{text-decoration:underline}.secrow .go-unit:focus-visible{outline:2px solid var(--sand)}
 .secrow button.det,.secrow button[data-unsector]{min-height:32px;padding:2px 8px;font-size:12px}
 #darkTog{width:100%;justify-content:center;margin-top:6px}
-#shadeTog,#roadsTog{width:100%;justify-content:center;margin-top:6px}
+#shadeTog,#roadsTog,#terrTog{width:100%;justify-content:center;margin-top:6px}
 #roadLegend{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;font-size:12px;color:var(--dim)}
 #roadLegend span{display:flex;align-items:center;gap:6px;color:var(--ink)}#roadLegend i{display:inline-block;width:18px;border-radius:2px}
 #roadLegend small{grid-column:1/-1;font-size:11px}
 #roadLegend[hidden]{display:none}
 #supplyTog{width:100%;justify-content:center;margin-top:6px}
+#terrLegend{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;font-size:12px;color:var(--ink)}#terrLegend[hidden]{display:none}#terrLegend span{display:flex;align-items:center;gap:6px}#terrLegend i{width:16px;height:11px;border-radius:2px;flex:none}#terrLegend small{grid-column:1/-1;font-size:11px;color:var(--dim)}
 #supLegend{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;font-size:12px;color:var(--dim)}#supLegend[hidden]{display:none}
 #supLegend .sup-grad{grid-column:1/-1;height:8px;border-radius:4px;background:linear-gradient(90deg,hsl(120,80%,45%),hsl(60,80%,45%),hsl(0,80%,45%))}
 #supLegend .sup-ends{grid-column:1/-1;display:flex;justify-content:space-between;margin-top:-2px}

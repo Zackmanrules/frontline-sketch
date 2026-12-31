@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=138">
+<link rel="stylesheet" href="css/style.css?v=139">
 </head>
 <body>
 <div id="map"></div>
@@ -110,6 +110,8 @@
   <div class="grid" id="baseBtns" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
   <button id="darkTog" aria-pressed="true" title="Dark map (D)">Dark map: on</button>
   <button id="shadeTog" aria-pressed="true" title="Shade each side's territory (ground taken in attacks stays shaded)">Territory shading: on</button>
+  <button id="terrTog" aria-pressed="false" title="Show heavy forest, hills and marsh">Terrain overlay: off</button>
+  <div id="terrLegend" hidden></div>
   <button id="roadsTog" aria-pressed="false" title="Show the major roads that road orders use">Major roads: off</button>
   <div id="roadLegend" hidden></div>
   <button id="supplyTog" aria-pressed="false" title="Show how each side's units are supplied over the roads">Supply: off</button>
@@ -174,19 +176,20 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="lib/polygon-clipping.umd.min.js"></script>
 <script src="scenarios/normandy.js"></script><!-- polygon-clipping 0.15.7, MIT, github.com/mfogel/polygon-clipping -->
-<script src="js/core.js?v=138"></script>
-<script src="js/render.js?v=138"></script>
-<script src="js/height.js?v=138"></script>
-<script src="js/edit.js?v=138"></script>
-<script src="js/roads.js?v=138"></script>
-<script src="js/ui.js?v=138"></script>
-<script src="js/time.js?v=138"></script>
-<script src="js/combat.js?v=138"></script>
-<script src="js/territory.js?v=138"></script>
-<script src="js/water.js?v=138"></script>
-<script src="js/supply.js?v=138"></script>
-<script src="js/brigades.js?v=138"></script>
-<script src="js/rejoin.js?v=138"></script>
-<script src="js/boot.js?v=138"></script>
+<script src="js/core.js?v=139"></script>
+<script src="js/render.js?v=139"></script>
+<script src="js/height.js?v=139"></script>
+<script src="js/edit.js?v=139"></script>
+<script src="js/roads.js?v=139"></script>
+<script src="js/terrain.js?v=139"></script>
+<script src="js/ui.js?v=139"></script>
+<script src="js/time.js?v=139"></script>
+<script src="js/combat.js?v=139"></script>
+<script src="js/territory.js?v=139"></script>
+<script src="js/water.js?v=139"></script>
+<script src="js/supply.js?v=139"></script>
+<script src="js/brigades.js?v=139"></script>
+<script src="js/rejoin.js?v=139"></script>
+<script src="js/boot.js?v=139"></script>
 </body>
 </html>
