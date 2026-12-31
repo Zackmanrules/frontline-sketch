@@ -3,6 +3,7 @@
    red is the share of a cell under trees, green the share that is marsh, blue the relief round it (metres / 4). Each kind
    shows where its value, smoothed between cells, is over a threshold. Display only: nothing in the game uses it yet. */
 const TV={forest:.72,hill:90,mount:300,marsh:.6}; // share under trees; metres between the highest and lowest ground within 2 km; share marsh
+const TV0={...TV}; // the starting values; the forest and hill ones have sliders in the testing options
 const TV_COL={forest:[34,148,66],marsh:[38,186,200]};
 const TV_LINES={light:{hill:[158,74,8],mount:[142,26,18]},dark:{hill:[255,170,64],mount:[255,112,78]}},tvLine=()=>TV_LINES[dark?'dark':'light']; // to stand out from the green on either map
 const TV_N=250,TV_ATTR='Land cover: &copy; ESA WorldCover 2021, OpenStreetMap via Overture';
@@ -33,7 +34,8 @@ const TerrainLayer=L.GridLayer.extend({
     const lon=x=>(c.x+x/S)/n*360-180,lat=y=>Math.atan(Math.sinh(Math.PI*(1-2*(c.y+y/S)/n)))/D2M;
     const cx=x=>(lon(x)+180)/3*TV_N-.5,cy=y=>(90-lat(y))/3*TV_N-.5,need=[];
     for(let a=Math.floor(cx(0)/TV_N);a<=Math.floor((cx(S)+1)/TV_N);a++)for(let b=Math.floor(cy(0)/TV_N);b<=Math.floor((cy(S)+1)/TV_N);b++)need.push(tvTile(a*3-180,87-b*3).p);
-    Promise.all(need).then(()=>{tvJobs.push({el,z:c.z,k:this._tileCoordsToKey(c),run:()=>{try{this.paint(el,S,cx,cy)}catch(e){console.error(e)}done(null,el)}});if(!tvBusy){tvBusy=true;setTimeout(tvRun)}});
+    el.again=()=>{try{this.paint(el,S,cx,cy)}catch(e){console.error(e)}};
+    Promise.all(need).then(()=>{tvJobs.push({el,z:c.z,k:this._tileCoordsToKey(c),run:()=>{el.again();done(null,el)}});if(!tvBusy){tvBusy=true;setTimeout(tvRun)}});
     return el;
   },
   paint(el,S,cx,cy){
@@ -69,8 +71,21 @@ function setTerrOn(on){
   document.body.classList.toggle('tvOn',on);$('terrLegend').hidden=!on;on?terrLayer.addTo(map):terrLayer.remove();
   if(was&&map.hasLayer(BASES.topo[1]))BASES.topo[1].redraw(); // with or without its own land colours
 }
-function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+'<small>Only large areas: over about 70% trees or 60% marsh. Hills rise 90 m or more within about 2 km, mountains 300 m. Present-day land.</small>'}
+function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+'<small>Only large areas: over '+Math.round(TV.forest*100)+'% trees or 60% marsh. Hills rise '+TV.hill+' m or more within about 2 km, mountains 300 m. Present-day land.</small>'}
 terrLegend();
 // the lines' colour goes with the map: light or dark
 function terrDark(){terrLegend();if(terrOn)terrLayer.redraw()}
+// new thresholds: tiles already up are painted over where they are, so the shapes shift without a blink
+function setTV(o){
+  if(o&&o.forest>=.3&&o.forest<=.95)TV.forest=+o.forest;if(o&&o.hill>=20&&o.hill<=300)TV.hill=+o.hill;
+  $('tvForest').value=Math.round(TV.forest*100);$('tvForestV').textContent=Math.round(TV.forest*100)+'%';$('tvHill').value=TV.hill;$('tvHillV').textContent=TV.hill+' m';
+  terrLegend();if(!terrOn)return;
+  const due=new Set(tvJobs.map(j=>j.el)),T=terrLayer._tiles||{};
+  for(const k in T){const t=T[k];if(t.loaded&&!due.has(t.el))tvJobs.push({el:t.el,z:t.coords.z,k,run:t.el.again})}
+  if(tvJobs.length&&!tvBusy){tvBusy=true;setTimeout(tvRun)}
+}
+setTV();
+{const go=()=>{if(!terrOn)setTerrOn(true);setTV({forest:$('tvForest').value/100,hill:+$('tvHill').value})}; // (moving one shows the overlay)
+ for(const i of['tvForest','tvHill']){$(i).oninput=go;$(i).onchange=()=>{go();save()}}
+ $('tvReset').onclick=()=>{setTV(TV0);save()}}
 $('terrTog').onclick=()=>{setTerrOn(!terrOn);save()};

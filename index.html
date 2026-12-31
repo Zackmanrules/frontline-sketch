@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=141">
+<link rel="stylesheet" href="css/style.css?v=142">
 </head>
 <body>
 <div id="map"></div>
@@ -78,6 +78,11 @@
     </div>
     <label class="num">Off-road, no slopes over <input type="number" id="optSlope" min="5" max="100" step="5"> %</label>
     <label class="num">Attacks break through after <input type="number" id="optBreak" min="0.5" max="30" step="0.5"> <span class="du">mi</span></label>
+    <div id="tvOpts">
+    <label>Heavy forest: over <b id="tvForestV"></b> trees<input type="range" id="tvForest" min="30" max="95" step="1"></label>
+    <label>Hills: rise of <b id="tvHillV"></b> or more<input type="range" id="tvHill" min="20" max="300" step="10"></label>
+    <button id="tvReset">Reset terrain sliders</button>
+    </div>
     <label class="num">Units <select id="optUnits"><option value="met">Metric (km)</option><option value="imp">Imperial (mi)</option></select></label>
   </details>
 </div>
@@ -176,20 +181,20 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="lib/polygon-clipping.umd.min.js"></script>
 <script src="scenarios/normandy.js"></script><!-- polygon-clipping 0.15.7, MIT, github.com/mfogel/polygon-clipping -->
-<script src="js/core.js?v=141"></script>
-<script src="js/render.js?v=141"></script>
-<script src="js/height.js?v=141"></script>
-<script src="js/edit.js?v=141"></script>
-<script src="js/roads.js?v=141"></script>
-<script src="js/terrain.js?v=141"></script>
-<script src="js/ui.js?v=141"></script>
-<script src="js/time.js?v=141"></script>
-<script src="js/combat.js?v=141"></script>
-<script src="js/territory.js?v=141"></script>
-<script src="js/water.js?v=141"></script>
-<script src="js/supply.js?v=141"></script>
-<script src="js/brigades.js?v=141"></script>
-<script src="js/rejoin.js?v=141"></script>
-<script src="js/boot.js?v=141"></script>
+<script src="js/core.js?v=142"></script>
+<script src="js/render.js?v=142"></script>
+<script src="js/height.js?v=142"></script>
+<script src="js/edit.js?v=142"></script>
+<script src="js/roads.js?v=142"></script>
+<script src="js/terrain.js?v=142"></script>
+<script src="js/ui.js?v=142"></script>
+<script src="js/time.js?v=142"></script>
+<script src="js/combat.js?v=142"></script>
+<script src="js/territory.js?v=142"></script>
+<script src="js/water.js?v=142"></script>
+<script src="js/supply.js?v=142"></script>
+<script src="js/brigades.js?v=142"></script>
+<script src="js/rejoin.js?v=142"></script>
+<script src="js/boot.js?v=142"></script>
 </body>
 </html>

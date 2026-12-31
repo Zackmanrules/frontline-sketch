@@ -108,7 +108,7 @@ $('scUpd').onclick=()=>{const c=scFrom();if(c)overwrite(c.id)};
 function loadCustom(id){
   const c=customScens().find(x=>x.id===id);if(!c)return;
   if(!confirm(`Load \u201c${c.name}\u201d? It replaces the game you have now, and Undo can\u2019t bring that back.`))return;
-  const cur=saveObj(),keep=['dark','base','baseV','roadsOn','terrOn','supplyOn','shadeOn','imperial','unitsV','optBoxes','optSupHov','optSupBr','optJump','rate','rateV','side','kind','size','sizeV','omode','mmode','fmode'];
+  const cur=saveObj(),keep=['dark','base','baseV','roadsOn','terrOn','terrTV','supplyOn','shadeOn','imperial','unitsV','optBoxes','optSupHov','optSupBr','optJump','rate','rateV','side','kind','size','sizeV','omode','mmode','fmode'];
   const s={...c.s};for(const k of keep)if(k in cur)s[k]=cur[k];
   holdSave=true;try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){holdSave=false;flash('Could not load it: the browser refused ('+e.name+').');return}
   setFrom(id);
