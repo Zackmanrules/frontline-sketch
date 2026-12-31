@@ -116,7 +116,7 @@ function tplFor(side,kind,bn,name){
 const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
-const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10,trapStr:50,lostMin:3,lostMax:5,lostSup:5,riverSpd:-90,riverWait:1,
+const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10,trapStr:50,lostMin:3,lostMax:5,lostSup:5,riverSpd:-90,riverWait:1,riverWait2:.5,bridgeSpd:-50,
   // ground under a unit: % on its speed, defense, attack, breakthrough; supply a brigade uses on top, in and out of battle
   forestSpd:-25,forestDef:5,forestAtk:-5,forestBrk:-10,forestUse:0,forestIdle:0,marshSpd:-50,marshDef:-5,marshAtk:-10,marshBrk:-15,marshUse:3,marshIdle:1,
   hillSpd:-25,hillDef:10,hillAtk:-5,hillBrk:-15,hillUse:0,hillIdle:0,highM:10}; // highM: metres an attacker has to stand higher
@@ -181,7 +181,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=146;
+const BUILD=147;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units

@@ -300,14 +300,15 @@ const pct=(a,b)=>b?Math.round(a/b*100):0,num=v=>Math.round(v).toLocaleString();
 const hrow=(l,v,cls)=>`<div${cls?` class="${cls}"`:''}><span>${l}</span><b>${v}</b></div>`;
 const tile=(l,v,hov)=>hov?`<div class="stat hov" tabindex="0" aria-label="${l} breakdown"><span>${l}</span><b>${v}</b><div class="hovp" role="tooltip"><h3>${l}</h3>${hov}</div></div>`:`<div class="stat"><span>${l}</span><b>${v}</b></div>`;
 function speedHover(u){
+  const rv=inRiver(u),rvK=rv?rv[2]:-1;
   const here=friendlyAt(u),B=u.brigs||[],k=B.length?B.reduce((m,b)=>brigSpeed(u,b,here)<brigSpeed(u,m,here)?b:m).kind:u.kind,f=SPEED[k],e=f*ENEMY_F[k],gs=groundSpeed(u),
     slow=B.length?speedNow(u)/roadF(u)/(u.retreat?1.15:1)/(here?f:e)/gs:1;
   return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
-    hrow(`Crossing a river over 100 m wide${inRiver(u)?' · here':''}`,`×${rvSlow().toFixed(2)}`)+
+    hrow(`Crossing a river by a bridge${rvK===2?' · here':''}`,`×${rvSlow([0,0,2]).toFixed(2)}`)+hrow(`Crossing one without${rvK===0||rvK===1?' · here':''}`,`×${rvSlow([0,0,1]).toFixed(2)}`)+
     hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
     (gs<.995?hrow(groundTxt(groundOf(u))+(roadF(u)>1?', on a main road':''),`×${gs.toFixed(2)}`):'')+
     (slow<.995?hrow(FUELED[k]?`Fuel at ${Math.ceil(Math.min(...fuelBs(u).map(b=>b.fuel)))}%`:'Short of supply',`×${slow.toFixed(2)}`):'')+
-    `<p>Enemy territory covers no-man\u2019s land too. At a river over 100 m wide, bridge or not, a unit also waits ${BAL.riverWait} h on each bank.</p>`;
+    `<p>Enemy territory covers no-man\u2019s land too. A bridge counts if it\u2019s within 1 km of the way over. Without one a unit also waits on each bank: ${BAL.riverWait} h at a river 100 m wide or more, ${BAL.riverWait2} h at one of 50 to 100 m.</p>`;
 }
 // its template, where that isn't the plain standard one
 const tplNote=b=>{const t=tplBy(b.tp);return t&&(!isStd(t)||t.bn)?`<small>${esc(t.name)}${b.bn?' · '+battTxt(b.bn):''}</small>`:''};
@@ -355,7 +356,7 @@ function statsPanel(u){
     tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+bn((t,B)=>t.def-B.def+(a.onFront?t.front:0))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${BAL.frontDef}%`:'—',a.onFront?'':'ph')+gr(a.gD)),
     tile('Front width',`${+dk(a.w)}<small>${DU()}</small>`,per((b,wb,st)=>`${+dk(wb)}<small>${DU()}${st<.65?` · ${Math.round(st*100)}%`:''}</small>`)+
       (sf?hrow('Sector held',`${dk(held)}<small>${DU()}${held>a.w+.05?' · overstretched':''}</small>`):'')+`<p>${dkm(BRIG.inf.w)} per brigade${lowW?'; brigades under 65% strength cover less':''}. A longer sector will be penalised once combat is in.</p>`),
-    tile('Speed',kmh(u.exec&&fording(u)?0:speedNow(u)*(inRiver(u)?rvSlow():1)),speedHover(u))
+    tile('Speed',kmh(u.exec&&fording(u)?0:speedNow(u)*rvF(u)),speedHover(u))
   ].join('')+'</div>');
 }
 function unitPanel(u){

@@ -21,7 +21,7 @@ def read(h):
     g=lambda k:pc.struct_field(b,k)
     k=pc.and_(pc.and_(pc.less_equal(g('xmin'),BB[2]),pc.greater_equal(g('xmax'),BB[0])),pc.and_(pc.less_equal(g('ymin'),BB[3]),pc.greater_equal(g('ymax'),BB[1])))
     k=pc.and_(k,pc.is_in(t.column('subtype').combine_chunks(),value_set=pa.array(KEEP)))
-    k=pc.and_(k,pc.and_(pc.greater(pc.subtract(g('xmax'),g('xmin')),.0009),pc.greater(pc.subtract(g('ymax'),g('ymin')),.0009))) # 100 m either way, at least
+    k=pc.and_(k,pc.and_(pc.greater(pc.subtract(g('xmax'),g('xmin')),.00045),pc.greater(pc.subtract(g('ymax'),g('ymin')),.00045))) # 50 m either way, at least
     t=t.filter(k).select(['subtype','class','geometry'])
     return t.filter(pa.array([x is not None and x[1] in(3,6) for x in t.column('geometry').to_pylist()],pa.bool_())) # areas only
 with ThreadPoolExecutor(10) as ex:

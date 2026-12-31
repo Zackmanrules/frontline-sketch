@@ -1,11 +1,11 @@
-"""Cut river areas into the game's 1-degree tiles, keeping only the stretches at least 100 m wide:
+"""Cut river areas into the game's 1-degree tiles, keeping only the stretches at least 50 m wide:
 python3 river_tiles.py out_dir a.parquet [b.parquet ...]
-Each tile's areas are joined, shrunk 50 m and grown back (what's narrower is gone), bits under ~5 ha dropped, and
-simplified to ~12 m. Same tile format as the lakes (tiles.py)."""
+Each tile's areas are joined, shrunk 25 m and grown back (what's narrower is gone), bits under ~2.5 ha dropped, and
+simplified to ~8 m. Same tile format as the lakes (tiles.py)."""
 import pyarrow.parquet as pq, shapely, numpy as np, multiprocessing, sys, os, gzip, json, math, time
 from shapely.geometry.polygon import orient
 from concurrent.futures import ProcessPoolExecutor
-t0=time.time();out=sys.argv[1];HALF=50;M=111320;PAD=.01
+t0=time.time();out=sys.argv[1];HALF=25;M=111320;PAD=.01
 def load():
     G=[]
     for f in sys.argv[2:]:G+=pq.read_table(f,columns=['geometry']).column('geometry').to_pylist()
@@ -17,18 +17,18 @@ def tile(job):
     g=shapely.clip_by_rect(shapely.from_wkb(W),*B.bounds);g=shapely.make_valid(g[~shapely.is_empty(g)]);g=g[~shapely.is_empty(g)]
     if not len(g):return None
     g=shapely.transform(g,lambda c:np.column_stack([(c[:,0]-x)*M*kx,(c[:,1]-y)*M]))
-    g=shapely.make_valid(shapely.simplify(g,6));tree=shapely.STRtree(g);U=[];N=5;sx=M*kx/N;sy=M/N # in small squares: a fretted coast is very slow in one go
+    g=shapely.make_valid(shapely.simplify(g,4));tree=shapely.STRtree(g);U=[];N=5;sx=M*kx/N;sy=M/N # in small squares: a fretted coast is very slow in one go
     for i in range(N):
         for j in range(N):
             S=shapely.box(i*sx-300,j*sy-300,(i+1)*sx+300,(j+1)*sy+300);h=shapely.intersection(g[tree.query(S)],S);h=h[shapely.area(h)>0]
             if not len(h):continue
-            h=shapely.simplify(shapely.buffer(shapely.union_all(shapely.buffer(h,2,quad_segs=1)),-2),4)
+            h=shapely.simplify(shapely.buffer(shapely.union_all(shapely.buffer(h,2,quad_segs=1)),-2),3)
             h=shapely.buffer(shapely.buffer(h,-HALF,quad_segs=3),HALF,quad_segs=3)
             if not h.is_empty:U.append(shapely.intersection(h,shapely.box(i*sx-1,j*sy-1,(i+1)*sx+1,(j+1)*sy+1)))
     if not U:return None
-    u=shapely.simplify(shapely.union_all(U),12)
+    u=shapely.simplify(shapely.union_all(U),8)
     u=shapely.intersection(shapely.make_valid(u),shapely.box(0,0,M*kx,M))
-    P=[p for p in shapely.get_parts(u) if p.geom_type=='Polygon' and p.area>5e4]
+    P=[p for p in shapely.get_parts(u) if p.geom_type=='Polygon' and p.area>2.5e4]
     if not P:return None
     zz=lambda v:v*2 if v>=0 else -v*2-1;o=bytearray()
     def vint(v):
@@ -52,5 +52,5 @@ if __name__=='__main__':
     with ProcessPoolExecutor(3,mp_context=multiprocessing.get_context('fork')) as ex:
         for r in ex.map(tile,((x,y,i) for (x,y),i in J.items()),chunksize=4):
             if r:idx[r[0]]=r[1];n+=r[2]
-    json.dump({'v':1,'deg':1,'tiles':idx,'source':'Overture Maps base/water: rivers and canals at least 100 m wide (OpenStreetMap, ODbL)'},open(out+'/index.json','w'),separators=(',',':'))
+    json.dump({'v':1,'deg':1,'tiles':idx,'source':'Overture Maps base/water: rivers and canals at least 50 m wide (OpenStreetMap, ODbL)'},open(out+'/index.json','w'),separators=(',',':'))
     print('tiles',len(idx),'KB',n//1024,round(time.time()-t0),'s')
