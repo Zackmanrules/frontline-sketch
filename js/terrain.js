@@ -71,7 +71,7 @@ function setTerrOn(on){
   document.body.classList.toggle('tvOn',on);$('terrLegend').hidden=!on;on?terrLayer.addTo(map):terrLayer.remove();
   if(was&&map.hasLayer(BASES.topo[1]))BASES.topo[1].redraw(); // with or without its own land colours
 }
-function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+'<small>Only large areas: over '+Math.round(TV.forest*100)+'% trees or 60% marsh. Hills: ground '+TV.hill+'% steep or more on average, mountains '+TV.mount+'%. They slow attacks and movement (numbers under Balance in the battle panel). Present-day land.</small>'}
+function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+'<small>Only large areas: over '+Math.round(TV.forest*100)+'% trees or 60% marsh. Hills: ground '+TV.hill+'% steep or more on average, mountains '+TV.mount+'%. A unit is in the ground under its symbol; what that does is under Balance in the battle panel. Present-day land.</small>'}
 terrLegend();
 // the lines' colour goes with the map: light or dark
 function terrDark(){terrLegend();if(terrOn)terrLayer.redraw()}
@@ -90,9 +90,10 @@ setTV();
  $('tvReset').onclick=()=>{setTV(TV0);save()}}
 $('terrTog').onclick=()=>{setTerrOn(!terrOn);save()};
 /* ---------- what the ground does ----------
-   Heavy forest, marsh, hills and mountains slow an attack into them and slow movement, by BAL's percentages: infantry (I)
-   and vehicles (V, armoured and mechanized). Ground can be two of them at once (wooded hills): both count. The attacker
-   pays for the ground the defender stands on; its own doesn't matter. */
+   A unit is in whatever ground lies under its symbol: that one spot, nothing about its box or its brigades' places. The
+   ground changes that unit's own speed, defense, attack and breakthrough (Spd, Def, Atk, Brk: %) and what each of its
+   brigades uses of supply in and out of battle (Use, Idle: added), by the numbers in BAL. Ground can be two kinds at once
+   (wooded hills): both count. The defense hills and mountains give doesn't hold against an attacker standing higher. */
 const GROUND={forest:'Heavy forest',marsh:'Marsh',hill:'Hills',mount:'Mountains'},GK=Object.keys(GROUND),tvSm=new Map();
 // a cell averaged with its neighbours, as the overlay draws it: [trees, marsh, slope]
 function tvCell(x,y){
@@ -109,30 +110,27 @@ function groundAt(lat,lon){
   const g=c=>(A[c]*(1-u)+B[c]*u)*(1-v)+(C[c]*(1-u)+D[c]*u)*v,o=[],r=g(2);
   if(g(0)>=TV.forest)o.push('forest');if(g(1)>=TV.marsh)o.push('marsh');if(r>=TV.mount)o.push('mount');else if(r>=TV.hill)o.push('hill');return o;
 }
-const groundF=(G,what,kind)=>G.reduce((f,g)=>f*(1-BAL[g+what+(FUELED[kind]?'V':'I')]/100),1);
-// how fast a brigade gets over the ground where unit u is; a main road takes away half of the slowdown
-const groundSpeed=(u,kind)=>{const G=u.pos&&groundAt(u.pos[0],u.pos[1]);if(!G||!G.length)return 1;const f=groundF(G,'S',kind);return roadF(u)>1?(1+f)/2:f};
-// the ground along a line (mercator points), from the share s0 to s1 of its length, looked at every 500 m or so
-function groundLine(P,s0=0,s1=1){
-  const S=[0];for(let i=1;i<P.length;i++)S.push(S[i-1]+len(sub(P[i],P[i-1])));
-  const T=S[S.length-1],n=Math.max(1,Math.min(60,Math.ceil(T*(s1-s0)/kAt(P[0])/500))),o=[];
-  for(let k=0,i=1;k<n;k++){const d=T*(s0+(s1-s0)*(k+.5)/n);while(i<P.length-1&&S[i]<d)i++;
-    const W=P.length>1?add(P[i-1],sub(P[i],P[i-1]),(d-S[i-1])/((S[i]-S[i-1])||1)):P[0],q=fromW(W);o.push(groundAt(q[0],q[1])||OPEN)}
-  return o;
+const groundOf=u=>u.pos&&groundAt(u.pos[0],u.pos[1])||OPEN,HIGH={hill:1,mount:1};
+// a unit's factor for one of its numbers; low: the share of those attacking it that don't stand higher
+const groundF=(u,what,low=1)=>groundOf(u).reduce((f,g)=>f*Math.max(0,1+BAL[g+what]/100*(what==='Def'&&HIGH[g]&&BAL[g+what]>0?low:1)),1);
+const groundUse=(u,what)=>groundOf(u).reduce((t,g)=>t+BAL[g+what],0); // supply, a brigade
+const groundSpeed=u=>{const f=groundF(u,'Spd');return f<1&&roadF(u)>1?(1+f)/2:f}; // a main road takes away half of the slowdown
+const groundTxt=G=>G.length?G.map((k,i)=>i?GROUND[k].toLowerCase():GROUND[k]).join(', '):'Open';
+/* the height under a unit's symbol, metres; undefined while it loads or if it can't be had */
+const unitHs=new WeakMap();
+function unitH(u){
+  const c=unitHs.get(u);if(c&&c.a===u.pos[0]&&c.o===u.pos[1])return c.h;
+  const n={a:u.pos[0],o:u.pos[1]};unitHs.set(u,n);
+  heightAt(L.latLng(u.pos),12).then(h=>{n.h=h},()=>{if(unitHs.get(u)===n)unitHs.delete(u)});
 }
-const groundMean=(G,what,kind)=>G.reduce((t,g)=>t+groundF(g,what,kind),0)/G.length;
-const groundShare=G=>{const o={};for(const k of GK){const n=G.filter(g=>g.includes(k)).length;if(n)o[k]=Math.round(100*n/G.length)}return o};
-const groundTxt=o=>GK.filter(k=>o[k]).map((k,i)=>(i?GROUND[k].toLowerCase():GROUND[k])+(o[k]<100?` ${o[k]}%`:'')).join(', ')||'Open';
-// the line a unit defends: its sector, or in the open its front width across the way it faces
-function defLine(u){
-  if(onSector(u))return secLine(u);
-  const W=toW(u.pos),a=faceOf(u),n=[-Math.sin(a),Math.cos(a)],h=frontageKm(u)*500*kAt(W);return[add(W,n,-h),add(W,n,h)];
-}
+const higher=(A,D)=>unitH(A)-unitH(D)>=BAL.highM; // (not known yet: no)
 // for the unit panel
+const sgn=v=>(v>0?'+':'\u2212')+Math.abs(v),pcF=f=>sgn(Math.round((f-1)*1000)/10)+'%';
 function groundInfo(u){
-  const here=groundAt(u.pos[0],u.pos[1]);if(!here){tvTile(Math.floor(u.pos[1]/3)*3,Math.floor(u.pos[0]/3)*3).p.then(()=>{if(selId===u.id)panel()});return'Ground: \u2026'}
-  const mv=u.exec&&u.order&&!u.pin,G=mv?[here]:groundLine(defLine(u)),pc=(w,k)=>{const v=Math.round(100*(1-groundMean(G,w,k)));return v?`\u2212${v}%`:'no change'};
-  return`Ground: <b style="color:var(--ink)">${groundTxt(groundShare(G))}</b>`+(G.some(g=>g.length)?(mv?`. Off the main roads: infantry ${pc('S','inf')}, vehicles ${pc('S','arm')} speed.`:`. Enemy attacks here: infantry ${pc('A','inf')}, vehicles ${pc('A','arm')}.`):'');
+  const G=groundAt(u.pos[0],u.pos[1]);if(!G){tvTile(Math.floor(u.pos[1]/3)*3,Math.floor(u.pos[0]/3)*3).p.then(()=>{if(selId===u.id)panel()});return'Ground: \u2026'}
+  const o=[];for(const[k,n]of[['Spd','speed'],['Def','defense'],['Atk','attack'],['Brk','breakthrough']]){const f=k==='Spd'?groundSpeed(u):groundF(u,k);if(Math.abs(f-1)>.0005)o.push(`${n} ${pcF(f)}`)}
+  const a=groundUse(u,'Use'),b=groundUse(u,'Idle');if(a||b)o.push(`supply use a brigade ${a?sgn(a)+' in battle':''}${a&&b?', ':''}${b?sgn(b)+' out of it':''}`);
+  return`Ground: <b style="color:var(--ink)">${groundTxt(G)}</b>`+((u.brigs||[]).length&&o.length?`: ${o.join(', ')}`+(G.some(g=>HIGH[g]&&BAL[g+'Def']>0)?'. The hill part of the defense doesn\u2019t count against attackers standing higher':'')+'.':'');
 }
-// the data under every unit, loaded before it's needed
-const groundLoad=()=>{for(const u of units)if(u.pos)groundAt(u.pos[0],u.pos[1])};
+// the data under every unit (and the heights of those in battle), loaded before it's needed
+const groundLoad=()=>{for(const u of units)if(u.pos)groundAt(u.pos[0],u.pos[1]);for(const b of activeB())for(const id of[b.def,...b.att]){const u=byId(id);if(u)unitH(u)}};

@@ -10,8 +10,8 @@ function elevTile(z,x,y){
   return t;
 }
 // metres above sea level at a point, bilinear between the tile's pixels
-async function heightAt(q){
-  const z=Math.min(13,Math.max(7,Math.round(map.getZoom())+2)),n=2**z,lat=q.lat*Math.PI/180;
+async function heightAt(q,z0){
+  const z=z0||Math.min(13,Math.max(7,Math.round(map.getZoom())+2)),n=2**z,lat=q.lat*Math.PI/180;
   const fx=(q.lng+180)/360*n*256-.5,fy=(1-Math.log(Math.tan(lat)+1/Math.cos(lat))/Math.PI)/2*n*256-.5;
   const px=Math.floor(fx),py=Math.floor(fy),tx=fx-px,ty=fy-py,need=new Map();
   const pix=[[px,py],[px+1,py],[px,py+1],[px+1,py+1]];

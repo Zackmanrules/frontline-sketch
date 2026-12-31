@@ -29,9 +29,9 @@ const dry=b=>!!FUELED[b.kind]&&b.fuel<=0;
 const fuelBs=u=>(u.brigs||[]).filter(b=>FUELED[b.kind]);
 const scenFuel=id=>id==='normandy'||id==='barbarossa'?90:150; // range on a full tank, km: shorter in the 1940s
 // what a brigade makes in the open: infantry short of supply is slower (BAL.supSlow % at none), tanks slow as their fuel runs down (not in a retreat)
-const brigSpeed=(u,b,home)=>SPEED[b.kind]*groundSpeed(u,b.kind)*(home?1:ENEMY_F[b.kind])*(FUELED[b.kind]?u.retreat?1:fuelF(b.fuel):1-BAL.supSlow/100*(1-Math.min(1,b.sup/bT(b).sup)));
+const brigSpeed=(u,b,home)=>SPEED[b.kind]*groundSpeed(u)*(home?1:ENEMY_F[b.kind])*(FUELED[b.kind]?u.retreat?1:fuelF(b.fuel):1-BAL.supSlow/100*(1-Math.min(1,b.sup/bT(b).sup)));
 // a unit moves at the pace of its slowest brigade; retreating: 15% faster
-const speedNow=u=>{const home=friendlyAt(u),B=u.brigs||[];return(B.length?Math.min(...B.map(b=>brigSpeed(u,b,home))):SPEED[u.kind]*groundSpeed(u,u.kind)*(home?1:ENEMY_F[u.kind]))*(u.retreat?1.15:1)*roadF(u)};
+const speedNow=u=>{const home=friendlyAt(u),B=u.brigs||[];return(B.length?Math.min(...B.map(b=>brigSpeed(u,b,home))):SPEED[u.kind]*groundSpeed(u)*(home?1:ENEMY_F[u.kind]))*(u.retreat?1.15:1)*roadF(u)};
 // driving km kilometres: fuel, and a little supply for everyone
 function wear(u,km){for(const b of u.brigs||[]){if(FUELED[b.kind])b.fuel=Math.max(0,b.fuel-km*100/BAL.fuelKm);b.sup=Math.max(0,b.sup-km*BAL.supMove/1e4*bT(b).sup)}}
 // on a road: motorways and highways 1.5x, rural highways and main roads 1.25x (the road within 40 m of the unit;
@@ -117,8 +117,9 @@ const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 // combat balance, tunable in the battle panel: losses (% of engaged men per update at even odds), organisation drain
 // per update at even odds, defense bonus holding a front (%), organisation a side breaks at, recovery per update out of battle, contact (km)
 const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10,trapStr:50,lostMin:3,lostMax:5,lostSup:5,
-  // ground: % off attacks into it (A) and off speed in it (S), for infantry (I) and vehicles (V)
-  forestAI:10,forestAV:25,forestSI:15,forestSV:40,hillAI:15,hillAV:25,hillSI:15,hillSV:25,mountAI:30,mountAV:50,mountSI:35,mountSV:50,marshAI:20,marshAV:45,marshSI:35,marshSV:60};
+  // ground under a unit: % on its speed, defense, attack, breakthrough; supply a brigade uses on top, in and out of battle
+  forestSpd:-25,forestDef:5,forestAtk:-5,forestBrk:-10,forestUse:0,forestIdle:0,marshSpd:-50,marshDef:-5,marshAtk:-10,marshBrk:-15,marshUse:3,marshIdle:1,
+  hillSpd:-25,hillDef:10,hillAtk:-5,hillBrk:-15,hillUse:0,hillIdle:0,mountSpd:-25,mountDef:10,mountAtk:-5,mountBrk:-15,mountUse:0,mountIdle:0,highM:10}; // highM: metres an attacker has to stand higher
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
 // (without a template it is a plain one, for normalize to place)
 const newBrig=(kind,i,t)=>{const b={id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100,...(FUELED[kind]?{fuel:100}:{})};if(t)setTpl(b,t);return b};
@@ -137,7 +138,8 @@ function agg(u){
     o.atkB+=t.atk*t.mp;o.brkB+=t.brk*t.mp;o.atk+=t.atk*p*t.mp;o.def+=(t.def+(o.onFront&&t.front||0))*t.mp;o.brk+=t.brk*p*t.mp;o.w+=wb;o.ws.push([b,wb,st])}
   o.fuel=o.fuelM?o.fuel/o.fuelM:null; // (null: nothing that needs any)
   for(const k of['org','str','atk','def','brk','atkB','brkB'])o[k]/=o.mpM; // weighted by establishment
-  o.atkE=o.atk*o.str;o.brkE=o.brk*o.str;o.defE=o.def*o.str*(o.onFront?1+BAL.frontDef/100:1);
+  const own=(u.brigs||[]).length>0;o.gA=own?groundF(u,'Atk'):1;o.gB=own?groundF(u,'Brk'):1;o.gD=own?groundF(u,'Def'):1; // the ground it stands on
+  o.atkE=o.atk*o.str*o.gA;o.brkE=o.brk*o.str*o.gB;o.defE=o.def*o.str*(o.onFront?1+BAL.frontDef/100:1)*o.gD;
   return o;
 }
 // front a unit can hold, km; a headquarters with nothing under it still takes a token stretch
@@ -175,7 +177,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=143;
+const BUILD=144;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units

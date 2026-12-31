@@ -300,12 +300,12 @@ const pct=(a,b)=>b?Math.round(a/b*100):0,num=v=>Math.round(v).toLocaleString();
 const hrow=(l,v,cls)=>`<div${cls?` class="${cls}"`:''}><span>${l}</span><b>${v}</b></div>`;
 const tile=(l,v,hov)=>hov?`<div class="stat hov" tabindex="0" aria-label="${l} breakdown"><span>${l}</span><b>${v}</b><div class="hovp" role="tooltip"><h3>${l}</h3>${hov}</div></div>`:`<div class="stat"><span>${l}</span><b>${v}</b></div>`;
 function speedHover(u){
-  const here=friendlyAt(u),B=u.brigs||[],k=B.length?B.reduce((m,b)=>brigSpeed(u,b,here)<brigSpeed(u,m,here)?b:m).kind:u.kind,f=SPEED[k],e=f*ENEMY_F[k],gs=groundSpeed(u,k),
+  const here=friendlyAt(u),B=u.brigs||[],k=B.length?B.reduce((m,b)=>brigSpeed(u,b,here)<brigSpeed(u,m,here)?b:m).kind:u.kind,f=SPEED[k],e=f*ENEMY_F[k],gs=groundSpeed(u),
     slow=B.length?speedNow(u)/roadF(u)/(u.retreat?1.15:1)/(here?f:e)/gs:1;
   return hrow(`Friendly territory${here?' · here':''}`,kmh(f))+hrow(`Enemy territory${here?'':' · here'}`,`${kmh(e)}<small>×${ENEMY_F[k]}</small>`)+
     hrow('Water crossing',`—<small>${imperial?'mph':'km/h'}</small>`,'ph')+
     hrow(`Motorway or highway${roadF(u)===1.5?' · here':''}`,`×1.5`)+hrow(`Rural highway or main road${roadF(u)===1.25?' · here':''}`,`×1.25`)+
-    (gs<.995?hrow(groundTxt(groundShare([groundAt(...u.pos)]))+(roadF(u)>1?', on a main road':''),`×${gs.toFixed(2)}`):'')+
+    (gs<.995?hrow(groundTxt(groundOf(u))+(roadF(u)>1?', on a main road':''),`×${gs.toFixed(2)}`):'')+
     (slow<.995?hrow(FUELED[k]?`Fuel at ${Math.ceil(Math.min(...fuelBs(u).map(b=>b.fuel)))}%`:'Short of supply',`×${slow.toFixed(2)}`):'')+
     `<p>Enemy territory covers no-man\u2019s land too. Water crossings don\u2019t affect movement yet.</p>`;
 }
@@ -330,7 +330,7 @@ function patchKids(a,b){
     patchKids(o,n)});
 }
 function statsPanel(u){
-  const box=$('upStats'),a=agg(u),sf=u.sector&&feats.find(x=>x.id===u.sector.front);
+  const box=$('upStats'),a=agg(u),gN=groundTxt(groundOf(u)),gU=(u.brigs||[]).length?groundUse(u,'Use'):0,gr=f=>f!==1&&f?hrow(gN,`×${+f.toFixed(3)}`):'',sf=u.sector&&feats.find(x=>x.id===u.sector.front);
   const sr=supRes[u.side]&&supRes[u.side].units.get(u.id),supMi=sr&&sr.conn?L.latLng(sr.conn[0]).distanceTo(sr.conn[1])/1609.34:null,
     fighting=inBattle().has(u.id),rates=sr&&sr.ok?(u.brigs||[]).map(b=>+resupRate(u,b,fighting).toFixed(1)):[],r0=Math.min(...rates),r1_=Math.max(...rates),
     resup=!rates.length||!r1_?(fighting?'none in battle':'none'):`${r0<r1_?r0+' to ':''}${r1_}<small>a brigade an hour</small>`,
@@ -345,14 +345,14 @@ function statsPanel(u){
   const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
   patch(box,u.id,(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+`<div class="stats${a.fuel==null?'':' ten'}">`+[
     tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(bT(b).mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
-    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used per combat update',`${a.use}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
+    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used per combat update',`${a.use+a.n*gU}`)+(gU?hrow(`${gN}, included`,`+${a.n*gU}`):'')+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
     ...(a.fuel==null?[]:[tile('Fuel',`${Math.ceil(a.fuel)}<small>%</small>`,a.ws.filter(([b])=>FUELED[b.kind]).map(([b])=>hrow(brigName(u,b),`${Math.ceil(b.fuel)}%`)).join('')+hrow('Range left',dkm(a.fuel/100*BAL.fuelKm,0))+hrow('Refueling, when stopped',fr?`${+fr.toFixed(1)}%<small>an hour</small>`:'none')+
       `<p>Driving and attacking use it, defending doesn\u2019t. The emptier the tank the slower: half speed at 50%, a quarter when dry. A unit that runs dry stops to fill up if supply reaches it. Empty: attack and breakthrough halved, defense unchanged.</p>`)]),
     tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),
     tile('Organisation',`${Math.round(a.org)}`,per(b=>`${b.org}`)+`<p>Drains in combat and refills out of it. At 0 the unit retreats.</p>`),
-    tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atkB))+bn((t,B)=>t.atk-B.atk)+dryRow+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow('Attack width',`${dk(attackKm(u))}<small>${DU()}</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
-    tile('Breakthrough',`${Math.round(a.brkE)}`,hrow('Base',Math.round(a.brkB))+bn((t,B)=>t.brk-B.brk)+dryRow+hrow('Strength',`×${a.str.toFixed(2)}`)+`<p>Counts when attacking a held stretch of front.</p>`),
-    tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+bn((t,B)=>t.def-B.def+(a.onFront?t.front:0))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${BAL.frontDef}%`:'—',a.onFront?'':'ph')),
+    tile('Attack',`${Math.round(a.atkE)}`,hrow('Base',Math.round(a.atkB))+bn((t,B)=>t.atk-B.atk)+dryRow+hrow('Strength',`×${a.str.toFixed(2)}`)+gr(a.gA)+hrow('Attack width',`${dk(attackKm(u))}<small>${DU()}</small>`)+`<p>An attack goes in on half the unit\u2019s front width.</p>`),
+    tile('Breakthrough',`${Math.round(a.brkE)}`,hrow('Base',Math.round(a.brkB))+bn((t,B)=>t.brk-B.brk)+dryRow+hrow('Strength',`×${a.str.toFixed(2)}`)+gr(a.gB)+`<p>Counts when attacking a held stretch of front.</p>`),
+    tile('Defense',`${Math.round(a.defE)}`,hrow('Base',Math.round(a.def))+bn((t,B)=>t.def-B.def+(a.onFront?t.front:0))+hrow('Strength',`×${a.str.toFixed(2)}`)+hrow(`Holding a front${a.onFront?'':' · no'}`,a.onFront?`+${BAL.frontDef}%`:'—',a.onFront?'':'ph')+gr(a.gD)),
     tile('Front width',`${+dk(a.w)}<small>${DU()}</small>`,per((b,wb,st)=>`${+dk(wb)}<small>${DU()}${st<.65?` · ${Math.round(st*100)}%`:''}</small>`)+
       (sf?hrow('Sector held',`${dk(held)}<small>${DU()}${held>a.w+.05?' · overstretched':''}</small>`):'')+`<p>${dkm(BRIG.inf.w)} per brigade${lowW?'; brigades under 65% strength cover less':''}. A longer sector will be penalised once combat is in.</p>`),
     tile('Speed',kmh(speedNow(u)),speedHover(u))

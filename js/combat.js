@@ -169,6 +169,7 @@ function startBattle(A,D,pin){
   const c=contact(A,D);let b=activeB().find(x=>x.def===D.id);
   if(!b){b={id:newId(),def:D.id,att:[],side:A.side,start:clockH,at:c.at,front:c.front?.id||null,log:[],done:null,names:{}};battles.push(b)}
   if(!b.att.includes(A.id))b.att.push(A.id);b.names[A.id]=uName(A);b.names[D.id]=uName(D);
+  unitH(A);unitH(D); // (loads their heights)
   if(pin)(b.pins=b.pins||[]).push(A.id);
   flash(pin?`Holding attack: ${uName(A)} pins ${uName(D)}.`:`Battle: ${uName(A)} attacks ${uName(D)}.`);
 }
@@ -254,31 +255,28 @@ function resolve(b){
   const hold=holdOnly(b),share=BAL.hold/100,I=hold?share:1,brk0=hold?BAL.holdOrg:BAL.breakOrg; // only holding attacks: a slow fight
   const dA=agg(D),sf=D.sector&&!D.going&&feats.find(x=>x.id===D.sector.front),onFront=!!sf;
   const held=sf?sectorKm(D,sf):0,over=sf&&held>dA.w*1.03?dA.w/held:1; // a sector longer than its front width thins the defense
-  const defP=dA.def*dA.str*(onFront?1+BAL.frontDef/100:1)*over;
   // the defender's brigades stand side by side along its line: each is engaged where an attack covers its stretch
   const lineLen=C[0].c.lineLen,ivs=C.map(x=>[x.c.lo,x.c.hi]).sort((p,q)=>p[0]-q[0]),U=[];
   for(const iv of ivs){const l=U[U.length-1];if(l&&iv[0]<=l[1])l[1]=Math.max(l[1],iv[1]);else U.push(iv.slice())}
   const dRows=D.brigs.map((br,k,arr)=>{const s0=k*lineLen/arr.length,s1=(k+1)*lineLen/arr.length;let cov=0;for(const[a,z]of U)cov+=Math.max(0,Math.min(z,s1)-Math.max(a,s0));return[br,hold?1:Math.min(1,cov/((s1-s0)||1))]}); // a holding attack is made, and met, along the whole line
   const defMP=dRows.reduce((t,[br,f])=>t+br.mp*f,0)||1;
-  const aRows=[];let atkMP=0,atkPW=0;
-  // the ground under the defender: each attack is slowed by what lies in its own stretch
-  const line=onFront?secLine(D):(l=>[l.a,l.b])(lineOf(D,C[0].A.pos)),ground=groundShare(hold?groundLine(line):U.flatMap(([a,z])=>groundLine(line,a/(lineLen||1),z/(lineLen||1))));
-  const atkParts=C.map(({A,c})=>{const a=agg(A),f=hold?1:Math.min(1,(c.hi-c.lo)/(attackKm(A)*1000)),pin=pins.has(A.id),brk=onFront&&!pin?a.brk:0,G=hold||!c.lineLen?groundLine(line):groundLine(line,c.lo/c.lineLen,c.hi/c.lineLen),
-    W=A.brigs.map(br=>[br.kind,(bT(br).atk+(brk?bT(br).brk:0))*bT(br).mp]),tf=W.reduce((t,[k,w])=>t+w*groundMean(G,'A',k),0)/(W.reduce((t,x)=>t+x[1],0)||1),p=(a.atk+brk)*a.str*tf,mp=a.mp*f*(pin&&!hold?share:1);
-    atkMP+=mp;atkPW+=p*mp;for(const br of A.brigs)aRows.push([br,f,pin]);
-    return{u:A.id,atk:Math.round(a.atk),brk:Math.round(brk),str:+a.str.toFixed(2),...(tf<.995?{ter:+tf.toFixed(2)}:{}),power:+p.toFixed(1),eng:+f.toFixed(2),mp:Math.round(mp)}});
+  const aRows=[];let atkMP=0,atkPW=0,lowMP=0;
+  const atkParts=C.map(({A,c})=>{const a=agg(A),f=hold?1:Math.min(1,(c.hi-c.lo)/(attackKm(A)*1000)),pin=pins.has(A.id),brk=onFront&&!pin?a.brk:0,up=higher(A,D),p=(a.atk*a.gA+brk*a.gB)*a.str,mp=a.mp*f*(pin&&!hold?share:1);
+    atkMP+=mp;atkPW+=p*mp;if(!up)lowMP+=mp;const ex=groundUse(A,'Use');for(const br of A.brigs)aRows.push([br,f,pin,ex]);
+    return{u:A.id,atk:Math.round(a.atk),brk:Math.round(brk),str:+a.str.toFixed(2),...(a.gA!==1||a.gB!==1?{ga:+a.gA.toFixed(3),gb:+a.gB.toFixed(3)}:{}),...(groundOf(A).length?{on:groundOf(A).join()}:{}),...(up?{up:Math.round(unitH(A)-unitH(D))}:{}),power:+p.toFixed(1),eng:+f.toFixed(2),mp:Math.round(mp)}});
+  const low=atkMP?lowMP/atkMP:1,gD=groundF(D,'Def',low),defP=dA.def*dA.str*(onFront?1+BAL.frontDef/100:1)*over*gD; // hills don't help against those standing higher
   const atkP=atkPW/(atkMP||1),ratio=atkMP/defMP,odds=atkP/defP*Math.sqrt(ratio);
   const rD=roll(),rA=roll(),hitD=odds**1.5*rD,hitA=odds**-1.5*rA;
-  let lossD=0,lossA=0;
+  let lossD=0,lossA=0;const useD=groundUse(D,'Use');
   for(const[br,f]of dRows)if(f>0){const l=Math.round(I*BAL.loss/100*br.mp*f*hitD*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossD+=l;
-    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*bT(br).use))}
-  for(const[br,f,pin]of aRows)if(f>0){const I=pin?share:1;if(FUELED[br.kind])br.fuel=Math.max(0,br.fuel-I*BAL.fuelAtk);const l=Math.round(I*BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
-    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*bT(br).use))}
+    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitD*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*(bT(br).use+useD)))}
+  for(const[br,f,pin,ex]of aRows)if(f>0){const I=pin?share:1;if(FUELED[br.kind])br.fuel=Math.max(0,br.fuel-I*BAL.fuelAtk);const l=Math.round(I*BAL.loss/100*br.mp*f*hitA*(br.kind==='arm'?.5:1));br.mp=Math.max(0,br.mp-l);lossA+=l;
+    br.org=Math.max(0,Math.round(br.org-I*BAL.org*hitA*Math.sqrt(f)));br.sup=Math.max(0,br.sup-Math.round(I*(bT(br).use+ex)))}
   const orgD=engOrg(dRows),orgA=engOrg(aRows.filter(r=>hold||!r[2]).map(([br,f])=>[br,f])); // an assault goes on as long as those assaulting can
   b.log.push({t:clockH,brk0,...(hold?{hold:BAL.hold}:{}),odds:+odds.toFixed(3),atkP:+atkP.toFixed(1),defP:+defP.toFixed(1),
-    def:{d:Math.round(dA.def),str:+dA.str.toFixed(2),front:onFront?BAL.frontDef:0,over:+over.toFixed(2),held:+held.toFixed(1),w:+dA.w.toFixed(1)},
+    def:{d:Math.round(dA.def),str:+dA.str.toFixed(2),front:onFront?BAL.frontDef:0,over:+over.toFixed(2),held:+held.toFixed(1),w:+dA.w.toFixed(1),...(gD!==1?{gd:+gD.toFixed(3)}:{}),...(groundOf(D).length?{on:groundOf(D).join()}:{})},
     atk:atkParts,atkMP:Math.round(atkMP),defMP:Math.round(defMP),ratio:+ratio.toFixed(2),rA,rD,lossA,lossD,orgA:Math.round(orgA),orgD:Math.round(orgD),
-    ...(Object.keys(ground).length?{ground}:{}),dEng:dRows.map(([br,f])=>+f.toFixed(2))});
+    dEng:dRows.map(([br,f])=>+f.toFixed(2))});
   if(hold){ // nobody gives ground either way
     if(orgD<=brk0)b.done={t:clockH,result:`${uName(D)} is worn down, but still holds its line.`};
     else if(orgA<=brk0)b.done={t:clockH,result:'The holding attack ran out of steam.'};
@@ -485,9 +483,9 @@ function battlesUi(){
   let br='';
   if(last){const L=last;
     br=`<div class="bcalc"><h3>Last update · ${hhmm(L.t)}</h3>`+
-      L.atk.map(a=>`<div><span>Attack · ${esc(bName(b,a.u))}</span><b>(${a.atk}${a.brk?` + ${a.brk} breakthrough`:''}) × ${a.str} strength${a.ter?` × ${a.ter} ground`:''} = ${a.power}</b></div>`).join('')+
-      `<div><span>Defense · ${esc(bName(b,b.def))}</span><b>${L.def.d} × ${L.def.str} strength${L.def.front?` × ${1+L.def.front/100} front`:''}${L.def.over<1?` × ${L.def.over} overstretched (${dk(L.def.held)} of ${dkm(L.def.w)})`:''} = ${L.defP}</b></div>`+
-      (L.ground?`<div><span>Ground under the defender</span><b>${groundTxt(L.ground)}</b></div>`:'')+
+      L.atk.map(a=>`<div><span>Attack · ${esc(bName(b,a.u))}</span><b>(${a.atk}${a.ga?` × ${a.ga}`:''}${a.brk?` + ${a.brk}${a.gb?` × ${a.gb}`:''} breakthrough`:''}) × ${a.str} strength = ${a.power}</b></div>`).join('')+
+      `<div><span>Defense · ${esc(bName(b,b.def))}</span><b>${L.def.d} × ${L.def.str} strength${L.def.front?` × ${1+L.def.front/100} front`:''}${L.def.over<1?` × ${L.def.over} overstretched (${dk(L.def.held)} of ${dkm(L.def.w)})`:''}${L.def.gd?` × ${L.def.gd} ground`:''} = ${L.defP}</b></div>`+
+(L.def.on||L.atk.some(a=>a.on||a.up)?`<div><span>Ground (attacker / defender)</span><b>${L.atk.map(a=>groundTxt((a.on||'').split(',').filter(Boolean))+(a.up?` (${a.up} m higher)`:'')).join('; ')} / ${groundTxt((L.def.on||'').split(',').filter(Boolean))}</b></div>`:'')+
       `<div><span>Engaged manpower</span><b>${num(L.atkMP)} vs ${num(L.defMP)} → ratio ${L.ratio}, √ = ${Math.sqrt(L.ratio).toFixed(2)}</b></div>`+
       `<div class="hi"><span>Odds</span><b>${L.atkP} ÷ ${L.defP} × ${Math.sqrt(L.ratio).toFixed(2)} = ${L.odds.toFixed(2)}</b></div>`+
       `<div><span>Rolls (attacker / defender)</span><b>${L.rA} / ${L.rD}</b></div>`+
@@ -542,9 +540,11 @@ $('bPlay').onclick=()=>{$('play').click();$('bPlay').textContent=running?'Pause'
 const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1],['org','Organisation drain at even odds','/ update',0,50,1],['frontDef','Defense bonus holding a front','%',0,100,1],
   ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['trapMin','Surrounded and beaten: men lost, at least','%',0,100,1],['trapMax','Surrounded and beaten: men lost, at most','%',0,100,1],['trapSup','Surrounded and beaten: supply lost','%',0,100,1],['trapStr','Surrounded and beaten: destroyed at strength','% or less',0,100,1],['lostMin','Beaten: men lost, at least','%',0,100,1],['lostMax','Beaten: men lost, at most','%',0,100,1],['lostSup','Beaten: supply lost','%',0,100,1],['supRec','Support battalion: supply recovery in battle','a battalion / hour',0,50,1],['fuelKm','Fuel: range on a full tank (set by the scenario)','km',10,1000,10],['fuelAtk','Fuel used attacking','% of a tank / hour',0,50,.5],['supMove','Supply used moving','% per 100 km',0,100,1],['supIdle','Supply used out of battle when cut off from supply','% of use in battle',0,200,1],['supSlow','Infantry slowdown with no supply left','%',0,90,1],['contact','Contact distance','km',.2,10,.1]];
 $('bBal').innerHTML=BAL_UI.map(([k,l,u,mn,mx,st])=>`<label class="num">${l} <input type="number" data-bal="${k}" min="${mn}" max="${mx}" step="${st}"> ${u}</label>`).join('');
-$('bBal').insertAdjacentHTML('beforeend','<table class="gtab"><caption>Ground: % off attacks into it and off speed in it (half off speed on main roads)</caption><tr><th></th><th>Attack inf</th><th>Attack veh.</th><th>Speed inf</th><th>Speed veh.</th></tr>'+
-  GK.map(g=>`<tr><th>${GROUND[g]}</th>${['AI','AV','SI','SV'].map(w=>`<td><input type="number" data-bal="${g+w}" min="0" max="90" step="5" aria-label="${GROUND[g]}: ${w[0]==='A'?'attack':'speed'}, ${w[1]==='I'?'infantry':'vehicles'}, % off"></td>`).join('')}</tr>`).join('')+'</table>');
+const GCOL=[['Spd','Speed %'],['Def','Defense %'],['Atk','Attack %'],['Brk','Break\u00adthrough %'],['Use','Supply in battle'],['Idle','Supply out of battle']];
+$('bBal').insertAdjacentHTML('beforeend','<table class="gtab"><caption>Ground a unit stands on (under its symbol). Supply is per brigade, on top of what it uses anyway. Main roads halve the slowdown.</caption><tr><th></th>'+GCOL.map(c=>`<th>${c[1]}</th>`).join('')+'</tr>'+
+  GK.map(g=>`<tr><th>${GROUND[g]}</th>${GCOL.map(([w,n])=>`<td><input type="number" data-bal="${g+w}" ${w==='Use'||w==='Idle'?'min="0" max="50" step="1"':'min="-95" max="200" step="5"'} aria-label="${GROUND[g]}: ${n.replace('\u00ad','').toLowerCase()}"></td>`).join('')}</tr>`).join('')+'</table>'+
+  '<label class="num">Hills and mountains give no defense against an attacker standing higher by <input type="number" data-bal="highM" min="0" max="500" step="5"> m or more</label>');
 const balShow=()=>document.querySelectorAll('[data-bal]').forEach(i=>i.value=BAL[i.dataset.bal]);
-$('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k)||[k,,,0,90];BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});
+$('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k)||[k,,,+e.target.min,+e.target.max];BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});
 $('cloglist').addEventListener('click',e=>{const r=e.target.closest('[data-battle]');if(r)openBattle(r.dataset.battle);const c=e.target.closest('[data-contact]'),x=c&&contacts.find(k=>k.id===c.dataset.contact);if(x)map.panTo(x.at)});
 

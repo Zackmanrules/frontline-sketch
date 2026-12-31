@@ -45,15 +45,15 @@ function resupply(dh,busy){
     if(busy.has(u.id)||u.exec&&u.order&&!u.pin&&!u.refuel||F.every(b=>b.fuel>=100))continue;
     const k=fuelRate(u)*dh;if(k)for(const b of F)b.fuel=Math.min(100,b.fuel+k)}
   for(const u of units){const f=busy.has(u.id);
-    if(!f&&cutOff(u)){const mv=u.exec&&u.order&&!u.pin&&!u.refuel?speedNow(u)*BAL.supMove/1e4:0; // what moving already took this hour, as a share
-      for(const b of u.brigs){const t=bT(b),k=Math.max(0,t.use*BAL.supIdle/100-mv*t.sup)*dh;b.sup=Math.max(0,b.sup-k)}continue}
-    if(f&&!(u.brigs||[]).some(b=>b.bn&&b.bn.sup))continue;const k0=f?0:resupRate(u)*dh;if(!f&&!k0)continue;
-    for(const b of brigsOf(u)){const m=bT(b).sup,k=b.bn||f?resupRate(u,b,f)*dh:k0;if(b.sup<m)b.sup=Math.min(m,b.sup+k)}}
+    if(!f&&cutOff(u)){const mv=u.exec&&u.order&&!u.pin&&!u.refuel?speedNow(u)*BAL.supMove/1e4:0,gi=groundUse(u,'Idle'); // what moving already took this hour, as a share
+      for(const b of u.brigs){const t=bT(b),k=Math.max(0,t.use*BAL.supIdle/100+gi-mv*t.sup)*dh;b.sup=Math.max(0,b.sup-k)}continue}
+    if(f&&!(u.brigs||[]).some(b=>b.bn&&b.bn.sup))continue;const gi=f?0:groundUse(u,'Idle')*dh,k0=f?0:resupRate(u)*dh;if(!f&&!k0)continue;
+    for(const b of brigsOf(u)){const m=bT(b).sup,k=(b.bn||f?resupRate(u,b,f)*dh:k0)-gi;if(b.sup<m||k<0)b.sup=Math.max(0,Math.min(m,b.sup+k))}}
 } // supply keeps to the big roads more than orders do: per km, by class
 const SUP_W=[7,6,4.5,3.5];
 const supCache={blue:null,red:null},SUP_STALE_MS=6000;
 let depots=[],supplyOn=false,supRes={blue:null,red:null},supSig='',supSeq=0,supTimer=null,supLast=0,terrVer=0;
-const supNeed=u=>(u.brigs||[]).reduce((t,b)=>t+bT(b).use,0);
+const supNeed=u=>{const g=groundUse(u,'Use');return(u.brigs||[]).reduce((t,b)=>t+bT(b).use+g,0)}; // (marsh takes more)
 const supCol=left=>`hsl(${Math.round(120*Math.max(0,Math.min(1,left)))},80%,${dark?50:42}%)`;
 // ground a side holds: its territory plus what it has taken in attacks (kept as gains, not yet folded into territory)
 function heldTest(side){
@@ -362,7 +362,7 @@ el.addEventListener('pointerup',()=>endDdrag(true));
 el.addEventListener('pointercancel',()=>endDdrag(false));
 // what a unit cut off from supply lives on, and how long it lasts
 function idleText(u){
-  if(!cutOff(u)||inBattle().has(u.id))return'';const a=agg(u),use=a.use*BAL.supIdle/100;if(!use)return'';
+  if(!cutOff(u)||inBattle().has(u.id))return'';const a=agg(u),use=a.use*BAL.supIdle/100+a.n*groundUse(u,'Idle');if(!use)return'';
   return a.sup<=0?' It has no supply left.':` It uses up ${+use.toFixed(1)} supply an hour: ${a.sup/use<48?Math.round(a.sup/use)+' h':(a.sup/use/24).toFixed(1)+' days'} left.`;
 }
 function supplyLine(u){
