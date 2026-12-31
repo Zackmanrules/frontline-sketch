@@ -119,7 +119,7 @@ const setTpl=(b,t)=>{b.tp=t.id;setBatt(b,t.bn)};
 const BAL={loss:.6,org:8,frontDef:15,breakOrg:10,rec:3,contact:1.5,hold:35,holdOrg:5,supRec:2,fuelKm:150,fuelAtk:2,supMove:15,supSlow:25,supIdle:67,trapMin:5,trapMax:8,trapSup:10,trapStr:50,lostMin:3,lostMax:5,lostSup:5,
   // ground under a unit: % on its speed, defense, attack, breakthrough; supply a brigade uses on top, in and out of battle
   forestSpd:-25,forestDef:5,forestAtk:-5,forestBrk:-10,forestUse:0,forestIdle:0,marshSpd:-50,marshDef:-5,marshAtk:-10,marshBrk:-15,marshUse:3,marshIdle:1,
-  hillSpd:-25,hillDef:10,hillAtk:-5,hillBrk:-15,hillUse:0,hillIdle:0,mountSpd:-25,mountDef:10,mountAtk:-5,mountBrk:-15,mountUse:0,mountIdle:0,highM:10}; // highM: metres an attacker has to stand higher
+  hillSpd:-25,hillDef:10,hillAtk:-5,hillBrk:-15,hillUse:0,hillIdle:0,highM:10}; // highM: metres an attacker has to stand higher
 const STR_MP=.65,STR_SUP=.35; // strength: manpower and supply, weighted
 // (without a template it is a plain one, for normalize to place)
 const newBrig=(kind,i,t)=>{const b={id:newId(),kind,i,mp:BRIG[kind].mp,sup:BRIG[kind].sup,org:100,...(FUELED[kind]?{fuel:100}:{})};if(t)setTpl(b,t);return b};
@@ -177,7 +177,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=144;
+const BUILD=145;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -270,7 +270,7 @@ const sideName=s=>s==='blue'?'Blue':'Red';
 const userFeats=()=>feats.filter(f=>f.type!=='front');
 const snap=()=>JSON.stringify({theater:theaterId,epoch,feats:userFeats(),units,clockH,gains,terr,marks,claims,ogroups,battles,rng,nextCombatH,contacts,touching:[...touching],depots,templates,fuelKm:BAL.fuelKm});
 let saveWarned=false,holdSave=false; // holdSave: a save we couldn't restore is kept until the next real change
-const saveObj=()=>({ground:2,terrTV:{forest:TV.forest,slope:TV.hill},mpV:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,terrOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,templates,tplSel,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
+const saveObj=()=>({ground:2,terrTV:{forest:TV.forest,slope:TV.hill,mount:TV.mount},mpV:2,theater:theaterId,terrD:terrDiff(),marks,claims,ogroups,catchup:CATCHUP_H,catchupOn:CATCHUP_ON,standoff:STANDOFF_KM,breakMi:BREAK_MI,maxSlope:MAX_SLOPE,battles,rng,nextCombatH,bal:BAL,feats:userFeats(),units,side,base,baseV:2,sizeV:2,dark,optJoin,omode,mmode,fmode,roadsOn,terrOn,supplyOn,depots,imperial,unitsV:2,optJump,optBoxes,optSupHov,optSupBr,templates,tplSel,shadeOn,contacts:contacts.slice(-300),touching:[...touching],kind,size,clockH,epoch,rate,rateV:2,gains,view:[map.getCenter().lat,map.getCenter().lng,map.getZoom()]});
 const save=()=>{if(holdSave)return;try{localStorage.setItem(KEY,JSON.stringify(saveObj()))}catch(e){if(!saveWarned){saveWarned=true;flash('Could not save: the browser refused ('+e.name+'). Use Save / load to keep a copy.')}}};
 const commit=()=>{holdSave=false;past.push(snap());if(past.length>80)past.shift();future.length=0};
 const restore=s=>{const d=JSON.parse(s);templates=d.templates;if(d.fuelKm&&d.fuelKm!==BAL.fuelKm){BAL.fuelKm=d.fuelKm;balShow()}if(d.theater&&d.theater!==theaterId&&SCENARIO_DATA[d.theater]){useTheater(d.theater);epoch=d.epoch??null;supRes={blue:null,red:null};supSig='';supSeq++} // (undoing a scenario load: back to that map)

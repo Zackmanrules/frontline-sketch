@@ -71,29 +71,29 @@ function setTerrOn(on){
   document.body.classList.toggle('tvOn',on);$('terrLegend').hidden=!on;on?terrLayer.addTo(map):terrLayer.remove();
   if(was&&map.hasLayer(BASES.topo[1]))BASES.topo[1].redraw(); // with or without its own land colours
 }
-function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+'<small>Only large areas: over '+Math.round(TV.forest*100)+'% trees or 60% marsh. Hills: ground '+TV.hill+'% steep or more on average, mountains '+TV.mount+'%. A unit is in the ground under its symbol; what that does is under Balance in the battle panel. Present-day land.</small>'}
+function terrLegend(){$('terrLegend').innerHTML=[['forest','Heavy forest','.7'],['marsh','Marsh, swamp','.8'],['hill','Hills','.7'],['mount','Mountains','.8']].map(([k,n,a])=>`<span><i style="background:${tvLine()[k]?`repeating-linear-gradient(135deg,rgb(${tvLine()[k]}) 0 2px,transparent 2px ${k==='hill'?7:4}px)`:`rgba(${TV_COL[k]},${a})`}"></i>${n}</span>`).join('')+'<small>Only large areas: over '+Math.round(TV.forest*100)+'% trees or 60% marsh. Hills: ground '+TV.hill+'% steep or more on average, mountains '+TV.mount+'%, closed like water except by road. A unit is in the ground under its symbol; what that does is under Balance in the battle panel. Present-day land.</small>'}
 terrLegend();
 // the lines' colour goes with the map: light or dark
 function terrDark(){terrLegend();if(terrOn)terrLayer.redraw()}
 // new thresholds: tiles already up are painted over where they are, so the shapes shift without a blink
 function setTV(o){
-  if(o&&o.forest>=.3&&o.forest<=.95)TV.forest=+o.forest;if(o&&o.hill>=3&&o.hill<=TV.mount)TV.hill=+o.hill;
-  $('tvForest').value=Math.round(TV.forest*100);$('tvForestV').textContent=Math.round(TV.forest*100)+'%';$('tvHill').value=TV.hill;$('tvHillV').textContent=TV.hill+'%';
+  if(o&&o.forest>=.3&&o.forest<=.95)TV.forest=+o.forest;if(o&&o.mount>=12&&o.mount<=50)TV.mount=+o.mount;if(o&&o.hill>=3&&o.hill<=20)TV.hill=+o.hill;TV.mount=Math.max(TV.mount,TV.hill);
+  $('tvForest').value=Math.round(TV.forest*100);$('tvForestV').textContent=Math.round(TV.forest*100)+'%';$('tvHill').value=TV.hill;$('tvHillV').textContent=TV.hill+'%';$('tvMount').value=TV.mount;$('tvMountV').textContent=TV.mount+'%';
   terrLegend();const s=units.length&&getSel();if(s&&s.pos)panel();if(!terrOn)return;
   const due=new Set(tvJobs.map(j=>j.el)),T=terrLayer._tiles||{};
   for(const k in T){const t=T[k];if(t.loaded&&!due.has(t.el))tvJobs.push({el:t.el,z:t.coords.z,k,run:t.el.again})}
   if(tvJobs.length&&!tvBusy){tvBusy=true;setTimeout(tvRun)}
 }
 setTV();
-{const go=()=>{if(!terrOn)setTerrOn(true);setTV({forest:$('tvForest').value/100,hill:+$('tvHill').value})}; // (moving one shows the overlay)
- for(const i of['tvForest','tvHill']){$(i).oninput=go;$(i).onchange=()=>{go();save()}}
+{const go=()=>{if(!terrOn)setTerrOn(true);setTV({forest:$('tvForest').value/100,hill:+$('tvHill').value,mount:+$('tvMount').value})}; // (moving one shows the overlay)
+ for(const i of['tvForest','tvHill','tvMount']){$(i).oninput=go;$(i).onchange=()=>{go();save()}}
  $('tvReset').onclick=()=>{setTV(TV0);save()}}
 $('terrTog').onclick=()=>{setTerrOn(!terrOn);save()};
 /* ---------- what the ground does ----------
    A unit is in whatever ground lies under its symbol: that one spot, nothing about its box or its brigades' places. The
    ground changes that unit's own speed, defense, attack and breakthrough (Spd, Def, Atk, Brk: %) and what each of its
    brigades uses of supply in and out of battle (Use, Idle: added), by the numbers in BAL. Ground can be two kinds at once
-   (wooded hills): both count. The defense hills and mountains give doesn't hold against an attacker standing higher. */
+   (wooded hills): both count. Mountains are closed ground, like water (js/water.js). The defense hills give doesn't hold against an attacker standing higher. */
 const GROUND={forest:'Heavy forest',marsh:'Marsh',hill:'Hills',mount:'Mountains'},GK=Object.keys(GROUND),tvSm=new Map();
 // a cell averaged with its neighbours, as the overlay draws it: [trees, marsh, slope]
 function tvCell(x,y){
@@ -110,10 +110,16 @@ function groundAt(lat,lon){
   const g=c=>(A[c]*(1-u)+B[c]*u)*(1-v)+(C[c]*(1-u)+D[c]*u)*v,o=[],r=g(2);
   if(g(0)>=TV.forest)o.push('forest');if(g(1)>=TV.marsh)o.push('marsh');if(r>=TV.mount)o.push('mount');else if(r>=TV.hill)o.push('hill');return o;
 }
-const groundOf=u=>u.pos&&groundAt(u.pos[0],u.pos[1])||OPEN,HIGH={hill:1,mount:1};
+// mountains here? (false while the data loads)
+function mountAt(lat,lon){
+  const t=tvTile(Math.floor(lon/3)*3,Math.floor(lat/3)*3);if(!t.d)return false;
+  const x=(lon+180)/3*TV_N-.5,y=(90-lat)/3*TV_N-.5,i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;
+  return(tvCell(i,j)[2]*(1-u)+tvCell(i+1,j)[2]*u)*(1-v)+(tvCell(i,j+1)[2]*(1-u)+tvCell(i+1,j+1)[2]*u)*v>=TV.mount;
+}
+const groundOf=u=>u.pos&&groundAt(u.pos[0],u.pos[1])||OPEN,HIGH={hill:1,mount:1},asG=g=>g==='mount'?'hill':g; // (a unit on a road through mountains counts as in hills)
 // a unit's factor for one of its numbers; low: the share of those attacking it that don't stand higher
-const groundF=(u,what,low=1)=>groundOf(u).reduce((f,g)=>f*Math.max(0,1+BAL[g+what]/100*(what==='Def'&&HIGH[g]&&BAL[g+what]>0?low:1)),1);
-const groundUse=(u,what)=>groundOf(u).reduce((t,g)=>t+BAL[g+what],0); // supply, a brigade
+const groundF=(u,what,low=1)=>groundOf(u).reduce((f,g)=>{const v=BAL[asG(g)+what];return f*Math.max(0,1+v/100*(what==='Def'&&HIGH[g]&&v>0?low:1))},1);
+const groundUse=(u,what)=>groundOf(u).reduce((t,g)=>t+BAL[asG(g)+what],0); // supply, a brigade
 const groundSpeed=u=>{const f=groundF(u,'Spd');return f<1&&roadF(u)>1?(1+f)/2:f}; // a main road takes away half of the slowdown
 const groundTxt=G=>G.length?G.map((k,i)=>i?GROUND[k].toLowerCase():GROUND[k]).join(', '):'Open';
 /* the height under a unit's symbol, metres; undefined while it loads or if it can't be had */
@@ -130,7 +136,7 @@ function groundInfo(u){
   const G=groundAt(u.pos[0],u.pos[1]);if(!G){tvTile(Math.floor(u.pos[1]/3)*3,Math.floor(u.pos[0]/3)*3).p.then(()=>{if(selId===u.id)panel()});return'Ground: \u2026'}
   const o=[];for(const[k,n]of[['Spd','speed'],['Def','defense'],['Atk','attack'],['Brk','breakthrough']]){const f=k==='Spd'?groundSpeed(u):groundF(u,k);if(Math.abs(f-1)>.0005)o.push(`${n} ${pcF(f)}`)}
   const a=groundUse(u,'Use'),b=groundUse(u,'Idle');if(a||b)o.push(`supply use a brigade ${a?sgn(a)+' in battle':''}${a&&b?', ':''}${b?sgn(b)+' out of it':''}`);
-  return`Ground: <b style="color:var(--ink)">${groundTxt(G)}</b>`+((u.brigs||[]).length&&o.length?`: ${o.join(', ')}`+(G.some(g=>HIGH[g]&&BAL[g+'Def']>0)?'. The hill part of the defense doesn\u2019t count against attackers standing higher':'')+'.':'');
+  return`Ground: <b style="color:var(--ink)">${groundTxt(G)}</b>`+((u.brigs||[]).length&&o.length?`: ${o.join(', ')}`+(G.some(g=>HIGH[g]&&BAL[asG(g)+'Def']>0)?'. The hill part of the defense doesn\u2019t count against attackers standing higher':'')+'.':'');
 }
 // the data under every unit (and the heights of those in battle), loaded before it's needed
 const groundLoad=()=>{for(const u of units)if(u.pos)groundAt(u.pos[0],u.pos[1]);for(const b of activeB())for(const id of[b.def,...b.att]){const u=byId(id);if(u)unitH(u)}};

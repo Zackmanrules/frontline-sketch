@@ -354,7 +354,7 @@ const endDdrag=ok=>{
   if(!ok)return no();
   const T=toW(to),own=holds(d.side,T)||heldTest(d.side)(to[1],to[0]);
   if(!own)return no(`A depot has to stand on ground ${sideName(d.side)} holds.`);
-  const go=()=>{if(!depots.includes(d))return;if(wetLL(to))return no('That\u2019s water: put the depot on land.');
+  const go=()=>{if(!depots.includes(d))return;if(shutLL(to))return no(wetLL(to)?'That\u2019s water: put the depot on land.':'Those are mountains: put the depot on lower ground.');
     commit();d.pos=to;drawDepots();supplyTick();save();flash(`${d.name} depot moved ${dkm(map.distance(was,to)/1000,0)}. Supply routes are being worked out again.`)};
   ensureWaterLL([to],0).then(go,go);
 };

@@ -28,7 +28,7 @@ map.on('dblclick',()=>{if(tool!=='measure'||!mPts.length)return;
   finishMeasure()});
 let saveT=0;map.on('moveend',()=>{clearTimeout(saveT);saveT=setTimeout(save,600)}); // not in the same frame the map redraws
 function placeUnit(at){
-  const q=[at.lat,at.lng],go=()=>{if(wetLL(q)){flash('Units can\u2019t be placed on water.');return}placeUnitNow(at)};
+  const q=[at.lat,at.lng],go=()=>{const no=shutWhy(q);if(no){flash(`Units can\u2019t be placed ${no==='water'?'on water':'in mountains: only roads lead through them'}.`);return}placeUnitNow(at)};
   ensureWaterLL([q],0).then(go,go);
 }
 function placeUnitNow(at){
@@ -140,7 +140,7 @@ const endOext=()=>{
     const Q=L.LineUtil.simplify(r.pts.map(lp),.8),i=project(Q,arcs(Q),lp(u.pos)).i,R=[u.pos.slice(),...Q.slice(i).map(toLL)],ob=inWay(r);
     if(R.length<2||pathKm(R)<.2){flash(`Order left as drawn: ${ob} in the way.`);return}
     u.order=R;renderAll();save();
-    flash(r.stopped?`Order stops short of the ${ob}: no bridge or way round nearby.`:r.bridges?`Order crosses the water by ${r.bridges>1?r.bridges+' bridges':'a bridge'}.`:`Order goes round the ${ob}.`);
+    flash(r.stopped?`Order stops short of the ${ob}: no ${noWay(r)} or way round nearby.`:wayMsg(r));
   },()=>{});
 };
 el.addEventListener('pointerup',endOext);
@@ -153,7 +153,7 @@ el.addEventListener('pointermove',e=>{
 el.addEventListener('pointermove',e=>{
   if(!udrag)return;
   const d=map.mouseEventToLayerPoint(e).subtract(udrag.p0),dist=Math.hypot(d.x,d.y),{u,o}=udrag;
-  if(!udrag.moved){if(dist<4)return;udrag.moved=true;commit();selId=u.id;el.classList.add('bending')}
+  if(!udrag.moved){if(dist<4)return;udrag.moved=true;ensureWaterLL([u.pos],.5).catch(()=>{});commit();selId=u.id;el.classList.add('bending')}
   u.pos=toLL(udrag.start.add(d));
   if(o){
     // join the old route at the point nearest the unit's new spot, drop what's behind it,
@@ -229,9 +229,9 @@ const endUdrag=()=>{
   if(moved&&merge&&mergeInto(u,merge)){quietUntil=Date.now()+300;renderAll();save();return}
   if(moved&&!target&&udrag0.edge){const f=makeEdgeFront(u.side,udrag0.edge.Q);feats.push(f);const P=f.pts.map(lp),A=arcs(P);
     target=sectorFor(u,f,A[A.length-1]/2);if(!target)feats.pop()}
-  if(moved&&!target&&wetLL(u.pos)){
+  if(moved&&!target&&shutLL(u.pos)){const no=shutWhy(u.pos);
     const w=udrag0.was;u.pos=w.pos;u.order=w.order;u.sector=w.sector;past.pop();
-    flash('Units can\u2019t stand on water.');quietUntil=Date.now()+300;renderAll();return}
+    flash(no==='water'?'Units can\u2019t stand on water.':'Units can\u2019t stand in mountains: only roads lead through them.');quietUntil=Date.now()+300;renderAll();return}
   if(moved){
     if(target){
       // assign the sector and park the unit just behind the middle of it
@@ -243,7 +243,7 @@ const endUdrag=()=>{
         if(o.u.order)o.u.order[0]=o.u.pos;drawUnit(o.u)}
       const Q=subPath(P,arc,s1,s2),mid=subPath(P,arc,(s1+s2)/2,(s1+s2)/2)[0];
       let S=behind([Q[0],mid,Q[Q.length-1]],f,38)[1];
-      for(const d of[24,56,80,110]){if(!wetLL(toLL(S)))break;S=behind([Q[0],mid,Q[Q.length-1]],f,d)[1]}
+      for(const d of[24,56,80,110]){if(!shutLL(toLL(S)))break;S=behind([Q[0],mid,Q[Q.length-1]],f,d)[1]}
       const msg=`${dkm(pathKm(Q.map(ll)))} of ${frontName(f)}`+(others.length?`, sharing it with ${others.map(o=>uName(o.u)).join(', ')}`:'');
       if(optJump){delete u.going;u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);flash(`${uName(u)} now holds ${msg}.`)}
       else{toSector(u,udrag0.was.pos,toLL(S));o=null;flash(`${uName(u)} is heading for its sector: ${msg}.`)}
@@ -257,7 +257,7 @@ const endUdrag=()=>{
     const was=u.order;routeOrderOverWater(was).then(r=>{if(u.order!==was||(!r.bridges&&!r.round&&!r.stopped))return;
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);P[0]=u.pos.slice();
       if(P.length<2||pathKm(P)<.2){u.order=null;flash(`Order cancelled: ${inWay(r)} in the way.`)}else u.order=P;
-      if(r.stopped)flash(`Order stops short: ${inWay(r)} with no bridge or way round nearby.`);renderAll();save()},()=>{})}
+      if(r.stopped)flash(`Order stops short: ${inWay(r)} with no ${noWay(r)} or way round nearby.`);renderAll();save()},()=>{})}
   selId=u.id;quietUntil=Date.now()+300;renderAll();if(moved)save();
 };
 el.addEventListener('pointerup',endUdrag);
@@ -532,7 +532,7 @@ el.addEventListener('pointermove',e=>{
   pushGuarded(stroke,p,orderUnit?null:strokeOb,q=>temp.addLatLng(ll(q)));
   if(orderUnit)orderPreview();
   if(orderPin)showPinTarget(orderUnit,stroke.map(toLL));
-  else if(orderUnit&&wetLL(toLL(p)))$('hint').textContent='Over water: carry on to the far shore and the order will find a bridge or a way round.';
+  else if(orderUnit){const no=shutWhy(toLL(p));if(no)$('hint').textContent=no==='water'?'Over water: carry on to the far shore and the order will find a bridge or a way round.':'Mountains: carry on past them and the order will find a road through or a way round.'}
 });
 const finish=e=>{
   if(!stroke||mpan)return;
@@ -557,9 +557,9 @@ const finish=e=>{
     routeOrderOverWater(raw).then(r=>{
       if(!r.bridges&&!r.round&&!r.stopped){set(raw);return}
       const P=L.LineUtil.simplify(r.pts.map(lp),.8).map(toLL);
-      const ob=inWay(r),why=r.stopped==='ends'?`it ends on ${ob}`:'there\u2019s no bridge or way round nearby';
+      const ob=inWay(r),why=r.stopped==='ends'?`it ends ${r.end}`:`there\u2019s no ${noWay(r)} or way round nearby`;
       if(P.length<2||pathKm(P)<.2){flash(`${ob[0].toUpperCase()+ob.slice(1)} in the way, and ${why}.`);return}
-      set(P,r.stopped?`Order stops short of the ${ob}: ${why}.`:r.bridges?`Order crosses the water by ${r.bridges>1?r.bridges+' bridges':'a bridge'}${r.steep?' and goes round steep ground':''}.`:`Order goes round the ${ob}.`);
+      set(P,r.stopped?`Order stops short of the ${ob}: ${why}.`:wayMsg(r));
     },()=>set(raw));
     return;
   }
@@ -648,7 +648,7 @@ function endDline(){
   // the unit stands just behind the middle of its line
   const arc=arcs(P),tot=arc[arc.length-1],mid=subPath(P,arc,tot/2,tot/2)[0],i=Math.max(1,project(P,arc,mid).i);
   let S=behind([P[i-1],mid,P[i]],f,38)[1];
-  for(const k of[24,56,80]){if(!wetLL(toLL(S)))break;S=behind([P[i-1],mid,P[i]],f,k)[1]}
+  for(const k of[24,56,80]){if(!shutLL(toLL(S)))break;S=behind([P[i-1],mid,P[i]],f,k)[1]}
   const msg=`${dkm(pathKm(f.pts))} defensive line`;
   if(optJump){delete u.going;u.pos=toLL(S);u.order=null;u.exec=false;flash(`${uName(u)} now holds a ${msg}.`)}
   else{toSector(u,u.pos.slice(),toLL(S));if(!running)setRunning(true);flash(`${uName(u)} is heading for its ${msg}.`)}

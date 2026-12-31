@@ -294,10 +294,10 @@ function resolve(b){
     b.done={t:clockH,...(gone.length?{gone}:{}),result:['The attack ran out of steam and stopped.',...say].join(' ')}}
 }
 /* beaten in defense: straight away from those that beat it, RETREAT_KM, if that doesn't lead over ground that was the
-   enemy's to begin with (or into water); otherwise, and for a surrounded unit, wherever it may go. Returns the km (0: it stays) */
+   enemy's to begin with (or into water or mountains); otherwise, and for a surrounded unit, wherever it may go. Returns the km (0: it stays) */
 function retreat(D,As,trap){
   const W=toW(D.pos),m=As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]),to=add(W,unit(sub(W,m)),RETREAT_KM*1000*kAt(W));
-  if(trap||wetLL(fromW(to))||ontoEnemy(D.side,W,to))return fallAway(D,As,trap);
+  if(trap||wetLL(fromW(to))||mountWay(W,to)||ontoEnemy(D.side,W,to))return fallAway(D,As,trap);
   D.sector=null;delete D.going;D.retreat=true;D.order=[D.pos.slice(),fromW(to)];D.exec=true;return RETREAT_KM;
 }
 // does the way from W to `to` (mercator) lead over ground that was the enemy's to begin with? (not counting what the attack
@@ -351,8 +351,8 @@ const spent=u=>agg(u).str*100<=BAL.trapStr;
 function fallWays(u,max,trap,see){
   const W=toW(u.pos),k=kAt(W),own=heldTest(u.side),was=gains[other(u.side)]||[],gray=grayTest();
   const ok=q=>{const g=fromW(q);return own(g[1],g[0])||inMP(q,was)||!trap&&gray(q)},in0=ok(W),g0=!in0&&gray(W);
-  for(let i=0;i<72;i++){const t=i/36*Math.PI,v=[Math.cos(t),Math.sin(t)];let on=in0;
-    for(let d=200;d<=max*1000;d+=200){const q=add(W,v,d*k),o=ok(q);
+  for(let i=0;i<72;i++){const t=i/36*Math.PI,v=[Math.cos(t),Math.sin(t)];let on=in0,low=!mtLL(fromW(W));
+    for(let d=200;d<=max*1000;d+=200){const q=add(W,v,d*k),o=ok(q),mt=mtLL(fromW(q));if(mt&&low)break;low=low||!mt; // (not into mountains, but out of them)
       if(!o&&(on||d>FALL_OUT||gray(q)!==g0))break;on=on||o;if(see(q,d,v,o)===false)break}}
 }
 // to the spot furthest from its enemies, best straight away from those that beat it, and not in no-man's land if there's another
@@ -360,7 +360,7 @@ function fallAway(D,As,trap){
   const gray=grayTest(),W=toW(D.pos),k=kAt(W),foes=units.filter(e=>e.side!==D.side&&(e.brigs||[]).length).map(e=>toW(e.pos)),near=q=>foes.reduce((m,e)=>Math.min(m,len(sub(q,e))/k),2*RETREAT_KM*1000);
   const away=unit(sub(W,As.map(A=>toW(A.pos)).reduce((s,q)=>add(s,q,1/As.length),[0,0]))),n0=near(W);let best=null;
   fallWays(D,RETREAT_KM,trap,(q,d,v,o)=>{const n=near(q);if(n<Math.min(n0*.8,3000))return false; // not through them
-    const s=n-n0+d*.3*(v[0]*away[0]+v[1]*away[1])-(!trap&&gray(q)?20000:0);if(o&&n>n0+500&&(!best||s>best.s)&&!wetLL(fromW(q)))best={s,q,d}});
+    const s=n-n0+d*.3*(v[0]*away[0]+v[1]*away[1])-(!trap&&gray(q)?20000:0);if(o&&n>n0+500&&(!best||s>best.s)&&!shutLL(fromW(q)))best={s,q,d}});
   D.sector=null;delete D.going;
   if(best){D.retreat=true;D.exec=true;D.order=[D.pos.slice(),fromW(best.q)];return best.d/1000}
   // it stays where it is, still in their way: the winners go on past it (a new order can take it on again)
@@ -372,7 +372,7 @@ const beaten=(A,D)=>{const b=A.beat,e=b&&b.d===D.id&&A.order&&A.order[A.order.le
 function trapBack(A,D){
   const db=boxOf(D),p0=A.pos,W=toW(p0);A.order=null;A.exec=false;A.going=false;if(!db)return;
   const clear=q=>{A.pos=fromW(q);const ab=boxOf(A);A.pos=p0;return!ab||!boxesTouch(ab,db)};if(clear(W))return;
-  let best=null;fallWays(A,RETREAT_KM,true,(q,d,v,o)=>{if(best&&d>=best.d)return false;if(o&&clear(q)&&!wetLL(fromW(q)))best={q,d}});
+  let best=null;fallWays(A,RETREAT_KM,true,(q,d,v,o)=>{if(best&&d>=best.d)return false;if(o&&clear(q)&&!shutLL(fromW(q)))best={q,d}});
   if(best){A.retreat=true;A.exec=true;A.order=[p0.slice(),fromW(best.q)]}
 }
 /* a beaten attacker stays where it is, its order dropped; it only steps back (straight away from where it met the enemy's
@@ -387,7 +387,7 @@ function fallBack(A,D){
   let to=d?add(W,v,(d+200)*k):W;
   const gray=grayTest();if(gray(W)||gray(to))to=homeSpot(A.side,W,clear)||to;
   if(to===W)return;
-  if(ontoEnemy(A.side,W,to)){trapBack(A,D);return}
+  if(ontoEnemy(A.side,W,to)||mountWay(W,to)){trapBack(A,D);return}
   A.retreat=true;A.exec=true;A.order=[p0.slice(),fromW(to)];
 }
 // is a point (mercator) in no-man's land: in the theater, held or taken by neither side?
@@ -397,14 +397,14 @@ function grayTest(){const b=heldTest('blue'),r=heldTest('red');
    cross the enemy's; further in if ok(q) says it isn't clear yet, or it's in water. Null if there's none within 30 km */
 const HOME_KM=1;
 function homeSpot(side,W,ok){
-  const k=kAt(W),foe=heldTest(other(side)),hit=q=>{const g=fromW(q);return foe(g[1],g[0])},st=200*k;
+  const k=kAt(W),foe=heldTest(other(side)),inM=mtLL(fromW(W)),hit=q=>{const g=fromW(q);return foe(g[1],g[0])},st=200*k;
   let ways=[];for(let i=0;i<72;i++){const t=i/36*Math.PI;ways.push([Math.cos(t),Math.sin(t)])}
   for(let r=0;r<=30000*k&&ways.length;r+=st){
-    ways=ways.filter(w=>!hit(add(W,w,r)));
+    ways=ways.filter(w=>{const q=add(W,w,r);return!hit(q)&&(inM||!mtLL(fromW(q)))});
     // of the ways that get there first, the one straightest into its ground (it holds the most on both sides of the spot)
     const own=ways.filter(w=>holds(side,add(W,w,r)));if(!own.length)continue;
     const m=own.reduce((t,w)=>add(t,w),[0,0]),w=own.reduce((x,y)=>y[0]*m[0]+y[1]*m[1]>x[0]*m[0]+x[1]*m[1]?y:x);let far=null;
-    for(let x=HOME_KM*1000*k;x<=8000*k;x+=st){const q=add(W,w,r+x);if(!holds(side,q))break;if(!ok(q))continue;far=far||q;if(!wetLL(fromW(q)))return q}
+    for(let x=HOME_KM*1000*k;x<=8000*k;x+=st){const q=add(W,w,r+x);if(!holds(side,q))break;if(!ok(q)||mtLL(fromW(q)))continue;far=far||q;if(!wetLL(fromW(q)))return q}
     if(far)return far;
     ways=ways.filter(w=>!own.includes(w)); // too thin a strip there: look on
   }
@@ -541,9 +541,9 @@ const BAL_UI=[['loss','Losses at even odds','% of engaged men / update',0,10,.1]
   ['breakOrg','Breaks at organisation','',0,90,1],['rec','Organisation recovery out of battle','/ update',0,50,1],['hold','Holding attack: intensity, both sides','% of a full battle',5,100,5],['holdOrg','Holding attack ends at organisation','',0,90,1],['trapMin','Surrounded and beaten: men lost, at least','%',0,100,1],['trapMax','Surrounded and beaten: men lost, at most','%',0,100,1],['trapSup','Surrounded and beaten: supply lost','%',0,100,1],['trapStr','Surrounded and beaten: destroyed at strength','% or less',0,100,1],['lostMin','Beaten: men lost, at least','%',0,100,1],['lostMax','Beaten: men lost, at most','%',0,100,1],['lostSup','Beaten: supply lost','%',0,100,1],['supRec','Support battalion: supply recovery in battle','a battalion / hour',0,50,1],['fuelKm','Fuel: range on a full tank (set by the scenario)','km',10,1000,10],['fuelAtk','Fuel used attacking','% of a tank / hour',0,50,.5],['supMove','Supply used moving','% per 100 km',0,100,1],['supIdle','Supply used out of battle when cut off from supply','% of use in battle',0,200,1],['supSlow','Infantry slowdown with no supply left','%',0,90,1],['contact','Contact distance','km',.2,10,.1]];
 $('bBal').innerHTML=BAL_UI.map(([k,l,u,mn,mx,st])=>`<label class="num">${l} <input type="number" data-bal="${k}" min="${mn}" max="${mx}" step="${st}"> ${u}</label>`).join('');
 const GCOL=[['Spd','Speed %'],['Def','Defense %'],['Atk','Attack %'],['Brk','Break\u00adthrough %'],['Use','Supply in battle'],['Idle','Supply out of battle']];
-$('bBal').insertAdjacentHTML('beforeend','<table class="gtab"><caption>Ground a unit stands on (under its symbol). Supply is per brigade, on top of what it uses anyway. Main roads halve the slowdown.</caption><tr><th></th>'+GCOL.map(c=>`<th>${c[1]}</th>`).join('')+'</tr>'+
-  GK.map(g=>`<tr><th>${GROUND[g]}</th>${GCOL.map(([w,n])=>`<td><input type="number" data-bal="${g+w}" ${w==='Use'||w==='Idle'?'min="0" max="50" step="1"':'min="-95" max="200" step="5"'} aria-label="${GROUND[g]}: ${n.replace('\u00ad','').toLowerCase()}"></td>`).join('')}</tr>`).join('')+'</table>'+
-  '<label class="num">Hills and mountains give no defense against an attacker standing higher by <input type="number" data-bal="highM" min="0" max="500" step="5"> m or more</label>');
+$('bBal').insertAdjacentHTML('beforeend','<table class="gtab"><caption>Ground a unit stands on (under its symbol). Supply is per brigade, on top of what it uses anyway. Main roads halve the slowdown. Mountains are closed, like water: units only go through by road, where they count as in hills.</caption><tr><th></th>'+GCOL.map(c=>`<th>${c[1]}</th>`).join('')+'</tr>'+
+  GK.filter(g=>g!=='mount').map(g=>`<tr><th>${GROUND[g]}</th>${GCOL.map(([w,n])=>`<td><input type="number" data-bal="${g+w}" ${w==='Use'||w==='Idle'?'min="0" max="50" step="1"':'min="-95" max="200" step="5"'} aria-label="${GROUND[g]}: ${n.replace('\u00ad','').toLowerCase()}"></td>`).join('')}</tr>`).join('')+'</table>'+
+  '<label class="num">Hills give no defense against an attacker standing higher by <input type="number" data-bal="highM" min="0" max="500" step="5"> m or more</label>');
 const balShow=()=>document.querySelectorAll('[data-bal]').forEach(i=>i.value=BAL[i.dataset.bal]);
 $('bBal').addEventListener('change',e=>{const k=e.target.dataset.bal;if(!k)return;const d=BAL_UI.find(x=>x[0]===k)||[k,,,+e.target.min,+e.target.max];BAL[k]=Math.max(d[3],Math.min(d[4],+e.target.value||0));e.target.value=BAL[k];save();renderAll();battlesUi()});
 $('cloglist').addEventListener('click',e=>{const r=e.target.closest('[data-battle]');if(r)openBattle(r.dataset.battle);const c=e.target.closest('[data-contact]'),x=c&&contacts.find(k=>k.id===c.dataset.contact);if(x)map.panTo(x.at)});
