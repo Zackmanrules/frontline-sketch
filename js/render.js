@@ -330,11 +330,11 @@ function patchKids(a,b){
 }
 function statsPanel(u){
   const box=$('upStats'),a=agg(u),gN=groundTxt(groundOf(u)),gU=(u.brigs||[]).length?groundUse(u,'Use'):0,gr=f=>f!==1&&f?hrow(gN,`×${+f.toFixed(3)}`):'',sf=u.sector&&feats.find(x=>x.id===u.sector.front);
-  const sr=supRes[u.side]&&supRes[u.side].units.get(u.id),supMi=sr&&sr.conn?L.latLng(sr.conn[0]).distanceTo(sr.conn[1])/1609.34:null,
+  const sl=supUse(u),hr='<small>an hour</small>',sr=supRes[u.side]&&supRes[u.side].units.get(u.id),supMi=sr&&sr.conn?L.latLng(sr.conn[0]).distanceTo(sr.conn[1])/1609.34:null,
     fighting=inBattle().has(u.id),rates=sr&&sr.ok?(u.brigs||[]).map(b=>+resupRate(u,b,fighting).toFixed(1)):[],r0=Math.min(...rates),r1_=Math.max(...rates),
     resup=!rates.length||!r1_?(fighting?'none in battle':'none'):`${r0<r1_?r0+' to ':''}${r1_}<small>a brigade an hour</small>`,
     bn=f=>{const v=a.ws.reduce((t,[b])=>t+(b.bn?f(bT(b),BRIG[b.kind]):0)*bT(b).mp,0)/(a.mpM||1);return v?hrow('of which battalions',`+${+v.toFixed(1)}`):''};
-  const key=resup+'|'+(supMi==null?'':supMi.toFixed(1))+'|'+u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,Math.round(b.sup),b.org,Math.ceil(b.fuel||0),battTxt(b.bn)].join()).join(';');
+  const key=[sl.idle,sl.move,gN,gU,speedNow(u),rvF(u),u.exec&&fording(u)].map(v=>typeof v==='number'?v.toFixed(1):v).join()+'|'+resup+'|'+(supMi==null?'':supMi.toFixed(1))+'|'+u.id+'|'+u.kind+'|'+friendlyAt(u)+'|'+a.onFront+'|'+(sf?sectorKm(u,sf).toFixed(1):'')+'|'+brigsOf(u).map(b=>[b.mp,Math.round(b.sup),b.org,Math.ceil(b.fuel||0),battTxt(b.bn)].join()).join(';');
   if(box.dataset.k===key)return; // unchanged: keep the DOM (and any open hover) as it is
   box.dataset.k=key;
   if(!a.n){box.innerHTML=`<p class="note">Headquarters: no troops of its own, and nothing under its command yet.</p>`;return}
@@ -344,7 +344,7 @@ function statsPanel(u){
   const lowW=a.ws.some(x=>x[2]<.65),held=sf?sectorKm(u,sf):0,r1=v=>Math.round(v*10)/10;
   patch(box,u.id,(RANK[u.size]===3?`<p class="note" style="margin:0 0 6px">Totals of everything this headquarters commands.</p>`:RANK[u.size]===2&&!(u.brigs||[]).length?`<p class="note" style="margin:0 0 6px">Every brigade is detached: totals of the brigades it commands.</p>`:'')+`<div class="stats${a.fuel==null?'':' ten'}">`+[
     tile('Manpower',`${num(a.mp)}${P(pct(a.mp,a.mpM))}`,per(b=>`${num(b.mp)}<small>of ${num(bT(b).mp)}</small>`)+`<p>Losses come out of the brigades in the fight.</p>`),
-    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used per combat update',`${a.use+a.n*gU}`)+(gU?hrow(`${gN}, included`,`+${a.n*gU}`):'')+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)),
+    tile('Supply',`${num(a.sup)}${P(pct(a.sup,a.supM))}`,per(b=>`${num(b.sup)}<small>of ${num(bT(b).sup)}</small>`)+hrow('Used in battle',`${r1(a.use+a.n*gU)}`)+(gU?hrow(`${gN}, included`,`+${a.n*gU}`):'')+hrow('Used out of battle',`${r1(sl.idle)}${hr}`)+hrow('Used on the move',`${r1(sl.move)}${hr}`)+hrow('Resupply',resup)+hrow('Distance to supply road',supMi==null?'none':`${dk(supMi*KM_MI)}<small>${DU()}</small>`)+(sl.linked?'<p>Linked to a depot, it only draws on its own stock in battle and on the move.</p>':'')),
     ...(a.fuel==null?[]:[tile('Fuel',`${Math.ceil(a.fuel)}<small>%</small>`,a.ws.filter(([b])=>FUELED[b.kind]).map(([b])=>hrow(brigName(u,b),`${Math.ceil(b.fuel)}%`)).join('')+hrow('Range left',dkm(a.fuel/100*BAL.fuelKm,0))+hrow('Refueling, when stopped',fr?`${+fr.toFixed(1)}%<small>an hour</small>`:'none')+
       `<p>Driving and attacking use it, defending doesn\u2019t. The emptier the tank the slower: half speed at 50%, a quarter when dry. A unit that runs dry stops to fill up if supply reaches it. Empty: attack and breakthrough halved, defense unchanged.</p>`)]),
     tile('Strength',`${str}<small>%</small>`,hrow('Manpower',`${pct(a.mp,a.mpM)}%<small>× ${STR_MP}</small>`)+hrow('Supply',`${pct(a.sup,a.supM)}%<small>× ${STR_SUP}</small>`)+`<p>Scales attack, breakthrough and defense. Below 65% it also narrows the front a brigade can hold.</p>`),

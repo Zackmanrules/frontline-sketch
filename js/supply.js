@@ -360,6 +360,15 @@ const endDdrag=ok=>{
 };
 el.addEventListener('pointerup',()=>endDdrag(true));
 el.addEventListener('pointercancel',()=>endDdrag(false));
+/* what a unit (or those a headquarters commands) uses an hour out of battle: {idle: standing still, move: marching at its
+   speed here}. Linked to a depot, standing still is covered; cut off, a marching unit uses whichever is more (see resupply) */
+function supUse(u){
+  const o={idle:0,move:0,linked:true},one=x=>{
+    if(!(x.brigs||[]).length){if(RANK[x.size]>1)kids(x).forEach(one);return}
+    const cut=cutOff(x),gi=groundUse(x,'Idle'),v=speedNow(x)*BAL.supMove/1e4;if(cut||!supRes[x.side]?.units.get(x.id)?.ok)o.linked=false;
+    for(const b of x.brigs){const t=bT(b),i=t.use*BAL.supIdle/100+gi;o.idle+=i;o.move+=cut?Math.max(i,v*t.sup):v*t.sup+gi}};
+  one(u);return o;
+}
 // what a unit cut off from supply lives on, and how long it lasts
 function idleText(u){
   if(!cutOff(u)||inBattle().has(u.id))return'';const a=agg(u),use=a.use*BAL.supIdle/100+a.n*groundUse(u,'Idle');if(!use)return'';
