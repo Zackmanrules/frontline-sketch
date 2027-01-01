@@ -264,10 +264,11 @@ el.addEventListener('pointerup',endUdrag);
 el.addEventListener('pointercancel',endUdrag);
 
 /* ---------- drag a line to bend / stretch ---------- */
+// (fronts only when asked for: they're bent with the Frontline tool, not the Move tool)
 function nearestLine(p,maxD,only){
   let best=null,bd=maxD;
   for(let k=feats.length-1;k>=0;k--){
-    if(only&&feats[k].type!==only||!only&&(feats[k].type==='dfront'||feats[k].type==='efront'))continue;
+    if(only&&feats[k].type!==only||!only&&(feats[k].type==='front'||feats[k].type==='dfront'||feats[k].type==='efront'))continue;
     const f=feats[k],pts=f.pts.map(lp),P=f.type==='zone'?pts.concat([pts[0]]):pts;
     for(let i=1;i<P.length;i++){
       const a=P[i-1],b=P[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
