@@ -20,7 +20,7 @@ function setTool(t){
   const un=t!=='pan'&&t!=='order'&&unpick();
   if(un||t!=='pan'&&selId){selId=null;renderAll()}
 }
-function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));brigEdUi();save()}
+function setSide(s){const was=side;side=s;if(was!==s){if(unpick())renderAll();battleMarks()}document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));brigEdUi();save()}
 function setBase(b){
   for(const[k,[,layer]]of Object.entries(BASES))k===b?layer.addTo(map):layer.remove();
   base=b;document.querySelectorAll('[data-base]').forEach(x=>x.classList.toggle('on',x.dataset.base===b));

@@ -1,6 +1,6 @@
 /* ---------- several units at once ----------
    Right-drag on empty ground (Move tool, and Order tool in draw mode) boxes units in: `picked` holds their ids, two or
-   more, of one side; corps are left out, they only organise. Picking any one thing (selId) ends it (see renderAll).
+   more, of the player's side (the one being drawn for); corps are left out, they only organise. Picking any one thing (selId) ends it (see renderAll).
    Dragged with the Move tool in instant mode they go to a front (each to its own stretch) or are set down together; an
    order drawn from one of them is an order for all. */
 const BAR_MAX=6,CORPS_MAX=4;
@@ -22,8 +22,7 @@ function startBox(e){
 }
 const boxHas=()=>{
   const a=pbox.p0,b=pbox.p,x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),y0=Math.min(a.y,b.y),y1=Math.max(a.y,b.y);
-  const In=units.filter(u=>{if(u.size==='XXX')return false;const q=map.latLngToContainerPoint(u.pos);return q.x>=x0&&q.x<=x1&&q.y>=y0&&q.y<=y1});
-  const mine=In.filter(u=>u.side===side);return mine.length?mine:In; // both sides in it: the one you're drawing for
+  return units.filter(u=>{if(u.side!==side||u.size==='XXX')return false;const q=map.latLngToContainerPoint(u.pos);return q.x>=x0&&q.x<=x1&&q.y>=y0&&q.y<=y1});
 };
 el.addEventListener('pointermove',e=>{
   if(!pbox)return;const b=pbox;b.p=map.mouseEventToContainerPoint(e);

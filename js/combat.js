@@ -398,10 +398,10 @@ function fallBack(A,D){
 }
 /* calling off an attack (Shift-click on the battle's icon, Move tool): only the player's own. Those assaulting step back
    CALL_KM, or as far as it takes to be out of the defender's box, with no extra losses; those pinning stay on their front. */
-const PLAYER='blue',CALL_KM=1.5; // (both sides can still be given orders, for testing)
+const CALL_KM=1.5; // (the player is the side being drawn for)
 function callOff(id){
   const b=activeB().find(x=>x.id===id);if(!b)return;
-  if(b.side!==PLAYER){flash(`Only your own attacks can be called off: ${sideName(b.side)} is attacking here.`);return}
+  if(b.side!==side){flash(`Only your own attacks can be called off: ${sideName(b.side)} is attacking here.`);return}
   commit();const D=byId(b.def),pins=new Set(b.pins||[]),As=b.att.map(byId).filter(Boolean);
   b.done={t:clockH,result:`The attack on ${bName(b,b.def)} was called off.`};
   for(const A of As){if(pins.has(A.id))dropPin(A);else if(!A.retreat)stepBack(A,D)}
@@ -487,7 +487,7 @@ function battleMarks(){
     if(A&&D){const p=lp(A.pos),q=lp(D.pos),l=Math.hypot(q.x-p.x,q.y-p.y);if(l>1)ax=[(q.x-p.x)/l,(q.y-p.y)/l]}
     const free=q=>U.every(v=>Math.abs(v.x-q.x)>54*s||Math.abs(v.y-q.y)>44*s)&&put.every(v=>Math.abs(v.x-q.x)>50*s||Math.abs(v.y-q.y)>40*s);
     const at=[0,30,-30,60,-60,90,-90].map(d=>L.point(P.x-ax[1]*d*s,P.y+ax[0]*d*s)).find(free)||P;put.push(at);
-    const t=tide(b),cA=COL[b.side],cD=COL[other(b.side)],txt=`${b.att.map(id=>bName(b,id)).join(', ')} vs ${bName(b,b.def)}${holdOnly(b)?' (holding attack)':''}\n${t.status}\nOrganisation ${t.oA} / ${t.oD}. Click for the battle.${b.side===PLAYER?' Shift-click with the Move tool to call off the attack.':''}`;
+    const t=tide(b),cA=COL[b.side],cD=COL[other(b.side)],txt=`${b.att.map(id=>bName(b,id)).join(', ')} vs ${bName(b,b.def)}${holdOnly(b)?' (holding attack)':''}\n${t.status}\nOrganisation ${t.oA} / ${t.oD}. Click for the battle.${b.side===side?' Shift-click with the Move tool to call off the attack.':''}`;
     let m=bMarks.get(b.id);
     if(!m){m=L.marker(b.at,{keyboard:false,zIndexOffset:2000,icon:L.divIcon({className:'bmk',iconSize:[46,38],iconAnchor:[23,19],html:`<div>${SWORDS}<span><i></i><i></i></span></div>`})}).addTo(map);
       m.getElement().dataset.bm=b.id;bMarks.set(b.id,m)}
