@@ -84,6 +84,7 @@ el.addEventListener('pointerdown',e=>{
   if((tool!=='pan'&&tool!=='unit')||e.button!==0||space||e.target.closest('.leaflet-control'))return;
   const u=unitAt(e);if(!u)return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
+  if(tool==='pan'&&e.shiftKey){escHeld=true;pickMore(u);return} // Shift: one more (or one less) selected
   if(tool==='pan'&&mmode==='order'){startOrder(u,e,true);return} // order move: draw its path, executed on release
   if(tool==='pan'&&isGroup(u)){startGdrag(u,e);return}
   let o=null;
@@ -506,10 +507,8 @@ function passedAll(u){commit();u.order=null;u.exec=false;delete u.pin;delete u.g
 function orderPreview(){if(!stroke||!orderUnit||!temp)return;const P=fromHere(stroke,lp(orderUnit.pos));temp.setLatLngs(P.map(ll));groupPreview(P)}
 function startOrder(u,e,go){
   orderGroup=isGroup(u)?pickedUnits():null; // one of several selected: an order for them all
-  if(orderGroup&&e.shiftKey&&!go&&tool==='order'){orderGroup=null;flash('Holding attacks are given one unit at a time.');return}
   orderUnit=u;orderBtn=e.button;orderGo=go;stroke=[lp(u.pos)];
-  orderPin=e.shiftKey&&!go&&tool==='order'&&omode==='draw'; // Shift: a holding attack
-  if(orderPin&&!onSector(u))flash('A holding attack needs a unit that holds a stretch of front.');
+  orderPin=e.shiftKey&&!go&&tool==='order'&&omode==='draw'; // Shift: a holding attack, if it's dragged (a click: one more selected)
   temp=L.polyline([u.pos],{color:COL[u.side],weight:4,dashArray:go?null:'9 6'}).addTo(map);
 }
 el.addEventListener('pointerdown',e=>{
@@ -518,10 +517,10 @@ el.addEventListener('pointerdown',e=>{
     const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14,'front');if(!f)return;
     e.preventDefault();splitFront(f,p);return;
   }
-  if((tool==='order'&&e.button===0)||e.button===2){
+  if((tool==='order'&&e.button===0)||e.button===2||(tool==='pan'&&e.button===0&&e.shiftKey)){
     const u=unitAt(e);
-    if(!u){ // right-drag from empty ground: a box to select units (with Shift, in order-move mode, a defensive line)
-      if(e.button===2){if((e.shiftKey||e.altKey)&&tool==='pan'&&mmode==='order')startDline(e);else if(tool==='pan'||tool==='order')startBox(e)}
+    if(!u){ // right-drag from empty ground: a box to select units (Shift adds to the selection, and does it with the left button too; with Ctrl, in order-move mode, a defensive line)
+      if(e.button===2||e.shiftKey){if(e.button===2&&(e.ctrlKey||e.altKey)&&tool==='pan'&&mmode==='order')startDline(e);else if(tool==='pan'||tool==='order')startBox(e)}
       else flash('Start the arrow on a unit.');return}
     e.preventDefault();el.setPointerCapture(e.pointerId);
     startOrder(u,e,false);
@@ -549,12 +548,14 @@ const finish=e=>{
   if(orderUnit){
     const u=orderUnit,go=orderGo,us=orderGroup;orderUnit=orderGroup=null;orderGo=false;endGroupPreview();
     if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<20){
+      if(pin){quietUntil=Date.now()+300;pickMore(u);return}
       if(orderBtn===2&&u.order){commit();u.order=null;selId=u.id;renderAll();save();flash('Order cancelled.')}
       else if(go){selId=u.id;renderAll()} // a click in order-move mode just selects the unit
       return;
     }
     pts=L.LineUtil.simplify(fromHere(drawn,lp(u.pos)),1.8);
     if(pts.length<2){passedAll(u);return}
+    if(us&&pin){flash('Holding attacks are given one unit at a time.');return}
     if(us){quietUntil=Date.now()+300;groupOrder(us,u,chaikin(pts,false),go);return}
     const raw=chaikin(pts,false).map(toLL);raw[0]=u.pos.slice();
     const now=P=>{const Q=fromHere(P.map(lp),lp(u.pos),false).map(toLL);Q[0]=u.pos.slice();return Q}; // (it may have moved on while a way over water was found)
@@ -583,14 +584,14 @@ const finish=e=>{
 };
 el.addEventListener('pointerup',finish);
 
-/* ---------- defensive lines (Move tool, order mode: Shift + right-drag on the map) ----------
+/* ---------- defensive lines (Move tool, order mode: Ctrl + right-drag on the map) ----------
    The selected unit's own front: drawn on ground its side holds (or has taken), at most its frontage long. It holds it
    as a sector, like a stretch of a front, facing the enemy's side; the unit marches there straight away. It doesn't
    break open like a front: if the unit is beaten (or leaves it), the line is gone. */
 let dline=null;
 function startDline(e){
   const u=getSel();
-  if(!u||u.type||!(u.brigs||[]).length){flash('Select a unit first, then Shift + right-drag on the map to draw its defensive line.');return}
+  if(!u||u.type||!(u.brigs||[]).length){flash('Select a unit first, then Ctrl + right-drag on the map to draw its defensive line.');return}
   const p=map.mouseEventToLayerPoint(e),own=heldTest(u.side),q=toLL(p);
   if(!own(q[1],q[0])){flash('A defensive line goes on ground your side holds or has taken.');return}
   e.preventDefault();el.setPointerCapture(e.pointerId);

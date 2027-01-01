@@ -237,5 +237,5 @@ el.addEventListener('pointerdown',e=>{
   if(u===roadUnit){if(u.order){commit();u.order=null;renderAll();save();flash('Order cancelled.')}return}
   const q=map.mouseEventToLatLng(e);roadOrder(roadUnit,[+q.lat.toFixed(5),+q.lng.toFixed(5)]);
 },true);
-const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':tool==='front'&&fmode==='trace'?'Trace edge: right-drag along the edge of ground your side has taken to put a front on it (any length, no unit). Drag to pan.':tool==='pan'&&mmode==='order'?'Order move: drag from a unit to draw its path; it sets off at once. Right-drag a box to select several. Shift + right-drag: the selected unit\u2019s defensive line.':TOOLS.find(x=>x.id===tool).hint;
+const toolHint=()=>tool==='order'&&omode==='roads'?'Roads: left-click a unit, then right-click where it should go; it follows the major roads. Drag to pan.':tool==='front'&&fmode==='trace'?'Trace edge: right-drag along the edge of ground your side has taken to put a front on it (any length, no unit). Drag to pan.':tool==='pan'&&mmode==='order'?'Order move: drag from a unit to draw its path; it sets off at once. Right-drag a box to select several, Shift adds more. Ctrl + right-drag: the selected unit\u2019s defensive line.':TOOLS.find(x=>x.id===tool).hint;
 

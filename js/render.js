@@ -73,7 +73,8 @@ function buildUnit(u){
   const icon=L.divIcon({className:'unit-icon',iconSize:[62,82],iconAnchor:[31,31],
     html:`<div class="u${u.id===selId||picked.has(u.id)?' sel':''}${u.parent?' sub':''}" data-id="${esc(u.id)}"><i style="${uRot(u._deg=uDeg(u))}">${unitSVG(u.kind,u.size,u.side)}</i><span>${esc(uShort(u))}</span></div>`});
   const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId||picked.has(u.id)?1000:0}).addTo(g);g._m=m;
-  m.on('click',()=>{
+  m.on('click',e=>{
+    if(tool==='pan'&&e.originalEvent?.shiftKey)return; // (adding to the selection: done on the way down)
     if(tool==='erase'){commit();removeUnit(u.id);renderAll();save()}
     else if(tool==='pan'||tool==='unit'){selId=u.id;renderAll()}
   });

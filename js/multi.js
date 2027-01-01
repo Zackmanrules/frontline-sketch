@@ -14,11 +14,21 @@ function syncPicked(){
   if(picked.size===1){selId=[...picked][0];picked.clear()}
 }
 
+// what's selected now, one or several (corps aside), if they're of this side
+const selectedOf=s=>{const u=byId(selId),U=picked.size?pickedUnits():u?[u]:[];return U.filter(x=>x.side===s&&x.size!=='XXX')};
+// Shift-click: adds a unit to what's selected, or takes it out
+function pickMore(u){
+  if(u.size==='XXX'){flash('A corps can\u2019t be selected along with other units.');return}
+  if((picked.size||byId(selId))&&!selectedOf(u.side).length&&byId(selId)?.size!=='XXX'){flash('Only units of one side can be selected together.');return}
+  const S=new Set(selectedOf(u.side).map(x=>x.id));if(!S.delete(u.id))S.add(u.id);
+  selId=null;picked=S;renderAll();
+}
+
 /* ---------- the box ---------- */
 let pbox=null;
 function startBox(e){
   e.preventDefault();el.setPointerCapture(e.pointerId);const p=map.mouseEventToContainerPoint(e);
-  pbox={p0:p,p,el:null};
+  pbox={p0:p,p,el:null,add:e.shiftKey};
 }
 const boxHas=()=>{
   const a=pbox.p0,b=pbox.p,x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),y0=Math.min(a.y,b.y),y1=Math.max(a.y,b.y);
@@ -28,11 +38,11 @@ el.addEventListener('pointermove',e=>{
   if(!pbox)return;const b=pbox;b.p=map.mouseEventToContainerPoint(e);
   if(!b.el){if(b.p.distanceTo(b.p0)<5)return;b.el=document.createElement('div');b.el.className='pickbox';el.appendChild(b.el)}
   Object.assign(b.el.style,{left:Math.min(b.p.x,b.p0.x)+'px',top:Math.min(b.p.y,b.p0.y)+'px',width:Math.abs(b.p.x-b.p0.x)+'px',height:Math.abs(b.p.y-b.p0.y)+'px'});
-  const n=boxHas().length;$('hint').textContent=n?`${n} unit${n===1?'':'s'}. Esc cancels.`:'Drag a box over units to select them. Esc cancels.';
+  const n=boxHas().length;$('hint').textContent=n?`${n} unit${n===1?'':'s'}${b.add?' to add':''}. Esc cancels.`:'Drag a box over units to select them. Esc cancels.';
 });
 function endBox(){
-  if(!pbox)return;const got=pbox.el?boxHas():null;dropBox();if(!got)return; // a plain right-click does nothing
-  selId=null;picked.clear();for(const u of got)picked.add(u.id);renderAll();
+  if(!pbox)return;const{add}=pbox,got=pbox.el?boxHas():null;dropBox();quietUntil=Date.now()+300;if(!got||add&&!got.length)return; // a plain click does nothing
+  const all=[...(add?selectedOf(side):[]),...got];selId=null;picked=new Set(all.map(u=>u.id));renderAll();
 }
 function dropBox(){if(!pbox)return;pbox.el?.remove();pbox=null;$('hint').textContent=toolHint()}
 el.addEventListener('pointerup',endBox);
