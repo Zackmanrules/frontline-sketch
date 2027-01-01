@@ -15,9 +15,7 @@ const halo=()=>dark?'#0e100d':'#fff';
 function barHalf(E){const mpp=map.distance(ll(E),ll(E.add(L.point(100,0))))/100;return Math.max(6,600/mpp)} // 600 m each side of the line: zooms with the map
 function build(f){
   const g=L.layerGroup(),c=COL[f.side],sel=f.id===selId,latlngs=f.pts;
-  if(f.type==='zone'){
-    L.polygon(latlngs,{color:c,weight:sel?3:2,dashArray:sel?'6 6':null,fillColor:c,fillOpacity:.22,opacity:.9}).addTo(g);
-  }else{
+  {
     if(f.type==='front'||f.type==='dfront'||f.type==='efront'){
       const pts=latlngs.map(lp),df=f.type==='dfront';
       L.polyline(latlngs,{color:halo(),weight:9,opacity:.65,interactive:false}).addTo(g);
@@ -278,8 +276,8 @@ function panel(){
   $('fname').style.display=o.type==='front'?'':'none';$('fsecs').innerHTML='';
   if(o.type==='front'||o.type==='efront'){frontPanel(o,who);return}
   if(o.type==='dfront'){const u=byId(o.unit);$('selInfo').innerHTML=`${who} defensive line · ${dkm(lengthKm(o))} long`+(u?`<br>Held by ${goUnit(u)}${u.going?' (on its way)':''}. Delete it to release the unit.`:'');return}
-  const kindTxt={front:'frontline',arrow:'arrow',zone:'zone'}[o.type];
-  const sz=o.type==='zone'?`${dArea(areaKm2(o))}`:`${dkm(lengthKm(o))} long`;
+  const kindTxt={front:'frontline',arrow:'arrow'}[o.type];
+  const sz=`${dkm(lengthKm(o))} long`;
   $('selInfo').innerHTML=`${who} ${kindTxt} · ${sz}`;
 }
 function frontPanel(f,who){
@@ -459,9 +457,8 @@ function roster(){
 }
 function tally(){
   const t=s=>{const fr=feats.filter(f=>f.side===s&&f.type==='front').reduce((a,f)=>a+lengthKm(f),0);
-    const ar=feats.filter(f=>f.side===s&&f.type==='zone').reduce((a,f)=>a+areaKm2(f),0);
     const us=units.filter(u=>u.side===s),ord=us.filter(u=>u.order).length;
-    return `<div><b style="color:${COL[s]}">${sideName(s)}</b> · ${us.length} unit${us.length===1?'':'s'} (${ord} ordered) · ${dkm(fr,0)} front${ar?` · ${dArea(ar)}`:''}</div>`};
+    return `<div><b style="color:${COL[s]}">${sideName(s)}</b> · ${us.length} unit${us.length===1?'':'s'} (${ord} ordered) · ${dkm(fr,0)} front</div>`};
   $('tally').innerHTML=feats.length||units.length?t('blue')+t('red'):'<div>Nothing on the map yet.</div>';
 }
 function hit(id){

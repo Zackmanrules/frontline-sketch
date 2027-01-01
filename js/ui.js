@@ -8,7 +8,7 @@ $('sizeBtns').innerHTML=Object.entries(SIZES).map(([k,n])=>`<button data-size="$
 function setTool(t){
   tool=t;if(t!=='order'&&activeOg){activeOg=null;ordersPanel()}
   document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
-  const drawing=['front','arrow','zone','order'].includes(t);
+  const drawing=['front','arrow','order'].includes(t);
   drawing?map.dragging.disable():map.dragging.enable();
   el.classList.toggle('draw',drawing||t==='unit');el.classList.toggle('unitmode',t==='unit');el.classList.remove('bend');el.classList.toggle('erase',t==='erase');
   $('unitOpts').classList.toggle('show',t==='unit');
@@ -157,7 +157,7 @@ $('load').onclick=()=>{
   try{const d=JSON.parse($('json').value);
     if(d&&SCEN_FILES[d.theater]&&!SCENARIO_DATA[d.theater]){ensureData(d.theater).then(()=>$('load').click(),()=>flash('Could not load that save\u2019s scenario.'));return}
     if(d.version!==4||!SCENARIO_DATA[d.theater]||!d.terr)throw new Error('needs a version 4 save');
-    const fs=(d.features||[]).filter(f=>f&&['arrow','zone'].includes(f.type)&&Array.isArray(f.pts));
+    const fs=(d.features||[]).filter(f=>f&&f.type==='arrow'&&Array.isArray(f.pts));
     const us=(d.units||[]).filter(u=>u&&Array.isArray(u.pos));
     if(d.mpV!==2)oldMen(us);
     commit();setFrom(null);setTemplates(d.templates);

@@ -269,7 +269,7 @@ function nearestLine(p,maxD,only){
   let best=null,bd=maxD;
   for(let k=feats.length-1;k>=0;k--){
     if(only&&feats[k].type!==only||!only&&(feats[k].type==='front'||feats[k].type==='dfront'||feats[k].type==='efront'))continue;
-    const f=feats[k],pts=f.pts.map(lp),P=f.type==='zone'?pts.concat([pts[0]]):pts;
+    const f=feats[k],pts=f.pts.map(lp),P=pts;
     for(let i=1;i<P.length;i++){
       const a=P[i-1],b=P[i],dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy||1;
       const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l2));
@@ -385,7 +385,7 @@ el.addEventListener('pointerdown',e=>{
   if((tool!=='pan'&&tool!=='front')||e.button>0||e.target.closest('.leaflet-control'))return;
   const p=map.mouseEventToLayerPoint(e),f=nearestLine(p,14,tool==='front'?'front':null);if(!f)return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
-  const closed=f.type==='zone'||!!f.closed,raw=(f.closed?f.pts.slice(0,-1):f.pts).map(lp);let orig=resample(raw,stepFor(raw,closed),closed),arc=arcs(orig);
+  const closed=!!f.closed,raw=(f.closed?f.pts.slice(0,-1):f.pts).map(lp);let orig=resample(raw,stepFor(raw,closed),closed),arc=arcs(orig);
   const total=arc[arc.length-1]+(closed?orig[orig.length-1].distanceTo(orig[0]):0);
   const s0=project(closed?orig.concat([orig[0]]):orig,closed?arcs(orig.concat([orig[0]])):arc,p).s;
   // grabbed near an end of an open line: extend / redraw the tail instead of bending
@@ -479,7 +479,7 @@ const endBend=()=>{
 el.addEventListener('pointerup',endBend);
 el.addEventListener('pointercancel',endBend);
 
-/* ---------- freehand drawing: lines, arrows, zones and unit orders ---------- */
+/* ---------- freehand drawing: lines, arrows and unit orders ---------- */
 let stroke=null,temp=null,orderUnit=null,orderBtn=0,orderGo=false,strokeOb=null,orderPin=false,pinMark=null;
 /* an order drawn from a unit that has moved since (the clock runs while you draw): the line as it should go from where the
    unit is now, `S`. The part it has already gone past is dropped, and the start of what's left is eased over to the unit
@@ -521,10 +521,10 @@ el.addEventListener('pointerdown',e=>{
     startOrder(u,e,false);
     return;
   }
-  if(!['front','arrow','zone'].includes(tool)||e.button>0||tool==='front'&&fmode==='trace')return;
+  if(!['front','arrow'].includes(tool)||e.button>0||tool==='front'&&fmode==='trace')return;
   e.preventDefault();el.setPointerCapture(e.pointerId);
   stroke=[map.mouseEventToLayerPoint(e)];strokeOb=null;
-  temp=L.polyline([ll(stroke[0])],{color:COL[side],weight:4,dashArray:tool==='zone'?'6 6':null}).addTo(map);
+  temp=L.polyline([ll(stroke[0])],{color:COL[side],weight:4}).addTo(map);
 });
 el.addEventListener('pointermove',e=>{
   if(!stroke)return;
@@ -568,9 +568,8 @@ const finish=e=>{
     if(pts.length<3){flash('Draw around the ground to add (or, inside your ground, to cut away).');return}
     commit();outline(side,chaikin(pts,true).map(q=>toW(toLL(q))));groundChanged([]);renderAll();save();return;
   }
-  if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<8&&tool!=='zone')return;
-  if(tool==='zone'&&pts.length<3)return;
-  const sm=chaikin(pts,tool==='zone');
+  if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<8)return;
+  const sm=chaikin(pts,false);
   pts=strokeOb&&strokeOb.crosses(sm)?pts:sm;strokeOb=null;
   commit();
   feats.push({id:newId(),type:tool,side,flip:false,pts:pts.map(toLL)});renderAll();save();

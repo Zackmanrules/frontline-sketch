@@ -2,12 +2,11 @@ const KEY='frontline.v1';
 const COL={blue:'#2f6fd6',red:'#d23b2f'},TINT={blue:'#bcd4f6',red:'#f6c0ba'},DARK={blue:'#173f80',red:'#7e1a12'};
 const ico=d=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const TOOLS=[
-  {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them (onto a front, or the edge of taken ground, to hold it), and supply depots. Drag an arrow or zone to bend it (Shift = tight bend; fronts bend with the Frontline tool); drag an arrow\u2019s end to extend it. D toggles the dark map. Drag empty ground, or middle-drag anywhere, to pan.'},
+  {id:'pan',name:'Move',key:'V',icon:'<path d="M5 3l14 8-6 2-2 6z"/>',hint:'Drag units to move them (onto a front, or the edge of taken ground, to hold it), and supply depots. Drag an arrow to bend it (Shift = tight bend; fronts bend with the Frontline tool); drag an arrow\u2019s end to extend it. D toggles the dark map. Drag empty ground, or middle-drag anywhere, to pan.'},
   {id:'unit',name:'Unit',key:'U',icon:'<rect x="3" y="6" width="18" height="12"/><path d="M3 6l18 12M21 6L3 18"/>',hint:'Click empty ground to place a unit (type and size above). Drag a unit to move it.'},
   {id:'order',name:'Order',key:'O',icon:'<rect x="2" y="14" width="7" height="6"/><path d="M9 16c5-1 8-5 10-10"/><path d="M15 5l4 1 1 4"/>',hint:'Drag from a unit to where it should go. Shift-drag from a unit on a front to an enemy sector for a holding attack. Drag an order\u2019s end to move or extend it. Right-drag from a unit works in any tool. Click an order group first and the orders you draw join it.'},
   {id:'front',name:'Frontline',key:'F',icon:'<path d="M3 17c4-8 8 2 18-8"/><path d="M7 12l-2-3M12 12l-1-4M17 10l-2-3"/>',hint:'A front is the edge of a side\u2019s ground. Drag a front to bend it (the ground between changes hands). Draw a loop to add ground for the side below, or inside its ground to cut some away. Right-click a front to split it.'},
   {id:'arrow',name:'Arrow',key:'A',icon:'<path d="M4 19C8 9 13 7 19 6"/><path d="M14 4l5 2-3 5"/>',hint:'Hold and drag to draw a free arrow. It points where you finish.'},
-  {id:'zone',name:'Zone',key:'Z',icon:'<path d="M5 7l7-4 8 5-2 10-11 2z"/>',hint:'Draw a loop to mark ground a side controls.'},
   {id:'measure',name:'Measure',key:'M',icon:'<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',hint:'Click to measure a path, point by point (drag to pan). Double-click or Enter finishes; Backspace removes the last point; Esc clears.'},
   {id:'height',name:'Height',key:'H',icon:'<path d="M2 20l7-12 4 6 3-4 6 10z"/>',hint:'Hover for the ground height under the mouse. Click to pin a reading; from the second pin on, the slope from the last one shows too. Backspace removes a pin, Esc clears.'},
   {id:'erase',name:'Erase',key:'E',icon:'<path d="M20 20H8l-5-5 10-10 8 8-6 7"/>',hint:'Click a drawing or unit to delete it.'}
@@ -181,7 +180,7 @@ const map=L.map('map',{zoomControl:false,maxZoom:17,boxZoom:false,fadeAnimation:
 L.control.zoom({position:'bottomright'}).addTo(map);
 /* debug: the current zoom level, bottom right */
 /* build number: goes up with every published change, so it's clear when a refresh has picked one up */
-const BUILD=148;
+const BUILD=149;
 {const z=()=>document.getElementById('dbgZoom').textContent='Zoom '+(+map.getZoom().toFixed(2))+' \u00b7 build '+BUILD;map.on('zoom zoomend',z);setTimeout(z)}
 {const t=()=>document.body.style.setProperty('--topoTint',Math.min(.5,Math.max(.22,.5-(map.getZoom()-6)*.08)).toFixed(2));map.on('zoomend',t);t()}
 map.createPane('grayzone').style.zIndex=350; // under the lines and units
@@ -257,8 +256,7 @@ const BASES={
 
 // units shown: miles (mph, square miles, feet) or kilometres; everything is kept in metric underneath
 let imperial=false;
-const KM_MI=1.609344,dk=(km,dp=1)=>(imperial?km/KM_MI:km).toFixed(dp),DU=()=>imperial?'mi':'km',dkm=(km,dp=1)=>`${dk(km,dp)} ${DU()}`,
-  dArea=km2=>`${Math.round(imperial?km2/2.589988:km2).toLocaleString()} ${imperial?'mi²':'km²'}`;
+const KM_MI=1.609344,dk=(km,dp=1)=>(imperial?km/KM_MI:km).toFixed(dp),DU=()=>imperial?'mi':'km',dkm=(km,dp=1)=>`${dk(km,dp)} ${DU()}`;
 let clockH=0,epoch=null,running=false,rate=.1667,gains={blue:[],red:[]};
 let feats=[],units=[],tool='pan',side='blue',selId=null,base='map',kind='inf',size='XX',dark=true,optJoin=true,optJump=false,optBoxes=true,optSupHov=true,optSupBr=false,MAX_SLOPE=30,shadeOn=true;
 const past=[],future=[];
@@ -299,13 +297,7 @@ function chaikin(pts,closed,n=2){
   return pts;
 }
 const pathKm=(pts,closed)=>{let d=0;for(let i=1;i<pts.length;i++)d+=map.distance(pts[i-1],pts[i]);if(closed)d+=map.distance(pts[pts.length-1],pts[0]);return d/1000};
-const lengthKm=f=>pathKm(f.pts,f.type==='zone');
-function areaKm2(f){
-  const R=6371,lat0=f.pts[0][0]*Math.PI/180;let a=0;
-  const xy=f.pts.map(([la,lo])=>[lo*Math.PI/180*R*Math.cos(lat0),la*Math.PI/180*R]);
-  for(let i=0;i<xy.length;i++){const[p,q]=[xy[i],xy[(i+1)%xy.length]];a+=p[0]*q[1]-q[0]*p[1]}
-  return Math.abs(a/2);
-}
+const lengthKm=f=>pathKm(f.pts);
 /* walk a polyline in screen space, calling cb(point, unitDir) every `step` px */
 function walk(pts,step,start,cb){
   let carry=start;
