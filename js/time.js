@@ -67,6 +67,7 @@ function simulate(dh){
   startPins();
   const done=[],pushed=new Set(),busy=inBattle(),movers=[],pushers=[];
   for(const u of units){
+    if(u.fr&&!u.order)delete u.fr; // (stopped: no longer straight off its front)
     if(!u.exec||!u.order||u.pin||(udrag&&udrag.u===u)||busy.has(u.id)||refueling(u))continue;
     const prev=u.pos,going=!!u.going||!!u.retreat; // a unit taking up its sector doesn't cut into the enemy's ground on the way, nor one falling back (its last step included)
     const{km,arrived}=march(u,dh,speedNow(u));if(km)wear(u,km);if(arrived){done.push(u);delete u.retreat;delete u.going}
@@ -97,7 +98,7 @@ function execute(go,what,noCommit){
   if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
   if(!noCommit)commit();
   const pins=go.filter(isPin);for(const u of pins)u.exec=true;go=go.filter(u=>!isPin(u));
-  for(const u of go){u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
+  for(const u of go){if(onSector(u))u.fr=true;u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
   if(go.length)flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(pins.length?` ${pins.length} opening a holding attack.`:'')+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'3 mph':'5 km/h'}.`:''));
   startPins();
   renderAll();save();if(!running)setRunning(true);else showClock();
