@@ -4,6 +4,7 @@ Sources: ESA WorldCover 2021 (CC BY 4.0) for trees and open marsh, OpenStreetMap
 swamps, AWS Terrain Tiles for heights. Needs rasterio, numpy, pillow, pyarrow, shapely.
   python build.py wet WORK          fetch the wetlands (once)
   python build.py tiles WORK OUT    make the tiles;   python build.py slopes WORK OUT   only the slopes again, in tiles already made
+  then urban.py, which adds the built-up land to the red channel
   (squares.json in WORK lists them as [lon, lat] of the south-west corner)"""
 import sys,os,json,io,math,time,urllib.request
 from concurrent.futures import ThreadPoolExecutor,ProcessPoolExecutor
