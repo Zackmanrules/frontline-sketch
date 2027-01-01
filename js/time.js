@@ -98,7 +98,8 @@ function execute(go,what,noCommit){
   if(!go.length){flash(what?`${what} has no new orders to execute.`:'No new orders to execute. Draw one with the Order tool first.');return}
   if(!noCommit)commit();
   const pins=go.filter(isPin);for(const u of pins)u.exec=true;go=go.filter(u=>!isPin(u));
-  for(const u of go){if(onSector(u))u.fr=true;u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
+  for(const u of go){if(onSector(u)){const f=feats.find(x=>x.id===u.sector.front);u.fr={...u.sector,...(f.type==='dfront'?{line:f}:{})}} // (a line of its own goes when it leaves: kept, to come back to)
+    u.exec=true;u.sector=null;delete u.going;delete u.pen;delete u.penAt;delete u.broke;delete u.cutAt} // a unit moving out leaves its sector
   if(go.length)flash(`${go.length} unit${go.length>1?'s':''} moving out.`+(pins.length?` ${pins.length} opening a holding attack.`:'')+(go.some(u=>u.kind==='inf')?` Infantry marches at ${imperial?'3 mph':'5 km/h'}.`:''));
   startPins();
   renderAll();save();if(!running)setRunning(true);else showClock();

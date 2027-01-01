@@ -180,6 +180,28 @@ function sectorFor(u,f,s){
 }
 /* offset a path toward a front's own side (away from the teeth) by d px */
 function behind(Q,f,d){const dir=f.flip?-1:1;return Q.map((q,i)=>{const a=Q[Math.max(0,i-1)],b=Q[Math.min(Q.length-1,i+1)],v=b.subtract(a),l=Math.hypot(v.x,v.y)||1;return q.add(L.point(v.y*dir/l*d,-v.x*dir/l*d))})}
+/* where a unit holding a sector stands: FRONT_M metres behind the middle of it (real metres, whatever the zoom), on its
+   side's ground and not in water or mountains; where that can't be, a bit nearer or further, or along from the middle */
+const FRONT_M=500;
+function frontSpot(u){
+  const f=u.sector&&feats.find(x=>x.id===u.sector.front);if(!f||f.pts.length<2)return null;
+  const P=f.pts.map(toW),cum=[0];for(let i=1;i<P.length;i++)cum.push(cum[i-1]+len(sub(P[i],P[i-1])));
+  const at=s=>{s=Math.max(0,Math.min(cum[cum.length-1],s));let i=1;while(i<P.length-1&&cum[i]<s)i++;return add(P[i-1],sub(P[i],P[i-1]),(s-cum[i-1])/((cum[i]-cum[i-1])||1))};
+  const a=projW(P,toW(u.sector.a)).s,b=projW(P,toW(u.sector.b)).s,lo=Math.min(a,b),hi=Math.max(a,b),k=kAt(at((a+b)/2)),sg=f.flip?-1:1;
+  for(const t of[.5,.4,.6,.3,.7,.2,.8]){const s=lo+(hi-lo)*t,m=at(s);
+    for(const d of[FRONT_M,300,800,1200,1800,2500])for(const r of[400,1500,4000]){ // (the way the line runs there: close by, then wider round a bend)
+      const v=unit(sub(at(s+r*k),at(s-r*k))),q=add(m,[-v[1],v[0]],sg*d*k);
+      if(holds(u.side,q)&&!shutLL(fromW(q),u)&&projW(P,q).d>Math.min(d,300)*.6*k)return fromW(q)}}
+  return null;
+}
+// units holding a sector but standing off it (they used to stop a distance that depended on the zoom) are put in place, orders and all
+function tidyFronts(){
+  const busy=inBattle();
+  for(const u of units){if(!u.sector||u.going||u.retreat||busy.has(u.id)||(u.exec&&!u.pin))continue;
+    const q=frontSpot(u);if(!q||map.distance(q,u.pos)<300)continue;
+    if(u.order&&u.order.length>1){const P=fromHere(u.order.map(lp),lp(q)).map(toLL);if(P.length>1){P[0]=q.slice();u.order=P}else u.order[0]=q.slice()}
+    u.pos=q}
+}
 function drawSector(g,Q,f,color,w,casing){
   if(Q.length<2)return;
   const B=behind(Q,f,9).map(ll),cap=(i,j)=>{const v=Q[j].subtract(Q[i]),l=Math.hypot(v.x,v.y)||1,dir=f.flip?-1:1,n=L.point(v.y*dir/l,-v.x*dir/l);return[ll(Q[i].add(n.multiplyBy(2))),ll(Q[i].add(n.multiplyBy(16)))]};
@@ -229,7 +251,7 @@ function manFronts(){
     l.forEach((x,i)=>{const h=frontageKm(x.u)*500*x.k,a=Math.max(0,x.s-h,i?(l[i-1].s+x.s)/2:0),b=Math.min(tot,x.s+h,i<l.length-1?(x.s+l[i+1].s)/2:tot);
       if(b-a<1500*x.k)return;
       x.u.sector={front:f.id,a:fromW(at(a)),b:fromW(at(b))};
-      const m=at((a+b)/2),v=unit(sub(at(b),at(a))),n=[-v[1],v[0]],o=1800*x.k,p=add(m,n,o);x.u.pos=fromW(holds(x.u.side,p)?p:add(m,n,-o))});
+      x.u.pos=frontSpot(x.u)||x.u.pos});
     }
   for(const f of feats)delete f._mp;
 }

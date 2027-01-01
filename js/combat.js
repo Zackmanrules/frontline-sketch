@@ -171,7 +171,9 @@ function startBattle(A,D,pin){
   if(!b.att.includes(A.id))b.att.push(A.id);b.names[A.id]=uName(A);b.names[D.id]=uName(D);
   unitH(A);unitH(D); // (loads their heights)
   // how much of its brigades an attacker starts with, %: all of them straight off its own front against a unit on a front
-  (b.st=b.st||{})[A.id]=pin||(A.fr&&onSector(D))?100:BAL.engAtk0;delete A.fr;
+  (b.st=b.st||{})[A.id]=pin||(A.fr&&onSector(D))?100:BAL.engAtk0;
+  if(!pin&&A.fr&&onSector(D))(b.home=b.home||{})[A.id]=A.fr;else if(b.home)delete b.home[A.id]; // where it goes back to if it loses
+  delete A.fr;
   if(pin)(b.pins=b.pins||[]).push(A.id);
   flash(pin?`Holding attack: ${uName(A)} pins ${uName(D)}.`:`Battle: ${uName(A)} attacks ${uName(D)}.`);
 }
@@ -294,7 +296,7 @@ function resolve(b){
     for(const{A}of C)if(!pins.has(A.id)){const trap=surrounded(A),x=beatLoss(A,trap);b.log[b.log.length-1].lossA+=x;
       if(trap&&spent(A)){b.log[b.log.length-1].lossA+=agg(A).mp;gone.push(A.id);say.push(`${uName(A)}, surrounded and down to ${Math.round(agg(A).str*100)}% strength, was destroyed.`);continue}
       say.push(`${uName(A)}${trap?', surrounded,':''} lost another ${num(x)} men and ${trap?BAL.trapSup:BAL.lostSup}% of its supply.`);
-      if(trap)trapBack(A,D);else fallBack(A,D)}
+      if(trap)trapBack(A,D);else if(b.home?.[A.id]&&backHome(A,b.home[A.id]))say.push(`${uName(A)} is going back to its stretch of front.`);else fallBack(A,D)}
     b.done={t:clockH,...(gone.length?{gone}:{}),result:['The attack ran out of steam and stopped.',...say].join(' ')}}
 }
 /* beaten in defense: straight away from those that beat it, RETREAT_KM, if that doesn't lead over ground that was the
@@ -393,6 +395,23 @@ function fallBack(A,D){
   if(to===W)return;
   if(ontoEnemy(A.side,W,to)||mountWay(W,to,A)){trapBack(A,D);return}
   A.retreat=true;A.exec=true;A.order=[p0.slice(),fromW(to)];
+}
+/* an attacker that came off a front (h: the sector it held) and lost goes back and holds it again. The front may have
+   moved or been redrawn: the nearest one of its side within 8 km. False if it's gone, or others have taken the stretch. */
+function backHome(A,h){
+  let f=feats.find(x=>x.id===h.front&&x.side===A.side);const a=toW(h.a),b=toW(h.b),m=[(a[0]+b[0])/2,(a[1]+b[1])/2],lim=8000*kAt(m);
+  if(f&&projW(f.pts.map(toW),m).d>lim)f=null;
+  if(!f&&h.line)feats.push(f=h.line);
+  if(!f){let bd=lim;for(const x of feats){if(x.type!=='front'||x.side!==A.side)continue;const d=projW(x.pts.map(toW),m).d;if(d<bd){bd=d;f=x}}}
+  if(!f)return false;
+  const P=f.pts.map(toW),ab=q=>projW(P,q),sp=(p,q)=>p.s<q.s?[p,q]:[q,p];let[x,y]=sp(ab(a),ab(b)),s0=x.s,s1=y.s;const L0=s1-s0,k=kAt(m);
+  // what others hold now stays theirs
+  for(const o of secUnits(f)){if(o===A)continue;const[c,d]=sp(ab(toW(o.sector.a)),ab(toW(o.sector.b)));if(d.s<=s0||c.s>=s1)continue;
+    if(c.s-s0>s1-d.s){if(c.s<s1){s1=c.s;y=c}}else if(d.s>s0){s0=d.s;x=d}}
+  const old=A.sector;
+  if(s1-s0>=Math.min(1500*k,L0*.9)){A.sector={front:f.id,a:fromW(x.q),b:fromW(y.q)};const to=frontSpot(A);
+    if(to){toSector(A,A.pos,to);A.retreat=true;return true}}
+  A.sector=old;if(f===h.line)feats=feats.filter(x=>x!==f);return false;
 }
 // is a point (mercator) in no-man's land: in the theater, held or taken by neither side?
 function grayTest(){const b=heldTest('blue'),r=heldTest('red');

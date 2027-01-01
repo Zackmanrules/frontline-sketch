@@ -15,7 +15,7 @@ if(fresh&&localStorage.getItem(KEY)){holdSave=true;try{localStorage.setItem(KEY+
   setTimeout(()=>flash('Your last game could not be restored, so a new one started. It is kept until you change something: reload to try again.'),800)}
 $('optJoin').checked=optJoin;$('optJump').checked=optJump;$('optBoxes').checked=optBoxes;$('optSupHov').checked=optSupHov;$('optSupBr').checked=optSupBr;$('optSlope').value=MAX_SLOPE;$('optCatch').value=CATCHUP_H;$('optCatchOn').checked=CATCHUP_ON;$('catchOpts').style.opacity=CATCHUP_ON?'':.45;unitsUi();balShow();battlesUi();$('rate').value=String(rate);showClock();setBase(base);setDark(dark);setSide(side);setKind(kind);setSize(size);setOmode(omode);setMmode(mmode);setFmode(fmode);setRoadsOn(roadsOn);setTerrOn(terrOn);setShade(shadeOn);setSupplyOn(supplyOn);drawDepots();setTool('pan');
 if(fresh)loadScenario(SCENARIOS.find(x=>x.data===DEFAULT_SCEN)||SCENARIOS[0],true); // first visit (or a save we can't use): start on the default scenario
-else{resetGround();renderAll()}
+else{resetGround();cleanSectors();tidyFronts();renderAll()}
 }
 // a save on a scenario whose ground isn't loaded yet: load it first
 let saved0=null;try{saved0=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}

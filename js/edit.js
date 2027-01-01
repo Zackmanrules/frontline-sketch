@@ -239,14 +239,15 @@ const endUdrag=()=>{
       const at=s=>toLL(subPath(P,arc,s,s)[0]);
       u.sector={front:f.id,a:at(s1),b:at(s2)};
       for(const o of others){o.u.sector={front:f.id,a:at(o.s1),b:at(o.s2)};
-        const R=subPath(P,arc,o.s1,o.s2);o.u.pos=toLL(behind([R[0],subPath(P,arc,(o.s1+o.s2)/2,(o.s1+o.s2)/2)[0],R[R.length-1]],f,38)[1]);
-        if(o.u.order)o.u.order[0]=o.u.pos;drawUnit(o.u)}
+        const q=frontSpot(o.u);if(!q)continue;
+        if(o.u.going){const r=o.u.retreat;toSector(o.u,o.u.pos,q);if(r)o.u.retreat=r} // still on its way there: it heads for its new stretch
+        else{o.u.pos=q;if(o.u.order)o.u.order[0]=q.slice()}
+        drawUnit(o.u)}
       const Q=subPath(P,arc,s1,s2),mid=subPath(P,arc,(s1+s2)/2,(s1+s2)/2)[0];
-      let S=behind([Q[0],mid,Q[Q.length-1]],f,38)[1];
-      for(const d of[24,56,80,110]){if(!shutLL(toLL(S),u))break;S=behind([Q[0],mid,Q[Q.length-1]],f,d)[1]}
+      const S=frontSpot(u)||toLL(mid);
       const msg=`${dkm(pathKm(Q.map(ll)))} of ${frontName(f)}`+(others.length?`, sharing it with ${others.map(o=>uName(o.u)).join(', ')}`:'');
-      if(optJump){delete u.going;u.pos=toLL(S);if(o)o.cur=joinOrder(o,S);flash(`${uName(u)} now holds ${msg}.`)}
-      else{toSector(u,udrag0.was.pos,toLL(S));o=null;flash(`${uName(u)} is heading for its sector: ${msg}.`)}
+      if(optJump){delete u.going;u.pos=S;if(o)o.cur=joinOrder(o,lp(S));flash(`${uName(u)} now holds ${msg}.`)}
+      else{toSector(u,udrag0.was.pos,S);o=null;flash(`${uName(u)} is heading for its sector: ${msg}.`)}
     }else if(u.sector){
       const f=feats.find(x=>x.id===u.sector.front);
       if(!f||project(f.pts.map(lp),arcs(f.pts.map(lp)),lp(u.pos)).d>60){flash(`${uName(u)} left its sector on ${f?frontName(f):'the front'}.`);u.sector=null}
@@ -468,13 +469,13 @@ const endBend=()=>{
       const nw=[W[j0],...chaikin(mid,false).map(q=>toW(toLL(q))),W[j1]]; // every point kept (simplifying in pixels made long straight chords when zoomed in)
       reshape(b.f.side,W.slice(j0,j1+1),nw,false);
     }
-    groundChanged([]);quietUntil=Date.now()+300;renderAll();save();return;
+    groundChanged([]);tidyFronts();quietUntil=Date.now()+300;renderAll();save();return;
   }
   b.f.pts=pts.map(toLL);
   // a sector the line was pulled back over entirely is gone: its unit is released where it stands
   const lost=b.rs.filter(r=>r.u.sector&&map.distance(r.u.sector.a,r.u.sector.b)<300).map(r=>(r.u.sector=null,uName(r.u)));
   if(lost.length)flash(`${lost.join(', ')} lost ${lost.length>1?'their sectors':'its sector'}: the front no longer reaches there.`);
-  quietUntil=Date.now()+300;renderAll();save();
+  tidyFronts();quietUntil=Date.now()+300;renderAll();save();
 };
 el.addEventListener('pointerup',endBend);
 el.addEventListener('pointercancel',endBend);
@@ -646,12 +647,10 @@ function endDline(){
   commit();feats.push(f);
   u.sector={front:f.id,a:f.pts[0].slice(),b:f.pts[f.pts.length-1].slice()};
   // the unit stands just behind the middle of its line
-  const arc=arcs(P),tot=arc[arc.length-1],mid=subPath(P,arc,tot/2,tot/2)[0],i=Math.max(1,project(P,arc,mid).i);
-  let S=behind([P[i-1],mid,P[i]],f,38)[1];
-  for(const k of[24,56,80]){if(!shutLL(toLL(S),u))break;S=behind([P[i-1],mid,P[i]],f,k)[1]}
+  const arc=arcs(P),tot=arc[arc.length-1],S=frontSpot(u)||toLL(subPath(P,arc,tot/2,tot/2)[0]);
   const msg=`${dkm(pathKm(f.pts))} defensive line`;
-  if(optJump){delete u.going;u.pos=toLL(S);u.order=null;u.exec=false;flash(`${uName(u)} now holds a ${msg}.`)}
-  else{toSector(u,u.pos.slice(),toLL(S));if(!running)setRunning(true);flash(`${uName(u)} is heading for its ${msg}.`)}
+  if(optJump){delete u.going;u.pos=S;u.order=null;u.exec=false;flash(`${uName(u)} now holds a ${msg}.`)}
+  else{toSector(u,u.pos.slice(),S);if(!running)setRunning(true);flash(`${uName(u)} is heading for its ${msg}.`)}
   selId=u.id;quietUntil=Date.now()+300;renderAll();save();
 }
 el.addEventListener('pointerup',endDline);
