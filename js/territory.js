@@ -77,7 +77,7 @@ function useTheater(id){
     for(let x=Math.floor(Math.min(a[0],b[0])/C);x<=Math.floor(Math.max(a[0],b[0])/C);x++)
       for(let y=Math.floor(Math.min(a[1],b[1])/C);y<=Math.floor(Math.max(a[1],b[1])/C);y++){const k=x+','+y;(grid.get(k)||grid.set(k,[]).get(k)).push([a,b])}
   }
-  TH={T,tiles:d.theater,grid,C};setTV(); // (the urban threshold goes by map)
+  TH={T,tiles:d.theater,grid,C};
 }
 const seam=(a,b,T)=>(a[0]===b[0]&&a[0]%T===0)||(a[1]===b[1]&&a[1]%T===0);
 function onCoast(a,b){const m=[(a[0]+b[0])/2,(a[1]+b[1])/2],s=TH.grid.get(Math.floor(m[0]/TH.C)+','+Math.floor(m[1]/TH.C));
