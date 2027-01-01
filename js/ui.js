@@ -17,7 +17,8 @@ function setTool(t){
   if(t!=='measure')clearMeasure();
   $('hint').textContent=toolHint();
   $('omodes').hidden=t!=='order';$('mmodes').hidden=t!=='pan';$('fmodes').hidden=t!=='front';if(t==='front'&&fmode==='trace'){map.dragging.enable();el.classList.remove('draw')}roadUnit=null;if(t==='order'&&omode==='roads'){map.dragging.enable();el.classList.remove('draw')}
-  if(t!=='pan'&&selId){selId=null;renderAll()}
+  const un=t!=='pan'&&t!=='order'&&unpick();
+  if(un||t!=='pan'&&selId){selId=null;renderAll()}
 }
 function setSide(s){side=s;document.querySelectorAll('[data-side]').forEach(b=>b.classList.toggle('on',b.dataset.side===s));brigEdUi();save()}
 function setBase(b){
@@ -79,7 +80,7 @@ $('unitPanel').addEventListener('click',e=>{if(secClick(e))return;
   if(g){const u=byId(g.dataset.goto);if(u){selId=u.id;renderAll();map.panInside(u.pos,{paddingTopLeft:[290,60],paddingBottomRight:[300,60]})}}
   if(d){const c=byId(d.dataset.detach);if(c){commit();c.parent=null;renderAll();save()}}
   const db=e.target.closest('[data-detbrig]');if(db){const d=getSel();if(d)detachBrig(d,db.dataset.detbrig);return}
-  if(e.target.id==='upAttach'){const c=byId($('upPick').value);if(c){commit();c.parent=selId;renderAll();save()}}
+  if(e.target.id==='upAttach'){const c=byId($('upPick').value),to=getSel();if(c&&to?.size==='XXX'&&c.size==='XX'&&corpsDivs(to).length>=CORPS_MAX){flash(`${uName(to)} is full: ${CORPS_MAX} divisions at most.`);return}if(c){commit();c.parent=selId;renderAll();save()}}
 });
 /* scenarios: the starting ones built in, and your own. Your own is a snapshot of a whole game (units with their brigades,
    positions, sectors and orders; fronts, ground, depots, battles, the clock), kept in this browser. Loading one puts it
@@ -181,6 +182,7 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();(e.shiftKey?$('redo'):$('undo')).click();return}
   if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('redo').click();return}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(k==='escape'&&escDrag())return;
   const t=TOOLS.find(x=>x.key.toLowerCase()===k);if(t){setTool(t.id);return}
   if(tool==='height'&&hPins.length){
     if(k==='escape'){clearHeights();return}
@@ -196,6 +198,6 @@ document.addEventListener('keydown',e=>{
   if(k==='enter'){$('exec').click();return}
   if(k==='x'){selId?swapSel():setSide(side==='blue'?'red':'blue')}
   if((k==='delete'||k==='backspace')&&selId)delSel();
-  if(k==='escape'){selId=null;renderAll()}
+  if(k==='escape'){selId=null;unpick();renderAll()}
 });
 

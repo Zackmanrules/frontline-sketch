@@ -85,6 +85,7 @@ el.addEventListener('pointerdown',e=>{
   const u=unitAt(e);if(!u)return;
   e.preventDefault();e.stopImmediatePropagation();el.setPointerCapture(e.pointerId);
   if(tool==='pan'&&mmode==='order'){startOrder(u,e,true);return} // order move: draw its path, executed on release
+  if(tool==='pan'&&isGroup(u)){startGdrag(u,e);return}
   let o=null;
   if(u.order){const raw=[lp(u.pos),...u.order.slice(1).map(lp)],orig=resample(raw,stepFor(raw,false),false),arc=arcs(orig);o={orig,arc,total:arc[arc.length-1]}}
   udrag={u,p0:map.mouseEventToLayerPoint(e),start:lp(u.pos),o,moved:false,was:{pos:u.pos.slice(),order:u.order&&u.order.map(q=>q.slice()),sector:u.sector}};
@@ -481,7 +482,7 @@ el.addEventListener('pointerup',endBend);
 el.addEventListener('pointercancel',endBend);
 
 /* ---------- freehand drawing: lines, arrows and unit orders ---------- */
-let stroke=null,temp=null,orderUnit=null,orderBtn=0,orderGo=false,strokeOb=null,orderPin=false,pinMark=null;
+let stroke=null,temp=null,orderGroup=null,orderUnit=null,orderBtn=0,orderGo=false,strokeOb=null,orderPin=false,pinMark=null;
 /* an order drawn from a unit that has moved since (the clock runs while you draw): the line as it should go from where the
    unit is now, `S`. The part it has already gone past is dropped, and the start of what's left is eased over to the unit
    (`ease`), so it never turns back to pick the line up. P: the line, in layer points, from where the unit was. */
@@ -502,8 +503,10 @@ function fromHere(P,S,ease=true){
 // it went past the whole order while that was being drawn: it's where it was sent, so it stops
 function passedAll(u){commit();u.order=null;u.exec=false;delete u.pin;delete u.going;selId=u.id;quietUntil=Date.now()+300;renderAll();save();flash(`${uName(u)} is already past the end of that order: it stops here.`)}
 // while an order is being drawn: its line keeps starting at the unit
-function orderPreview(){if(stroke&&orderUnit&&temp)temp.setLatLngs(fromHere(stroke,lp(orderUnit.pos)).map(ll))}
+function orderPreview(){if(!stroke||!orderUnit||!temp)return;const P=fromHere(stroke,lp(orderUnit.pos));temp.setLatLngs(P.map(ll));groupPreview(P)}
 function startOrder(u,e,go){
+  orderGroup=isGroup(u)?pickedUnits():null; // one of several selected: an order for them all
+  if(orderGroup&&e.shiftKey&&!go&&tool==='order'){orderGroup=null;flash('Holding attacks are given one unit at a time.');return}
   orderUnit=u;orderBtn=e.button;orderGo=go;stroke=[lp(u.pos)];
   orderPin=e.shiftKey&&!go&&tool==='order'&&omode==='draw'; // Shift: a holding attack
   if(orderPin&&!onSector(u))flash('A holding attack needs a unit that holds a stretch of front.');
@@ -517,7 +520,9 @@ el.addEventListener('pointerdown',e=>{
   }
   if((tool==='order'&&e.button===0)||e.button===2){
     const u=unitAt(e);
-    if(!u){if(tool==='order')flash('Start the arrow on a unit.');else if(e.button===2&&tool==='pan'&&mmode==='order')startDline(e);return}
+    if(!u){ // right-drag from empty ground: a box to select units (with Shift, in order-move mode, a defensive line)
+      if(e.button===2){if((e.shiftKey||e.altKey)&&tool==='pan'&&mmode==='order')startDline(e);else if(tool==='pan'||tool==='order')startBox(e)}
+      else flash('Start the arrow on a unit.');return}
     e.preventDefault();el.setPointerCapture(e.pointerId);
     startOrder(u,e,false);
     return;
@@ -542,7 +547,7 @@ const finish=e=>{
   const pin=orderPin;orderPin=false;
   const drawn=stroke;let pts=L.LineUtil.simplify(stroke,1.8);stroke=null;
   if(orderUnit){
-    const u=orderUnit,go=orderGo;orderUnit=null;orderGo=false;
+    const u=orderUnit,go=orderGo,us=orderGroup;orderUnit=orderGroup=null;orderGo=false;endGroupPreview();
     if(pts.length<2||pts[0].distanceTo(pts[pts.length-1])<20){
       if(orderBtn===2&&u.order){commit();u.order=null;selId=u.id;renderAll();save();flash('Order cancelled.')}
       else if(go){selId=u.id;renderAll()} // a click in order-move mode just selects the unit
@@ -550,6 +555,7 @@ const finish=e=>{
     }
     pts=L.LineUtil.simplify(fromHere(drawn,lp(u.pos)),1.8);
     if(pts.length<2){passedAll(u);return}
+    if(us){quietUntil=Date.now()+300;groupOrder(us,u,chaikin(pts,false),go);return}
     const raw=chaikin(pts,false).map(toLL);raw[0]=u.pos.slice();
     const now=P=>{const Q=fromHere(P.map(lp),lp(u.pos),false).map(toLL);Q[0]=u.pos.slice();return Q}; // (it may have moved on while a way over water was found)
     if(pin){quietUntil=Date.now()+300;aimPin(u,raw,()=>{if(activeOg)u.og=activeOg});return}
@@ -577,14 +583,14 @@ const finish=e=>{
 };
 el.addEventListener('pointerup',finish);
 
-/* ---------- defensive lines (Move tool, order mode: right-drag on the map) ----------
+/* ---------- defensive lines (Move tool, order mode: Shift + right-drag on the map) ----------
    The selected unit's own front: drawn on ground its side holds (or has taken), at most its frontage long. It holds it
    as a sector, like a stretch of a front, facing the enemy's side; the unit marches there straight away. It doesn't
    break open like a front: if the unit is beaten (or leaves it), the line is gone. */
 let dline=null;
 function startDline(e){
   const u=getSel();
-  if(!u||u.type||!(u.brigs||[]).length){flash('Select a unit first, then right-drag on the map to draw its defensive line.');return}
+  if(!u||u.type||!(u.brigs||[]).length){flash('Select a unit first, then Shift + right-drag on the map to draw its defensive line.');return}
   const p=map.mouseEventToLayerPoint(e),own=heldTest(u.side),q=toLL(p);
   if(!own(q[1],q[0])){flash('A defensive line goes on ground your side holds or has taken.');return}
   e.preventDefault();el.setPointerCapture(e.pointerId);
@@ -733,11 +739,11 @@ function endTrace(){
 el.addEventListener('pointerup',endTrace);
 el.addEventListener('pointercancel',endTrace);
 /* ---------- no zooming mid-gesture: shapes being edited are held in screen pixels ---------- */
-const busy=()=>!!(bend||udrag||stroke||oext||dline||etrace);
+const busy=()=>!!(bend||udrag||stroke||oext||dline||etrace||pbox||gdrag);
 el.addEventListener('wheel',e=>{if(busy()){e.preventDefault();e.stopImmediatePropagation()}},{capture:true,passive:false});
 el.addEventListener('dblclick',e=>{if(busy())e.stopImmediatePropagation()},true);
 document.addEventListener('keydown',e=>{if(busy()&&['+','-','=','_'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation()}},true);
 // if a zoom starts anyway (e.g. Jump to, pinch), finish the gesture first at the current scale
-map.on('zoomstart',()=>{if(etrace)endTrace();if(dline)endDline();if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
-el.addEventListener('pointercancel',()=>{if(temp)temp.remove();pinMark?.remove();pinMark=null;stroke=null;orderUnit=null;orderGo=false;orderPin=false});
+map.on('zoomstart',()=>{dropBox();dropGdrag();if(etrace)endTrace();if(dline)endDline();if(oext)endOext();if(bend)endBend();if(udrag)endUdrag();if(stroke)finish()});
+el.addEventListener('pointercancel',()=>{if(temp)temp.remove();pinMark?.remove();pinMark=null;stroke=null;orderUnit=orderGroup=null;orderGo=false;orderPin=false;endGroupPreview()});
 

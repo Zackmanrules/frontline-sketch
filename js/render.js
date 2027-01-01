@@ -71,8 +71,8 @@ function buildUnit(u){
   const g=L.layerGroup(),ag=L.layerGroup().addTo(g);g._a=ag;
   if(u.order&&u.order.length>1&&!u._oext)orderArrow(ag,u);
   const icon=L.divIcon({className:'unit-icon',iconSize:[62,82],iconAnchor:[31,31],
-    html:`<div class="u${u.id===selId?' sel':''}${u.parent?' sub':''}" data-id="${esc(u.id)}"><i style="${uRot(u._deg=uDeg(u))}">${unitSVG(u.kind,u.size,u.side)}</i><span>${esc(uShort(u))}</span></div>`});
-  const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId?1000:0}).addTo(g);g._m=m;
+    html:`<div class="u${u.id===selId||picked.has(u.id)?' sel':''}${u.parent?' sub':''}" data-id="${esc(u.id)}"><i style="${uRot(u._deg=uDeg(u))}">${unitSVG(u.kind,u.size,u.side)}</i><span>${esc(uShort(u))}</span></div>`});
+  const m=L.marker(u.pos,{icon,keyboard:false,zIndexOffset:u.id===selId||picked.has(u.id)?1000:0}).addTo(g);g._m=m;
   m.on('click',()=>{
     if(tool==='erase'){commit();removeUnit(u.id);renderAll();save()}
     else if(tool==='pan'||tool==='unit'){selId=u.id;renderAll()}
@@ -271,9 +271,10 @@ const CROWD=80;
 function crowd(){const z=map.getZoom(),c=map.getContainer().classList,on=units.length>CROWD;
   c.toggle('far',on&&z<6.5);c.toggle('mid',on&&z>=6.5&&z<7.5);c.toggle('near',on&&z>=7.5&&z<8.5)}
 function renderAll(){
+  syncPicked();
   // a unit that stopped on its way to a sector (order cancelled or cut short) doesn't hold it
   for(const u of units)if(u.going&&!(u.exec&&u.order)){delete u.going;u.sector=null}
-  nameFronts();cleanSectors();cleanPins();showClock();ordersPanel();
+  nameFronts();cleanSectors();cleanPins();showClock();ordersPanel();multiBar();
   drawGains();
   for(const g of groups.values())g.remove();groups.clear();
   for(const g of ugroups.values())g.remove();ugroups.clear();
@@ -411,6 +412,7 @@ function unitPanel(u){
 const ogName=id=>ogroups.find(g=>g.id===id)?.name||'';
 function ordersPanel(){
   for(const u of units)if(u.og&&(!u.order||!ogroups.some(g=>g.id===u.og)))delete u.og; // finished or cancelled orders leave their group
+  ogroups=ogroups.filter(g=>!g.auto||g.id===activeOg||units.some(u=>u.og===g.id));
   if(odrag)return; // don't rebuild under a drag
   const ord=units.filter(u=>u.order).sort(uSort);
   const row=u=>`<div class="orow${u.id===selId?' on':''}" draggable="true" data-ou="${esc(u.id)}" title="Drag into a group">${unitSVG(u.kind,u.size,u.side)}<span>${esc(uName(u))}<i${u.exec?' class="go"':''}>${isPin(u)?esc(pinText(u)):`${u.exec?moveWord(u).replace(/,$/,''):'ready'} · ${dkm(pathKm([u.pos,...u.order.slice(1)]),0)} · ${eta(u)}`}</i></span></div>`;
@@ -494,6 +496,6 @@ map.on('click',e=>{
   if(Date.now()<quietUntil)return;
   if(tool==='measure'){if(mDone){mPts=[];mDone=false}mPts.push(e.latlng);drawMeasure();return}
   if(tool==='unit'){placeUnit(e.latlng);return}
-  if(tool==='pan'&&selId){selId=null;renderAll()}
+  if(tool==='pan'&&(selId||picked.size)){selId=null;unpick();renderAll()}
 });
 map.on('zoomend',renderAll);
